@@ -207,3 +207,20 @@ import {
   to = cloudflare_dns_record.seanmizen_com_timelapse_cname
   id = "428a9a9f5e22c95bc7e67faa7d5ab942/e6e684abc33bb3937c9f65fc20b4824d"
 }
+
+# Written by infra/import-blocks.sh from the state after an apply.
+
+import {
+  to = cloudflare_dns_record.seanmizen_com_home_cname
+  id = "428a9a9f5e22c95bc7e67faa7d5ab942/5aca5b32f983bd0ecdec54bc11a1819b"
+}
+
+import {
+  to = cloudflare_zero_trust_access_application.house_admin
+  id = "accounts/8e76a7e41317a164bf03bf360ba4ac38/1059ef73-bcb9-413d-a800-069c2a7389bb"
+}
+
+import {
+  to = cloudflare_zero_trust_access_policy.house_admin
+  id = "8e76a7e41317a164bf03bf360ba4ac38/57b1e415-dc70-4c02-9561-28df9849d09c"
+}
