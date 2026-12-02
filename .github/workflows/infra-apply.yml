@@ -32,6 +32,8 @@ jobs:
     # workflow_dispatch can name any branch. infra/tofu also refuses others.
     if: github.ref == 'refs/heads/release'
     environment: release
+    outputs:
+      imports-needed: ${{ steps.imports.outputs.needed }}
     env:
       CLOUDFLARE_SECRETS: /nonexistent
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -54,8 +56,116 @@ jobs:
       - name: Apply
         run: infra/tofu cloudflare apply -input=false -no-color "$RUNNER_TEMP/tfplan"
 
-      # apply refuses a checkout with changes, so the plan files are in
-      # RUNNER_TEMP. A resource that apply created needs an import block
-      # (README.md). The apply is done, so this only warns.
-      - name: Import blocks
-        run: infra/check-imports.sh || echo "::warning::Add the import blocks above to infra/cloudflare/imports.tf in a new PR."
+      # A resource that apply created needs an import block (README.md).
+      # This job has the Cloudflare token, so it only reads the IDs from the
+      # state. The job imports-pr opens the PR. The IDs are not secret:
+      # imports.tf keeps them in git. The step deletes the state file,
+      # because it has secrets (the tunnel secret). The apply is done, so a
+      # failure here only warns.
+      - name: Import IDs
+        id: imports
+        continue-on-error: true
+        run: |
+          mkdir -p "$RUNNER_TEMP/imports"
+          infra/tofu cloudflare show -json > "$RUNNER_TEMP/state.json"
+          infra/import-blocks.sh ids "$RUNNER_TEMP/state.json" > "$RUNNER_TEMP/imports/ids.tsv"
+          rm "$RUNNER_TEMP/state.json"
+          if infra/check-imports.sh cloudflare; then
+            echo "needed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "needed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload import IDs
+        if: steps.imports.outputs.needed == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: import-ids
+          path: ${{ runner.temp }}/imports/ids.tsv
+          retention-days: 7
+
+  # Opens a PR that adds the missing import blocks to main. It has no
+  # Cloudflare token. It is the only job with write access.
+  #
+  # The PR comes from GITHUB_TOKEN, so GitHub does not start CI on it. To
+  # start the checks, push an empty commit to its branch, or close and
+  # reopen the PR.
+  imports-pr:
+    name: PR with the new import blocks
+    needs: apply
+    if: needs.apply.outputs.imports-needed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: import-ids
+          path: ${{ runner.temp }}/imports
+
+      - name: Open the PR
+        run: |
+          # One open PR at a time. When it merges, the next apply opens a
+          # new PR for the blocks that are still missing.
+          open="$(gh pr list --state open --json number,headRefName \
+            -q '.[] | select(.headRefName | endswith("/cloudflare-import-blocks")) | .number' | head -1)"
+          if [ -n "$open" ]; then
+            echo "::warning::PR #$open adds import blocks and is open. Merge it. The next apply opens a PR for the blocks that are still missing."
+            exit 0
+          fi
+
+          unknown="$(infra/import-blocks.sh add cloudflare "$RUNNER_TEMP/imports/ids.tsv")"
+          if git diff --quiet && [ -z "$unknown" ]; then
+            echo "main has all the import blocks. No PR."
+            exit 0
+          fi
+
+          body="$RUNNER_TEMP/body.md"
+          {
+            echo "The apply of release at ${GITHUB_SHA::8} created resources with no import block. One import block for each resource lets one apply rebuild a lost state (infra/cloudflare/README.md, \"The state\")."
+            if [ -n "$unknown" ]; then
+              echo
+              echo "## Add these blocks by hand"
+              echo
+              echo "infra/import-blocks.sh does not know the import ID format of these resources. Find the format in the Import section of the provider docs. Get the values from \`./tofu state show <address>\`."
+              echo
+              echo "$unknown" | sed 's/^/- `/; s/$/`/'
+            fi
+          } > "$body"
+
+          issue="$(gh issue create --title "chore: import blocks for the resources from the last apply" \
+            --body-file "$body" --label infra | sed 's#.*/##')"
+
+          if git diff --quiet; then
+            echo "::warning::No import ID format for some resources. See issue #$issue."
+            exit 0
+          fi
+
+          {
+            echo "Closes #$issue"
+            echo
+            cat "$body"
+            echo
+            echo "## CI"
+            echo
+            echo "GITHUB_TOKEN opened this PR, so GitHub did not start the checks. Push an empty commit to this branch, or close and reopen the PR."
+          } > "$RUNNER_TEMP/pr.md"
+
+          branch="SEAN-$issue/cloudflare-import-blocks"
+          title="[SEAN-$issue] chore: import blocks for the resources from the last apply"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -am "$title"
+          git push origin "$branch"
+          gh pr create --base main --head "$branch" --title "$title" --body-file "$RUNNER_TEMP/pr.md"

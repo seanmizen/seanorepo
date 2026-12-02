@@ -1,7 +1,7 @@
 name: Infra check (OpenTofu)
 
 # Checks the OpenTofu stacks without secrets: format, validate, and one
-# import block for each resource. A PR gets no Cloudflare token: a plan
+# import block for each resource that is on the base branch. A PR gets no Cloudflare token: a plan
 # reads the R2 buckets, and a token that can do that can also read the crm
 # backups. infra-apply.yml plans and applies cloudflare on release, and shows
 # the plan in its run summary. The github stack plans and applies on Sean's
@@ -42,5 +42,11 @@ jobs:
           infra/tofu ${{ matrix.stack }} init -backend=false -input=false
           infra/tofu ${{ matrix.stack }} validate
 
+      # A resource that this PR adds has no ID until the apply on release,
+      # so it needs no import block yet. The script compares the code with
+      # the tip of the base branch to find those resources.
+      - name: Fetch the base branch
+        run: git fetch --no-tags --depth=1 origin "+refs/heads/$GITHUB_BASE_REF:refs/remotes/origin/$GITHUB_BASE_REF"
+
       - name: Every resource has an import block
-        run: infra/check-imports.sh
+        run: infra/check-imports.sh --base "origin/$GITHUB_BASE_REF" ${{ matrix.stack }}
