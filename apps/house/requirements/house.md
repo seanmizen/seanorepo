@@ -143,9 +143,11 @@ the same for each house in the area, so they do not.
 - **Priority:** P3
 - **Statement:** While mock mode is on, the house backend shall show mock
   readings for each room that has no real reading in the history window.
-- **Rationale:** Sean wants dummy data until the sensors exist. The mock
-  data is in memory only, so it never mixes with the real readings. A room
-  changes to real data when its sensor posts, one room at a time.
+- **Rationale:** Dummy data shows the panel with no sensors. Mock mode is
+  on in local dev (`backend-dev`) and off in production, where a room with
+  no sensor shows no readings. The mock data is in memory only, so it never
+  mixes with the real readings. A room changes to real data when its sensor
+  posts, one room at a time.
 - **Verification:** Test — `apps/house/house-be/src/house.test.ts` › "a room with no real data shows the mock data"
 - **Relations:** none
 
