@@ -273,7 +273,8 @@ No file is in git, and no script writes one.
 `services/server-secrets.list` names the files that a machine with
 `ROLE_WEBSERVER=yes` must have. Before `yarn prod:docker`, `deploy.sh` stops
 with an error that names each missing file (REQ-SERVER-022). The crm demo
-files are optional: without `crm-demo.env`, the demo is off.
+files are optional: without `crm-demo.env`, the demo is off. `house.env`
+is optional too.
 
 | File | Values | Read by | Issue a value again |
 |---|---|---|---|
@@ -283,6 +284,7 @@ files are optional: without `crm-demo.env`, the demo is off.
 | `crm.env` | `CRM_ADMIN_EMAIL`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | crm (`crm`) | `SMTP_PASS`: the same Gmail app password as `caroline.env`. |
 | `crm-r2.env` | `CRM_R2_BUCKET`, `CRM_R2_ENDPOINT`, `LITESTREAM_ACCESS_KEY_ID`, `LITESTREAM_SECRET_ACCESS_KEY` | the crm Litestream sidecar (`litestream`) | Cloudflare dashboard → R2 → Manage API tokens → Create API token, *Object Read & Write*, the bucket `crm` only. Delete the old token. |
 | `inside.env` | `JWT_SECRET`, `COOKIE_SECRET`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `ADMIN_EMAILS`, `SITE_NAME`, `FRONTEND_URL`, `CORS_ORIGIN`, and the other keys in `inside-be/.env.example` | inside-be (`backend`) | As `caroline.env`. |
+| `house.env` (optional) | `HOUSE_ACCESS_TEAM_DOMAIN`, `HOUSE_ACCESS_AUD` | house-be (`backend`) | No secret. The team domain of Cloudflare Zero Trust, and the output `house_admin_access_aud` of `infra/cloudflare`. Without the file, the house admin routes answer 503. |
 | `crm-demo.env` (optional) | `CRM_ADMIN_EMAIL`, `CRM_UNSAFE_DEMO_LOGIN` | the crm demo (`crm-demo`) | No secret. `apps/crm/README.md`, "Demo", has the values. |
 | `crm-demo-r2.env` (optional) | the four values of `crm-r2.env`, for the bucket `crm-demo` | the demo Litestream sidecar (`litestream-demo`) | As `crm-r2.env`, for the bucket `crm-demo` only. Never the key of `crm`. |
 

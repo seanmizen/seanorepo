@@ -14,7 +14,10 @@
     "wasm": "cd panel && zig build wasm -Doptimize=small && mkdir -p ../public && cp zig-out/web/house-panel.wasm ../public/house-panel.wasm",
     "build": "yarn wasm && yarn rsbuild build",
     "test": "yarn workspace house-be test",
-    "test:types": "tsc --noEmit && yarn workspace house-be tsc --noEmit"
+    "test:types": "tsc --noEmit && yarn workspace house-be tsc --noEmit",
+    "start:docker": "yarn wasm && PUBLISH_ADDR=0.0.0.0 docker compose --profile dev up --build",
+    "prod:docker": "BUILD_TARGET=prod docker compose --profile prod up --build --detach",
+    "down": "docker compose --profile dev --profile prod down"
   },
   "dependencies": {
     "react": "^19.2.1",

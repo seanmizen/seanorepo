@@ -95,9 +95,29 @@ revokes one.
 | `HOUSE_ACCESS_AUD` | none | The AUD tag of the Access application. Set both, or neither. |
 | `HOUSE_DEV_ADMIN` | `0` | Local development only: the admin routes need no Access. The backend stops at start if Access is set or `NODE_ENV` is `production`. |
 
+## Deploy
+
+`yarn prod:docker` starts `house` (4130) and `house-backend` (4131) with
+`docker-compose.yml`. cloudflared sends `home.seanmizen.com/api/*` to 4131
+and the rest to 4130. The SQLite file is on the volume `house_data`. The
+house panel is not on the LAN edge: a device token goes over HTTPS only.
+
+Cloudflare Access (`infra/cloudflare/access.tf`) covers `/admin` and
+`/api/house/admin`. house-be reads its two Access values from
+`/etc/seanorepo/house.env`, which is optional and not secret:
+
+```bash
+HOUSE_ACCESS_TEAM_DOMAIN=<team>.cloudflareaccess.com
+HOUSE_ACCESS_AUD=<the output house_admin_access_aud of infra/cloudflare>
+```
+
+Without the file, the admin routes answer 503, and the CLI makes the
+pairing codes.
+
 ## Run
 
 ```bash
+yarn workspace house start:docker  # the same in Docker (dev profile)
 yarn workspace house start:all     # the page on :4130 and the API on :4131 (needs Zig 0.17)
 yarn workspace house-be start      # the API on :4131
 yarn workspace house-be test

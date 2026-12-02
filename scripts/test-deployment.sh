@@ -128,6 +128,13 @@ test_cloudflared() {
   echo -e "\n${YELLOW}timelapse.seanmizen.com${NC}"
   test_endpoint "http://localhost:4120" "Page" || ((failed++))
 
+  echo -e "\n${YELLOW}home.seanmizen.com${NC}"
+  test_endpoint "http://localhost:4130" "Page" || ((failed++))
+  test_endpoint "http://localhost:4130/house-panel.wasm" "Panel wasm" || ((failed++))
+  test_endpoint "http://localhost:4131/api/house/health" "Backend API" || ((failed++))
+  test_endpoint "http://localhost:4131/api/house/public" "Public data" || ((failed++))
+  test_endpoint "http://localhost:4131/api/house/dashboard" "Dashboard needs a token" 401 || ((failed++))
+
   echo -e "\n${YELLOW}seansconverter.com${NC}"
   test_endpoint "http://localhost:4050" "Frontend" || ((failed++))
   test_endpoint "http://localhost:4051/api/health" "Backend API" || ((failed++))

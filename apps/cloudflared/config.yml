@@ -107,5 +107,14 @@ ingress:
   - hostname: timelapse.seanmizen.com
     service: http://localhost:4120
 
+  # home.seanmizen.com - Ports 4130 (FE, the panel page) / 4131 (BE,
+  # house-be). Cloudflare Access covers /admin and /api/house/admin
+  # (infra/cloudflare/access.tf).
+  - hostname: home.seanmizen.com
+    path: /api/*
+    service: http://localhost:4131
+  - hostname: home.seanmizen.com
+    service: http://localhost:4130
+
   # Catch-all for unmatched routes
   - service: http_status:404
