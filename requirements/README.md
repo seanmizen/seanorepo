@@ -88,6 +88,7 @@ Prefixes are globally unique. Add a row when you add a file.
 | `DEPLOY` | `utils/debbie/2026-09-17/requirements/deploy.md` | debbie — how code reaches the host |
 | `DISCOVERY` | `apps/inside/requirements/discovery.md` | inside — public visibility and filtering |
 | `EMU` | `utils/debbie/2026-09-17/requirements/emu.md` | debbie — the VM test harness |
+| `HOUSE` | `apps/house/requirements/house.md` | house — the house panel backend: storage, tokens, pairing, Access |
 | `NET` | `apps/inside/requirements/net.md` | inside — API transport and failure handling |
 | `FAIL` | `apps/inside/requirements/fail.md` | inside — failure surfaces |
 | `NAV` | `apps/inside/requirements/nav.md` | inside — routing and navigation |

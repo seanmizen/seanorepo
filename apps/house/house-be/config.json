@@ -1,0 +1,51 @@
+{
+  "house": "home",
+  "timezone": "Europe/London",
+  "history": {
+    "hours": 48,
+    "points": 96
+  },
+  "rooms": [
+    {
+      "id": "lounge",
+      "name": "Lounge",
+      "metrics": ["temp", "humidity"]
+    },
+    {
+      "id": "hallway",
+      "name": "Hallway",
+      "metrics": ["temp", "humidity"]
+    },
+    {
+      "id": "bedroom1",
+      "name": "Bedroom 1",
+      "metrics": ["temp", "humidity", "co2", "voc", "pm25", "pm10"]
+    }
+  ],
+  "transit": {
+    "line": "district",
+    "station": {
+      "crs": "PUT",
+      "slug": "putney",
+      "name": "Putney"
+    },
+    "departures": 4,
+    "tube": {
+      "stop": "940GZZLUEPY",
+      "name": "East Putney",
+      "per_direction": 3,
+      "timetable": {
+        "Eastbound": "outbound",
+        "Westbound": "inbound"
+      },
+      "labels": {
+        "Westbound": "Wimbledon"
+      }
+    }
+  },
+  "weather": {
+    "lat": 51.4613,
+    "lon": -0.216,
+    "name": "Putney"
+  }
+}
