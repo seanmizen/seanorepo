@@ -180,3 +180,35 @@ the same for each house in the area, so they do not.
   canvas scales by whole device pixels when it can, with no smoothing.
 - **Verification:** Inspection — `apps/house/panel/src/wasm.zig`
 - **Relations:** none
+
+## REQ-HOUSE-011 — A tap turns the District box
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1300
+- **Type:** functional
+- **Priority:** P2
+- **Statement:** When a person taps the District box, the house panel shall
+  show the next page of the District box only, and stay in manual mode for
+  60 s.
+- **Rationale:** Sean wants each box on the panel to work the same way as a
+  room card. Page 0 is the line status and the reason. Each direction has a
+  page with more trains than the one-line summary. Dots in the title bar
+  show the page. The tablet and the web page use the same rules.
+- **Verification:** Inspection — `apps/house/panel/src/view.zig` (`district`), `apps/house/panel/src/main.zig` (`runPanel`), `apps/house/src/PanelView.tsx`
+- **Relations:** none
+
+## REQ-HOUSE-012 — The District box turns with the room cards
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1300
+- **Type:** functional
+- **Priority:** P2
+- **Statement:** While the panel is in auto mode, the house panel shall show
+  District page `step` modulo the page count, and change it with the room
+  cards every 12 s.
+- **Rationale:** In auto mode all boxes change page at the same time. After
+  manual mode, auto mode starts again from page 0, as the room cards do.
+- **Verification:** Inspection — `apps/house/panel/src/main.zig` (`runPanel`), `apps/house/src/PanelView.tsx`
+- **Relations:** depends-on REQ-HOUSE-011

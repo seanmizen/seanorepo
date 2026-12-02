@@ -15,6 +15,8 @@
 | [`REQ-HOUSE-008`](house.md#req-house-008--mock-data-for-a-room-with-no-sensor) | Mock data for a room with no sensor | active | functional | P3 | sean |
 | [`REQ-HOUSE-009`](house.md#req-house-009--the-public-data-needs-no-token) | The public data needs no token | active | functional | P2 | sean |
 | [`REQ-HOUSE-010`](house.md#req-house-010--the-web-page-shows-the-tablets-pixels) | The web page shows the tablet's pixels | active | constraint | P2 | sean |
+| [`REQ-HOUSE-011`](house.md#req-house-011--a-tap-turns-the-district-box) | A tap turns the District box | active | functional | P2 | sean |
+| [`REQ-HOUSE-012`](house.md#req-house-012--the-district-box-turns-with-the-room-cards) | The District box turns with the room cards | active | functional | P2 | sean |
 
 ## Dependency graph
 
@@ -30,11 +32,15 @@ graph TD
   REQ_HOUSE_008["REQ-HOUSE-008<br/>Mock data for a room with no sensor"]
   REQ_HOUSE_009["REQ-HOUSE-009<br/>The public data needs no token"]
   REQ_HOUSE_010["REQ-HOUSE-010<br/>The web page shows the tablet's pixels"]
+  REQ_HOUSE_011["REQ-HOUSE-011<br/>A tap turns the District box"]
+  REQ_HOUSE_012["REQ-HOUSE-012<br/>The District box turns with the room cards"]
   REQ_HOUSE_003 -->|depends-on| REQ_HOUSE_002
   REQ_HOUSE_006 -->|depends-on| REQ_HOUSE_004
+  REQ_HOUSE_012 -->|depends-on| REQ_HOUSE_011
 ```
 
 ## Derived reverse links
 
 - `REQ-HOUSE-002` — required-by REQ-HOUSE-003
 - `REQ-HOUSE-004` — required-by REQ-HOUSE-006
+- `REQ-HOUSE-011` — required-by REQ-HOUSE-012

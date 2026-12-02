@@ -38,6 +38,9 @@ pub const State = struct {
     local_s: i64,
     /// Which metric each room card shows.
     page: [max_rooms]usize = .{ 0, 0, 0 },
+    /// Which page the District box shows, modulo districtPages
+    /// (REQ-HOUSE-011).
+    district: usize = 0,
     /// Server time now (Unix seconds), for the age of each source.
     server_now: i64 = 0,
     /// Seconds left in manual mode; null in auto mode.
@@ -118,6 +121,18 @@ pub fn cardRect(i: usize, n: usize) [4]i32 {
     const w = @divTrunc(W - 8 - gap * (nn - 1), nn);
     const x = 4 + @as(i32, @intCast(i)) * (w + gap);
     return .{ x, 46, w, card_h };
+}
+
+/// The District box rectangle, for touch hit tests (REQ-HOUSE-011).
+pub fn districtRect() [4]i32 {
+    return .{ district_x, transit_y, W - 4 - district_x, transit_h };
+}
+
+/// The pages of the District box: the line status first, then one page for
+/// each direction (REQ-HOUSE-011).
+pub fn districtPages(d: *const model.Dashboard) usize {
+    const t = d.transit.tube orelse return 1;
+    return 1 + @min(t.dirs.len, 2);
 }
 
 /// The room cards sit above the transit row, which starts at `transit_y`.
@@ -548,10 +563,50 @@ fn hhmm(s: []const u8) ?i32 {
 }
 
 const trains_w: i32 = 500;
+const district_x: i32 = 4 + trains_w + 6;
 
-/// The District box: status, the full reason (paged every 4 s when it is too
-/// long for the space), then one line per direction at the bottom.
+/// The District box. It has pages, like a room card (REQ-HOUSE-011):
+///
+///   0      the status, the full reason (paged every 4 s when it is too
+///          long for the space), then one line per direction at the bottom
+///   1, 2   one direction: the next trains, with the clock time of each
+///
+/// Dots in the title bar show the page. A tap shows the next page.
 fn district(c: Canvas, dash: *const model.Dashboard, st: State) void {
+    const tube = dash.transit.tube;
+    const line_old = isStale(st.server_now, dash.transit.line_updated, stale_line);
+    const tube_old = isStale(st.server_now, dash.transit.tube_updated, stale_tube);
+    const r = districtRect();
+    const x = r[0];
+    const y = r[1];
+    const w = r[2];
+    const h = r[3];
+    const pages = districtPages(dash);
+    const pg = st.district % pages;
+    // A direction page shows the tube data only, so only the tube data can
+    // make it stale.
+    const old = if (pg == 0) line_old or tube_old else tube_old;
+    c.fill(x, y, w, h, CARD);
+    c.outline(x, y, w, h, EDGE);
+    c.fill(x, y, w, 24, if (old) STALE_BG else DISTRICT);
+    var tb: [48]u8 = undefined;
+    const title = if (tube) |t| std.fmt.bufPrint(&tb, "District · {s}", .{t.station}) catch "District" else "District";
+    _ = c.text(fonts.t16, x + 8, y + 4, title, 1, if (old) STALE else 0xffffff);
+
+    // Page dots, top right, as on a room card.
+    if (pages > 1) for (0..pages) |i| {
+        const dx = x + w - 12 - @as(i32, @intCast(pages - 1 - i)) * 9;
+        if (i == pg) c.fill(dx, y + 10, 5, 5, if (old) STALE else 0xffffff) else c.outline(dx, y + 10, 5, 5, if (old) STALE else DOT_OFF);
+    };
+
+    if (pg == 0) districtStatus(c, dash, st, x, y, w, h) else districtDir(c, dash, st, tube.?.dirs[pg - 1], x, y, w, h);
+}
+
+/// An empty page dot on the District green.
+const DOT_OFF: u32 = 0x8fc7a0;
+
+/// District page 0: the status, the reason, one line per direction.
+fn districtStatus(c: Canvas, dash: *const model.Dashboard, st: State, x: i32, y: i32, w: i32, h: i32) void {
     const line = dash.transit.line;
     const tube = dash.transit.tube;
     const now_s = st.local_s;
@@ -563,16 +618,6 @@ fn district(c: Canvas, dash: *const model.Dashboard, st: State) void {
         (if (dash.transit.line_updated) |a| (if (dash.transit.tube_updated) |b| @min(a, b) else null) else null)
     else if (line_old) dash.transit.line_updated else if (tube_old) dash.transit.tube_updated else null;
     const dim: u32 = if (old) STALE else DIM;
-    const x: i32 = 4 + trains_w + 6;
-    const y: i32 = transit_y;
-    const w: i32 = W - 4 - x;
-    const h: i32 = transit_h;
-    c.fill(x, y, w, h, CARD);
-    c.outline(x, y, w, h, EDGE);
-    c.fill(x, y, w, 24, if (old) STALE_BG else DISTRICT);
-    var tb: [48]u8 = undefined;
-    const title = if (tube) |t| std.fmt.bufPrint(&tb, "District · {s}", .{t.station}) catch "District" else "District";
-    _ = c.text(fonts.t16, x + 8, y + 4, title, 1, if (old) STALE else 0xffffff);
 
     const dirs: []const model.TubeDir = if (tube) |t| t.dirs[0..@min(t.dirs.len, 2)] else &.{};
     const dirs_y = y + h - 4 - @as(i32, @intCast(dirs.len)) * 19;
@@ -608,37 +653,12 @@ fn district(c: Canvas, dash: *const model.Dashboard, st: State) void {
         const dy = dirs_y + @as(i32, @intCast(i)) * 19;
         c.dotted(x + 8, dy - 2, w - 16, 2, GRID);
         var lb: [64]u8 = undefined;
-        const arrow: []const u8 = if (std.mem.startsWith(u8, d.name, "East") or std.mem.startsWith(u8, d.name, "North")) "→" else "←";
-        // The direction, not a destination: trains in one direction go to
-        // different places, and TfL destinations are often wrong or blank.
-        const label = std.fmt.bufPrint(&lb, "{s} {s}", .{ arrow, if (d.label.len > 0) d.label else d.name }) catch "";
         var cb: [24]u8 = undefined;
-        _ = c.text(fonts.t16, x + 8, dy + 1, clip(&cb, label, 16), 1, dim);
+        _ = c.text(fonts.t16, x + 8, dy + 1, clip(&cb, dirLabel(&lb, d), 16), 1, dim);
         // Right-aligned: "4  7  14 min". Live times have a small green
         // dot at the top right; timetable times have none.
-        // Fresh: the live and timetable trains, counted down by the panel's
-        // clock. Stale: live predictions are out of date, so the timetable
-        // only, in grey and with no live dots.
-        var mins: [3]i32 = undefined;
-        var live: [3]bool = undefined;
-        var nt: usize = 0;
-        if (!tube_old) {
-            for (d.trains) |tr| {
-                if (nt == mins.len) break;
-                if (tr.at < st.server_now - 30) continue;
-                mins[nt] = @intCast(@divFloor(@max(tr.at - st.server_now, 0), 60));
-                live[nt] = tr.live;
-                nt += 1;
-            }
-        } else {
-            for (d.schedule) |at| {
-                if (nt == mins.len) break;
-                if (at < st.server_now) continue;
-                mins[nt] = @intCast(@divFloor(at - st.server_now, 60));
-                live[nt] = false;
-                nt += 1;
-            }
-        }
+        var tr: [3]Train = undefined;
+        const nt = nextTrains(d, st.server_now, tube_old, false, &tr);
         if (nt == 0) {
             _ = c.text(fonts.t16, x + w - 8 - 16, dy + 1, "--", 1, dim);
             continue;
@@ -650,14 +670,93 @@ fn district(c: Canvas, dash: *const model.Dashboard, st: State) void {
         while (k > 0) {
             k -= 1;
             var nb: [8]u8 = undefined;
-            const ns = if (mins[k] <= 0) "due" else std.fmt.bufPrint(&nb, "{d}", .{mins[k]}) catch "?";
+            const ns = minutes(&nb, tr[k].at, st.server_now);
             const nw = cv.textWidth(fonts.t16, ns, 1);
             tx -= nw + 4;
             _ = c.text(fonts.t16, tx, dy + 1, ns, 1, if (old) STALE else TEXT);
-            if (live[k] and !old) c.fill(tx + nw, dy + 2, 3, 3, GOOD);
+            if (tr[k].live and !old) c.fill(tx + nw, dy + 2, 3, 3, GOOD);
             tx -= 10;
         }
     }
+}
+
+/// District pages 1 and 2: one direction, a train on each row. A row has
+/// the clock time, "live" or "timetable", and the minutes until the train.
+/// Stale: the timetable only, in grey, under the "last updated" line.
+fn districtDir(c: Canvas, dash: *const model.Dashboard, st: State, d: model.TubeDir, x: i32, y: i32, w: i32, h: i32) void {
+    const old = isStale(st.server_now, dash.transit.tube_updated, stale_tube);
+    const dim: u32 = if (old) STALE else DIM;
+    const fg: u32 = if (old) STALE else TEXT;
+    var lb: [64]u8 = undefined;
+    var cb: [40]u8 = undefined;
+    _ = c.text(fonts.t16, x + 8, y + 29, clip(&cb, dirLabel(&lb, d), 34), 1, fg);
+    var top = y + 50;
+    if (old) {
+        var ub: [48]u8 = undefined;
+        _ = c.text(fonts.t16, x + 8, y + 47, lastUpdated(&ub, dash.transit.tube_updated, dash.tz_offset_min), 1, WARN);
+        top = y + 68;
+    }
+    var tr: [16]Train = undefined;
+    const max_rows: usize = @intCast(std.math.clamp(@divTrunc(y + h - 4 - top, 24), 0, tr.len));
+    const nt = nextTrains(d, st.server_now, old, true, tr[0..max_rows]);
+    if (nt == 0) {
+        _ = c.text(fonts.t24, x + 8, top, "No trains", 1, dim);
+        return;
+    }
+    for (tr[0..nt], 0..) |t, i| {
+        const ry = top + @as(i32, @intCast(i)) * 24;
+        if (i > 0) c.dotted(x + 8, ry - 2, w - 16, 2, GRID);
+        // The clock time, in local time.
+        const ls: u64 = @intCast(@mod(t.at + @as(i64, dash.tz_offset_min) * 60, 86400));
+        var hb: [8]u8 = undefined;
+        const hm = std.fmt.bufPrint(&hb, "{d:0>2}:{d:0>2}", .{ @divTrunc(ls, 3600), @divTrunc(@mod(ls, 3600), 60) }) catch "";
+        _ = c.text(fonts.t24, x + 8, ry, hm, 1, fg);
+        _ = c.text(fonts.t16, x + 78, ry + 5, if (t.live) "live" else "timetable", 1, if (t.live and !old) GOOD else dim);
+        var nb: [8]u8 = undefined;
+        const ns = minutes(&nb, t.at, st.server_now);
+        var mb: [16]u8 = undefined;
+        const ms = if (std.mem.eql(u8, ns, "due")) ns else std.fmt.bufPrint(&mb, "{s} min", .{ns}) catch ns;
+        _ = c.text(fonts.t24, x + w - 8 - cv.textWidth(fonts.t24, ms, 1), ry, ms, 1, fg);
+    }
+}
+
+const Train = struct { at: i64, live: bool };
+
+/// "→ Upminster": the direction, not a destination. Trains in one direction
+/// go to different places, and TfL destinations are often wrong or blank.
+fn dirLabel(buf: []u8, d: model.TubeDir) []const u8 {
+    const arrow: []const u8 = if (std.mem.startsWith(u8, d.name, "East") or std.mem.startsWith(u8, d.name, "North")) "→" else "←";
+    return std.fmt.bufPrint(buf, "{s} {s}", .{ arrow, if (d.label.len > 0) d.label else d.name }) catch "";
+}
+
+/// The next trains of a direction, up to out.len. Fresh: the live and
+/// timetable trains from the server. With `fill`, timetable times after the
+/// last of them fill the rest. Stale: the live predictions are out of date,
+/// so the timetable only.
+fn nextTrains(d: model.TubeDir, now: i64, old: bool, fill: bool, out: []Train) usize {
+    var n: usize = 0;
+    var last: i64 = 0;
+    if (!old) for (d.trains) |tr| {
+        if (n == out.len) return n;
+        if (tr.at < now - 30) continue;
+        out[n] = .{ .at = tr.at, .live = tr.live };
+        last = tr.at;
+        n += 1;
+    };
+    if (!old and !fill) return n;
+    for (d.schedule) |at| {
+        if (n == out.len) break;
+        if (at < now or at <= last + 60) continue;
+        out[n] = .{ .at = at, .live = false };
+        n += 1;
+    }
+    return n;
+}
+
+/// Whole minutes until `at`, counted down by the panel's clock, or "due".
+fn minutes(buf: []u8, at: i64, now: i64) []const u8 {
+    const m = @divFloor(@max(at - now, 0), 60);
+    return if (m <= 0) "due" else std.fmt.bufPrint(buf, "{d}", .{m}) catch "?";
 }
 
 /// "District Line: Minor delays ..." -> "Minor delays ...": the box title

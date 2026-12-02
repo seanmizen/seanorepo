@@ -16,11 +16,13 @@ type Props = {
 const params = new URLSearchParams(window.location.search);
 /**
  * ?freeze: draw one frame, with the server time of the data and no clock.
- * ?page=N: the metric of each card in that frame. Same as
- * `house-panel --png out.png --page N`, for a pixel compare.
+ * ?page=N: the metric of each card in that frame. ?district=N: the page of
+ * the District box. Same as `house-panel --png out.png --page N
+ * --district N`, for a pixel compare.
  */
 const FREEZE = params.has('freeze');
 const FREEZE_PAGE = Number(params.get('page') ?? 0) || 0;
+const FREEZE_DISTRICT = Number(params.get('district') ?? 0) || 0;
 
 /** The largest scale that fits, whole device pixels when it can. */
 const fitScale = (w: number, h: number) => {
@@ -54,6 +56,8 @@ const PanelView = ({ source, onRefused }: Props) => {
     let lastRotate = nowS();
     let manualUntil: number | null = null;
     let page: [number, number, number] = [0, 0, 0];
+    // The District box turns with the cards (REQ-HOUSE-012).
+    let district = 0;
     let image: ImageData | null = null;
 
     const resize = () => {
@@ -92,6 +96,7 @@ const PanelView = ({ source, onRefused }: Props) => {
           serverNow,
           dataAgeS: hasData ? (FREEZE ? 0 : Math.floor(age)) : null,
           page: FREEZE ? [FREEZE_PAGE, FREEZE_PAGE, FREEZE_PAGE] : page,
+          district: FREEZE ? FREEZE_DISTRICT : district,
           manualLeft:
             manualUntil === null
               ? null
@@ -117,7 +122,10 @@ const PanelView = ({ source, onRefused }: Props) => {
         lastRotate = now;
         step++;
       }
-      if (manualUntil === null && panel) page = panel.autoPages(step);
+      if (manualUntil === null) {
+        if (panel) page = panel.autoPages(step);
+        district = step;
+      }
       paint();
     };
 
@@ -134,6 +142,7 @@ const PanelView = ({ source, onRefused }: Props) => {
         manualUntil = now + MANUAL_S;
         const k = panel.cardAt(x, y);
         if (k >= 0) page[k]++;
+        if (panel.districtAt(x, y)) district++;
       }
       void tick();
     };
