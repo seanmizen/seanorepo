@@ -2,9 +2,12 @@
 //!
 //!   house-panel [--url URL] [--fb /dev/fb0]     run on the panel
 //!   house-panel --png out.png [--url URL]       draw one frame to a PNG
+//!               [--page N] [--district N] [--manual S]
 //!
-//! A tap on a room card shows that card's next metric. The cards also turn
-//! to their next metric every `rotate_s` seconds.
+//! A tap on a room card shows that card's next metric, and a tap on the
+//! District box shows its next page. The cards and the District box also
+//! turn to their next page every `rotate_s` seconds (REQ-HOUSE-011,
+//! REQ-HOUSE-012).
 
 const std = @import("std");
 const linux = std.os.linux;
@@ -33,6 +36,7 @@ pub fn main(init: std.process.Init) !void {
     var fb_path: [:0]const u8 = "/dev/fb0";
     var png_out: ?[]const u8 = null;
     var png_page: usize = 0;
+    var png_district: usize = 0;
     var png_manual: ?i64 = null;
     var i: usize = 1;
     while (i < args.len) : (i += 1) {
@@ -49,6 +53,9 @@ pub fn main(init: std.process.Init) !void {
         } else if (i + 1 < args.len and std.mem.eql(u8, a, "--page")) {
             i += 1;
             png_page = std.fmt.parseInt(usize, args[i], 10) catch 0;
+        } else if (i + 1 < args.len and std.mem.eql(u8, a, "--district")) {
+            i += 1;
+            png_district = std.fmt.parseInt(usize, args[i], 10) catch 0;
         } else if (i + 1 < args.len and std.mem.eql(u8, a, "--manual")) {
             i += 1;
             png_manual = std.fmt.parseInt(i64, args[i], 10) catch 60;
@@ -64,7 +71,7 @@ pub fn main(init: std.process.Init) !void {
         var pixels: [view.W * view.H]u32 = undefined;
         const c: cv.Canvas = .{ .pixels = &pixels, .width = view.W, .height = view.H, .stride = view.W };
         const local = data.dash.now + @as(i64, data.dash.tz_offset_min) * 60;
-        view.draw(c, &data.dash, .{ .local_s = local, .server_now = data.dash.now, .data_age_s = 0, .page = .{ png_page, png_page, png_page }, .manual_left = png_manual });
+        view.draw(c, &data.dash, .{ .local_s = local, .server_now = data.dash.now, .data_age_s = 0, .page = .{ png_page, png_page, png_page }, .district = png_district, .manual_left = png_manual });
         var aw: std.Io.Writer.Allocating = .init(gpa);
         defer aw.deinit();
         try png.write(&aw.writer, &pixels, view.W, view.H, view.W);
@@ -235,10 +242,13 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, url: []const u8, f
     // makes the screen manual for manual_s seconds (each tap restarts the
     // count): a tap on a card turns that card only. After the count, or a tap
     // on the manual marker, auto mode starts again from the first kind.
+    // The District box turns with the cards, and a tap on it turns it only
+    // (REQ-HOUSE-011, REQ-HOUSE-012).
     var step: usize = 0;
     var last_rotate = nowS();
     var manual_until: ?i64 = null;
     var page: [view.max_rooms]usize = .{ 0, 0, 0 };
+    var district: usize = 0;
 
     while (true) {
         const now = nowS();
@@ -264,7 +274,10 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, url: []const u8, f
             step += 1;
             dirty = true;
         }
-        if (manual_until == null) if (data) |*d| view.autoPages(&d.dash, step, &page);
+        if (manual_until == null) {
+            if (data) |*d| view.autoPages(&d.dash, step, &page);
+            district = step;
+        }
 
         for (ptrs[0..nptr]) |*p| if (pollTap(p, view.W, view.H)) |t| {
             std.debug.print("house-panel: tap {d},{d}\n", .{ t[0], t[1] });
@@ -280,12 +293,14 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, url: []const u8, f
                     const r = view.cardRect(k, n);
                     if (t[0] >= r[0] and t[0] < r[0] + r[2] and t[1] >= r[1] and t[1] < r[1] + r[3]) page[k] += 1;
                 }
+                const r = view.districtRect();
+                if (t[0] >= r[0] and t[0] < r[0] + r[2] and t[1] >= r[1] and t[1] < r[1] + r[3]) district += 1;
             }
         };
 
         if (dirty or now != last_drawn) {
             last_drawn = now;
-            var st: view.State = .{ .local_s = 0, .page = page, .manual_left = if (manual_until) |u| @max(u - now, 0) else null };
+            var st: view.State = .{ .local_s = 0, .page = page, .district = district, .manual_left = if (manual_until) |u| @max(u - now, 0) else null };
             var dp: ?*const model.Dashboard = null;
             if (data) |*d| {
                 st.local_s = d.dash.now + (now - d.at) + @as(i64, d.dash.tz_offset_min) * 60;

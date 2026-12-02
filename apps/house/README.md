@@ -18,9 +18,15 @@ tablet and at home.seanmizen.com. Requirements: `requirements/house.md`
 | `/admin` | The panel with the rooms, for Sean (Cloudflare Access). |
 | `/admin/devices` | Make a pairing code, list the devices (last seen, LAN address), revoke a device. |
 
-`?freeze` draws one frame with the data's own time, and `?page=N` picks
-the metric of each card. The frame is the same as
-`house-panel --png out.png --page N` for the same JSON.
+`?freeze` draws one frame with the data's own time. `?page=N` picks the
+metric of each card, and `?district=N` picks the page of the District box.
+The frame is the same as `house-panel --png out.png --page N --district N`
+for the same JSON.
+
+The District box has pages, as a room card has: page 0 is the line status
+and the reason, and each direction has a page with its next trains. A tap
+shows the next page (REQ-HOUSE-011). In auto mode it turns with the room
+cards (REQ-HOUSE-012).
 
 ## API
 
