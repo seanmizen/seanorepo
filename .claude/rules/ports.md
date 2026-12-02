@@ -48,6 +48,7 @@ use their host ports. See `infra/edge/README.md`.
 | 4101 | demo-crm.seanmizen.com (apps/crm, the `crm-demo` service: the same image as crm). Runs only where `/etc/seanorepo/crm-demo.env` exists. Not on the LAN edge. |
 | 4110 | thirty.seanmizen.com (apps/thirty, a static page). On the LAN edge the page has no WebGPU (plain HTTP), so it uses the CPU. |
 | 4120 | timelapse.seanmizen.com (apps/timelapse, the static Expo web build). On the LAN edge the page has no webcam (plain HTTP). |
+| 4130 / 4131 | home.seanmizen.com FE / BE (apps/house, the house panel). Not on the LAN edge: the device tokens need HTTPS. |
 
 ### Add a service
 

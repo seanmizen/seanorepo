@@ -1,0 +1,85 @@
+# house - home.seanmizen.com
+# Ports: 4130 (FE, the page) / 4131 (BE, house-be).
+#
+# The house panel is not on the LAN edge (infra/edge): the devices send
+# their tokens, and a token must go over HTTPS only. The tablet and the
+# sensors use https://home.seanmizen.com.
+#
+# /etc/seanorepo/house.env is optional. It holds the Cloudflare Access
+# values (HOUSE_ACCESS_TEAM_DOMAIN, HOUSE_ACCESS_AUD), which are not
+# secret. Without it, the admin routes answer 503, and the admin CLI makes
+# the pairing codes (README.md, "Pair a device").
+
+x-frontend-base: &frontend-base
+  container_name: house
+  build:
+    context: ../..
+    dockerfile: apps/house/dockerfile
+    target: ${BUILD_TARGET:-dev}
+  ports:
+    - "${PUBLISH_ADDR:-127.0.0.1}:4130:4130"
+
+x-backend-base: &backend-base
+  container_name: house-backend
+  build:
+    context: ../..
+    dockerfile: apps/house/house-be/dockerfile
+    target: ${BUILD_TARGET:-dev}
+  ports:
+    - "${PUBLISH_ADDR:-127.0.0.1}:4131:4131"
+  environment:
+    - PORT=4131
+    # On the named volume, so a redeploy keeps the data (REQ-HOUSE-001).
+    - DB_PATH=/app/db/house.sqlite
+    # Mock room data until the sensors exist (REQ-HOUSE-008).
+    - HOUSE_MOCK=1
+    - LOG_LEVEL=info
+
+services:
+  frontend:
+    <<: *frontend-base
+    profiles: ["prod"]
+    restart: unless-stopped
+
+  frontend-dev:
+    <<: *frontend-base
+    environment:
+      - API_PROXY_TARGET=http://backend-dev:4131
+    volumes:
+      - type: bind
+        source: ../..
+        target: /app
+      - fe_node_modules:/app/node_modules
+    profiles: ["dev"]
+
+  backend:
+    <<: *backend-base
+    env_file:
+      - path: /etc/seanorepo/house.env
+        required: false
+    profiles: ["prod"]
+    restart: unless-stopped
+    volumes:
+      - house_data:/app/db
+
+  backend-dev:
+    <<: *backend-base
+    environment:
+      - PORT=4131
+      - DB_PATH=/app/db/house.sqlite
+      - HOUSE_MOCK=1
+      - LOG_LEVEL=debug
+      # Local only: the admin routes need no Cloudflare Access.
+      - HOUSE_DEV_ADMIN=1
+    profiles: ["dev"]
+    volumes:
+      - type: bind
+        source: ../..
+        target: /app
+      - be_node_modules:/app/node_modules
+      - house_data:/app/db
+
+volumes:
+  house_data:
+  fe_node_modules:
+  be_node_modules:
