@@ -22,6 +22,7 @@ token → Start from scratch*), add two policies:
 | Entire Account | Argo Tunnel (Legacy). The summary calls it "Cloudflare Tunnel". | Edit |
 | Entire Account | Account Settings | Read |
 | Entire Account | Workers R2 Storage | Edit |
+| Entire Account | Access: Apps and Policies | Edit |
 | Specified Domains: seanmizen.com, carolinemizen.art, seansconverter.com, handymanplumbersw18.com | Zone | Read |
 | Same domains | DNS | Edit |
 | Same domains | Zone Settings | Edit |
@@ -92,6 +93,11 @@ copy it into the `.tf` files first.
 - `main.tf`: the account ID.
 - `<zone>.tf`: one file for each zone, with its DNS records.
 - `tunnel.tf`: the tunnel.
+- `access.tf`: Cloudflare Access for the house panel admin
+  (home.seanmizen.com/admin and /api/house/admin). Its output
+  `house_admin_access_aud` goes in `HOUSE_ACCESS_AUD` (apps/house).
+  Access needs a Zero Trust team. Its domain
+  (`<team>.cloudflareaccess.com`) goes in `HOUSE_ACCESS_TEAM_DOMAIN`.
 - `r2.tf`: the R2 buckets, except the state bucket. The crm backup bucket
   is in the EU jurisdiction.
 - `imports.tf`: one import block for each resource. They do nothing when
