@@ -19,7 +19,6 @@ import {
   Projects,
   Shaders,
   ThirtyPreview,
-  WhyKikiShouldHireMe,
 } from './routes';
 import '../index.css';
 
@@ -91,9 +90,10 @@ const App: FC = () => {
           <Route path="/projects/shaders/thirty" element={<ThirtyPreview />} />
           <Route path="/shaders-hire" element={<HireLab />} />
           <Route path="/babycomeback" element={<BabyComeBack />} />
+          {/* A page that was here once. Only this line is left. */}
           <Route
             path="/why-kiki-should-hire-me"
-            element={<WhyKikiShouldHireMe />}
+            element={<p>this page has expired! :)</p>}
           />
           {/* The scheduled jobs. apps/cron serves its data at /api/cron. */}
           <Route path="/cron" element={<Cron />} />
