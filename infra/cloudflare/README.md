@@ -70,16 +70,23 @@ checkout, with changes that are not committed, or behind `origin/release`.
 Plan runs anywhere.
 
 1. Change the `.tf` files on a branch. The PR checks format, validate and
-   import blocks. It shows no plan, because a PR gets no token.
+   import blocks. It shows no plan, because a PR gets no token. A resource
+   that the PR adds needs no import block yet, because its ID exists only
+   after the apply. `infra/check-imports.sh --base origin/main` finds these
+   resources: they are not on the base branch. A resource that is on the
+   base branch must have a block.
 2. Merge the PR, then run `yarn release`. The "Infra apply" workflow
    plans and applies the stack from `release`, and shows the plan in its
    run summary. Read it. Only one apply runs at a
    time, and the R2 lock file stops an apply from a checkout at the same
    time.
-3. If the apply created a resource, add its import block to `imports.tf`
-   in a new PR. The ID is in `./tofu state show <resource>`. Until then,
-   `infra/check-imports.sh` fails in CI, and the apply run shows a
-   warning.
+3. If the apply created a resource, the workflow reads its ID from the
+   state (`infra/import-blocks.sh`). Then it opens an issue and a PR that
+   adds the import block to `imports.tf`. GitHub starts no checks on a PR
+   that the workflow token opens. Push an empty commit to the PR branch,
+   or close and reopen the PR, then merge it. If the script does not know
+   the ID format of a resource type, the issue lists the resource. Add
+   that block by hand: the ID is in `./tofu state show <resource>`.
 
 To apply by hand, see "Apply by hand".
 
@@ -116,7 +123,7 @@ copy it into the `.tf` files first.
 
 2. Add the ingress rule to `apps/cloudflared/config.yml`. The tunnel is
    locally managed today, so its ingress is still in that file.
-3. Follow "Every change", including the import block after the apply.
+3. Follow "Every change", including the import block PR after the apply.
 
 ## The state
 
