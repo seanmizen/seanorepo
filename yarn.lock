@@ -12539,6 +12539,15 @@ __metadata:
 "house@workspace:apps/house":
   version: 0.0.0-use.local
   resolution: "house@workspace:apps/house"
+  dependencies:
+    "@rsbuild/core": "npm:^1.6.13"
+    "@rsbuild/plugin-react": "npm:^1.4.2"
+    "@types/react": "npm:^19.2.7"
+    "@types/react-dom": "npm:^19.2.3"
+    concurrently: "npm:^9.2.1"
+    react: "npm:^19.2.1"
+    react-dom: "npm:^19.2.1"
+    typescript: "npm:^5.9.3"
   languageName: unknown
   linkType: soft
 

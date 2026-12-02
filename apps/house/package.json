@@ -8,7 +8,24 @@
     "house-be"
   ],
   "scripts": {
+    "start": "yarn wasm && yarn rsbuild dev --open",
+    "start:noopen": "yarn wasm && yarn rsbuild dev --port 4130",
+    "start:all": "concurrently --prefix \"{time} {name} †\" -k -t \"HH:mm\" -n \"FE,BE\" -c \"green.bold,red.bold\" \"yarn start:noopen\" \"HOUSE_DEV_ADMIN=1 yarn workspace house-be start\"",
+    "wasm": "cd panel && zig build wasm -Doptimize=small && mkdir -p ../public && cp zig-out/web/house-panel.wasm ../public/house-panel.wasm",
+    "build": "yarn wasm && yarn rsbuild build",
     "test": "yarn workspace house-be test",
-    "test:types": "yarn workspace house-be tsc --noEmit"
+    "test:types": "tsc --noEmit && yarn workspace house-be tsc --noEmit"
+  },
+  "dependencies": {
+    "react": "^19.2.1",
+    "react-dom": "^19.2.1"
+  },
+  "devDependencies": {
+    "@rsbuild/core": "^1.6.13",
+    "@rsbuild/plugin-react": "^1.4.2",
+    "@types/react": "^19.2.7",
+    "@types/react-dom": "^19.2.3",
+    "concurrently": "^9.2.1",
+    "typescript": "^5.9.3"
   }
 }

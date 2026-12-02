@@ -1,0 +1,2 @@
+Weather Icons by Erik Flowers, https://github.com/erikflowers/weather-icons
+Icons licensed under SIL OFL 1.1.

@@ -1,0 +1,3 @@
+Terminus Font by Dimitar Toshkov Zhekov, https://terminus-font.sourceforge.net/
+The Uni2-TerminusBold*.psf files are the Debian console-setup builds.
+Font licensed under SIL OFL 1.1.

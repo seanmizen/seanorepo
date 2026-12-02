@@ -1,0 +1,64 @@
+# syntax=docker/dockerfile:1.6
+#
+# home.seanmizen.com: the house panel page. The build context is the
+# monorepo root (see docker-compose.yml). The backend has its own image
+# (house-be/dockerfile).
+#
+#   1. zig-build   download the Zig version that panel/build.zig.zon names,
+#                  build the view to house-panel.wasm
+#   2. prod-build  RSBuild bundles src/ with the wasm in public/
+#   3. prod        serve the static files on 4130
+#   dev            RSBuild dev server from the bind mount. Run
+#                  `yarn workspace house wasm` on the host first.
+
+FROM debian:bookworm-slim AS zig-build
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl ca-certificates xz-utils \
+    && rm -rf /var/lib/apt/lists/*
+COPY apps/house/panel/build.zig.zon /tmp/build.zig.zon
+ARG TARGETARCH
+RUN set -e; \
+    ZIG_VERSION="$(sed -n 's/.*\.minimum_zig_version = "\([^"]*\)".*/\1/p' /tmp/build.zig.zon)"; \
+    [ -n "${ZIG_VERSION}" ] || { echo "build.zig.zon has no minimum_zig_version" >&2; exit 1; }; \
+    case "${TARGETARCH:-$(uname -m)}" in \
+      arm64|aarch64) ZIG_ARCH=aarch64 ;; \
+      *) ZIG_ARCH=x86_64 ;; \
+    esac; \
+    curl -fsSL "https://ziglang.org/download/${ZIG_VERSION}/zig-${ZIG_ARCH}-linux-${ZIG_VERSION}.tar.xz" \
+    | tar -xJ \
+    && mv "zig-${ZIG_ARCH}-linux-${ZIG_VERSION}" /opt/zig \
+    && ln -s /opt/zig/zig /usr/local/bin/zig
+COPY apps/house/panel /build/panel
+WORKDIR /build/panel
+RUN zig build wasm -Doptimize=small && ls -la zig-out/web/
+
+FROM node:24-slim AS dev
+WORKDIR /app/apps/house
+# The source comes through the bind mount of the dev profile.
+CMD ["yarn", "rsbuild", "dev", "--port", "4130", "--host", "0.0.0.0"]
+
+FROM node:24-slim AS prod-build
+WORKDIR /app
+COPY package.json yarn.lock .yarnrc.yml ./
+COPY .yarn/releases ./.yarn/releases
+COPY apps/house/package.json ./apps/house/
+# house names house-be as a workspace. Its package.json keeps the workspace
+# tree the same as in yarn.lock. Its own image is house-be/dockerfile.
+COPY apps/house/house-be/package.json ./apps/house/house-be/
+RUN yarn workspaces focus house
+
+COPY apps/house/src ./apps/house/src
+COPY apps/house/public ./apps/house/public
+COPY apps/house/rsbuild.config.js apps/house/tsconfig.json ./apps/house/
+COPY --from=zig-build /build/panel/zig-out/web/house-panel.wasm ./apps/house/public/house-panel.wasm
+
+ENV NODE_ENV=production
+RUN yarn workspace house rsbuild build
+
+FROM node:24-slim AS prod
+WORKDIR /app
+COPY --from=prod-build /app/apps/house/dist .
+RUN npm install -g serve
+EXPOSE 4130
+# -s: /admin and /admin/devices get index.html.
+CMD ["serve", "-s", ".", "-l", "4130"]
