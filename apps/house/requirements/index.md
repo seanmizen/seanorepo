@@ -14,6 +14,7 @@
 | [`REQ-HOUSE-007`](house.md#req-house-007--the-admin-routes-need-cloudflare-access) | The admin routes need Cloudflare Access | active | constraint | P1 | sean |
 | [`REQ-HOUSE-008`](house.md#req-house-008--mock-data-for-a-room-with-no-sensor) | Mock data for a room with no sensor | active | functional | P3 | sean |
 | [`REQ-HOUSE-009`](house.md#req-house-009--the-public-data-needs-no-token) | The public data needs no token | active | functional | P2 | sean |
+| [`REQ-HOUSE-010`](house.md#req-house-010--the-web-page-shows-the-tablets-pixels) | The web page shows the tablet's pixels | active | constraint | P2 | sean |
 
 ## Dependency graph
 
@@ -28,6 +29,7 @@ graph TD
   REQ_HOUSE_007["REQ-HOUSE-007<br/>The admin routes need Cloudflare Access"]
   REQ_HOUSE_008["REQ-HOUSE-008<br/>Mock data for a room with no sensor"]
   REQ_HOUSE_009["REQ-HOUSE-009<br/>The public data needs no token"]
+  REQ_HOUSE_010["REQ-HOUSE-010<br/>The web page shows the tablet's pixels"]
   REQ_HOUSE_003 -->|depends-on| REQ_HOUSE_002
   REQ_HOUSE_006 -->|depends-on| REQ_HOUSE_004
 ```

@@ -1,0 +1,715 @@
+//! The 800x480 layout: clock bar, up to three room cards, trains and the
+//! District line. Positions are in pixels for the tablet's panel.
+
+const std = @import("std");
+const cv = @import("canvas.zig");
+const fonts = @import("fonts.zig");
+const model = @import("model.zig");
+const icons = @import("icons.zig");
+
+const Canvas = cv.Canvas;
+
+pub const W = 800;
+pub const H = 480;
+
+const BG: u32 = 0x000000;
+const CARD: u32 = 0x0d1115;
+const EDGE: u32 = 0x1f262d;
+const GRID: u32 = 0x2a323a;
+const TEXT: u32 = 0xe8eaec;
+const DIM: u32 = 0x87909a;
+/// Two greys only. DIM: secondary text in a live section. STALE: all text,
+/// lines and marks in a stale section (a little darker than DIM). The
+/// "last updated" line is the one thing in a stale section that is not grey.
+const STALE: u32 = 0x666d75;
+/// Backgrounds that go grey when stale (the District title bar).
+const STALE_BG: u32 = 0x262b30;
+/// The hatch in a graph where there is no data.
+const HATCH: u32 = 0x1c2229;
+const GOOD: u32 = 0x4cd07a;
+const WARN: u32 = 0xffb02e;
+const BAD: u32 = 0xff4f5e;
+const DISTRICT: u32 = 0x00782a;
+
+pub const max_rooms = 3;
+
+pub const State = struct {
+    /// Local wall-clock seconds since the epoch (server time + offset).
+    local_s: i64,
+    /// Which metric each room card shows.
+    page: [max_rooms]usize = .{ 0, 0, 0 },
+    /// Server time now (Unix seconds), for the age of each source.
+    server_now: i64 = 0,
+    /// Seconds left in manual mode; null in auto mode.
+    manual_left: ?i64 = null,
+    /// Seconds since the last good fetch; null before the first.
+    data_age_s: ?i64 = null,
+};
+
+// How old each source can get before its section shows as stale (seconds).
+const stale_room: i64 = 15 * 60;
+const stale_weather: i64 = 30 * 60;
+const stale_departures: i64 = 3 * 60;
+const stale_tube: i64 = 3 * 60;
+const stale_line: i64 = 10 * 60;
+
+fn isStale(now: i64, ts: ?i64, limit: i64) bool {
+    const t = ts orelse return true;
+    return now - t > limit;
+}
+
+/// "last updated 2026-05-02 10:21", in local time.
+fn lastUpdated(buf: []u8, ts: ?i64, tz_min: i32) []const u8 {
+    const t = ts orelse return "no data yet";
+    const es: std.time.epoch.EpochSeconds = .{ .secs = @intCast(@max(t + @as(i64, tz_min) * 60, 0)) };
+    const yd = es.getEpochDay().calculateYearDay();
+    const md = yd.calculateMonthDay();
+    const ds = es.getDaySeconds();
+    return std.fmt.bufPrint(buf, "last updated {d}-{d:0>2}-{d:0>2} {d:0>2}:{d:0>2}", .{ yd.year, md.month.numeric(), md.day_index + 1, ds.getHoursIntoDay(), ds.getMinutesIntoHour() }) catch "";
+}
+
+/// When a room reading was taken (Unix seconds).
+fn readingTime(dash: *const model.Dashboard, m: model.Metric) ?i64 {
+    return if (m.age_s) |a| dash.now - a else null;
+}
+
+/// The order of the reading kinds in auto mode: each kind once, in the
+/// order the rooms list them.
+fn kinds(d: *const model.Dashboard, out: *[8][]const u8) usize {
+    var n: usize = 0;
+    for (d.rooms) |r| for (r.metrics) |m| {
+        for (out[0..n]) |k| {
+            if (std.mem.eql(u8, k, m.metric)) break;
+        } else if (n < out.len) {
+            out[n] = m.metric;
+            n += 1;
+        }
+    };
+    return n;
+}
+
+/// Auto mode: every room shows kind number `step`. A room without that kind
+/// shows its first reading (temperature).
+pub fn autoPages(d: *const model.Dashboard, step: usize, page: *[max_rooms]usize) void {
+    var ks: [8][]const u8 = undefined;
+    const nk = kinds(d, &ks);
+    if (nk == 0) return;
+    const want = ks[step % nk];
+    for (page, 0..) |*p, i| {
+        p.* = 0;
+        if (i >= d.rooms.len) continue;
+        for (d.rooms[i].metrics, 0..) |m, j| if (std.mem.eql(u8, m.metric, want)) {
+            p.* = j;
+        };
+    }
+}
+
+const marker_x: i32 = 668;
+
+/// The manual marker in the header. A tap on it returns to auto mode.
+pub fn hitManualMarker(x: i32, y: i32) bool {
+    return x >= marker_x - 10 and y < 46;
+}
+
+/// The card rectangles, for touch hit tests.
+pub fn cardRect(i: usize, n: usize) [4]i32 {
+    const gap: i32 = 6;
+    const nn: i32 = @intCast(@max(n, 1));
+    const w = @divTrunc(W - 8 - gap * (nn - 1), nn);
+    const x = 4 + @as(i32, @intCast(i)) * (w + gap);
+    return .{ x, 46, w, card_h };
+}
+
+/// The room cards sit above the transit row, which starts at `transit_y`.
+const card_h: i32 = 250;
+const transit_y: i32 = 46 + card_h + 6;
+const transit_h: i32 = H - 4 - transit_y;
+
+pub fn draw(c: Canvas, d: ?*const model.Dashboard, st: State) void {
+    c.clear(BG);
+    header(c, d, st);
+    const dash = d orelse {
+        _ = c.text(fonts.t24, 20, 200, "Waiting for data...", 1, DIM);
+        return;
+    };
+    const n = @min(dash.rooms.len, max_rooms);
+    for (dash.rooms[0..n], 0..) |room, i| {
+        const r = cardRect(i, n);
+        roomCard(c, r, room, st.page[i] % @max(room.metrics.len, 1), dash, st);
+    }
+    trains(c, dash, st);
+    district(c, dash, st);
+}
+
+fn header(c: Canvas, d: ?*const model.Dashboard, st: State) void {
+    var buf: [32]u8 = undefined;
+    const day_s: u64 = @intCast(@mod(st.local_s, 86400));
+    const hm = std.fmt.bufPrint(&buf, "{d:0>2}:{d:0>2}", .{ @divTrunc(day_s, 3600), @divTrunc(@mod(day_s, 3600), 60) }) catch "";
+    const wt = c.text(fonts.t32, 10, 6, hm, 1, TEXT);
+    if (d) |dash| {
+        _ = c.text(fonts.t24, 10 + wt + 14, 12, dash.date, 1, DIM);
+        if (dash.weather) |w| weatherStrip(c, w, dash, st);
+    }
+
+    var b2: [48]u8 = undefined;
+    const status: []const u8, const col: u32 = if (st.data_age_s) |a|
+        if (a < 90) .{ "live", GOOD } else .{ std.fmt.bufPrint(&b2, "stale {d}m", .{@divTrunc(a, 60)}) catch "stale", WARN }
+    else
+        .{ "offline", BAD };
+    if (st.manual_left) |left| {
+        // Pause bars and the seconds until auto mode starts again.
+        var mb: [16]u8 = undefined;
+        const ms = std.fmt.bufPrint(&mb, "{d}s", .{left}) catch "";
+        c.outline(marker_x, 9, 62, 28, WARN);
+        c.fill(marker_x + 8, 15, 4, 16, WARN);
+        c.fill(marker_x + 15, 15, 4, 16, WARN);
+        _ = c.text(fonts.t16, marker_x + 26, 15, ms, 1, WARN);
+    }
+    const sw = cv.textWidth(fonts.t16, status, 1);
+    c.fill(W - 10 - sw - 14, 18, 8, 8, col);
+    _ = c.text(fonts.t16, W - 10 - sw, 14, status, 1, DIM);
+}
+
+/// The weather icon and its tint for a WMO weather code.
+fn sky(code: i32, day: bool) struct { icons.Icon, u32 } {
+    return switch (code) {
+        0, 1 => if (day) .{ icons.clear_day, 0xffc83d } else .{ icons.clear_night, 0xe8e3c0 },
+        2 => if (day) .{ icons.partly_day, 0xffd27a } else .{ icons.partly_night, 0xd8d4c0 },
+        3 => .{ icons.overcast, 0xc8d0d8 },
+        45, 48 => .{ icons.fog, 0xa8b0b8 },
+        51, 53, 55, 56, 57 => .{ icons.drizzle, 0x7cc4ff },
+        61, 63, 80, 81 => .{ icons.rain, 0x4fa3ff },
+        65, 82 => .{ icons.heavy_rain, 0x2f7bff },
+        66, 67 => .{ icons.sleet, 0xb0d8ff },
+        71, 73, 75, 77, 85, 86 => .{ icons.snow, 0xffffff },
+        95, 96, 99 => .{ icons.thunder, 0xffd400 },
+        else => .{ icons.overcast, 0xc8d0d8 },
+    };
+}
+
+fn icon(c: Canvas, ic: icons.Icon, x: i32, y: i32, color: u32) void {
+    c.mask(x, y, ic.w, ic.h, ic.a, color);
+}
+
+/// Outside: condition icon, temperature, feels / high / low, rain and wind,
+/// then sunrise over sunset.
+fn weatherStrip(c: Canvas, w: model.Weather, dash: *const model.Dashboard, st: State) void {
+    const old = isStale(st.server_now, w.updated, stale_weather);
+    const ic, const sky_tint = sky(w.code, w.is_day);
+    const tint = if (old) STALE else sky_tint;
+    const x0: i32 = 250;
+    icon(c, ic, x0 + @divTrunc(40 - @as(i32, ic.w), 2), 3 + @divTrunc(40 - @as(i32, ic.h), 2), tint);
+    var tb: [16]u8 = undefined;
+    const ts = std.fmt.bufPrint(&tb, "{d:.0}°", .{w.temp}) catch "";
+    const tw = c.text(fonts.t32, x0 + 48, 6, ts, 1, if (old) STALE else TEXT);
+    const dx = x0 + 48 + tw + 12;
+    var b1: [48]u8 = undefined;
+    var b2: [48]u8 = undefined;
+    const l1 = std.fmt.bufPrint(&b1, "feels {d:.0}°  {d:.0}° ↑ {d:.0}° ↓", .{ w.feels, w.hi, w.lo }) catch "";
+    const l2 = std.fmt.bufPrint(&b2, "rain {d}%  wind {d} km/h", .{ w.rain_pct, w.wind_kmh }) catch "";
+    _ = c.text(fonts.t16, dx, 5, l1, 1, if (old) STALE else DIM);
+    if (old) {
+        var ub: [48]u8 = undefined;
+        _ = c.text(fonts.t16, dx, 24, lastUpdated(&ub, w.updated, dash.tz_offset_min), 1, WARN);
+    } else _ = c.text(fonts.t16, dx, 24, l2, 1, if (w.rain_pct >= 50) 0x7cc4ff else DIM);
+    const sx: i32 = 598;
+    icon(c, icons.sunrise, sx, 4 + 15 - @as(i32, icons.sunrise.h), if (old) STALE else 0xff9e3d);
+    _ = c.text(fonts.t16, sx + 26, 5, w.sunrise, 1, if (old) STALE else TEXT);
+    icon(c, icons.sunset, sx, 24 + 16 - @as(i32, icons.sunset.h), if (old) STALE else 0xff7a45);
+    _ = c.text(fonts.t16, sx + 26, 24, w.sunset, 1, if (old) STALE else TEXT);
+}
+
+fn metricColor(m: []const u8) u32 {
+    const eql = std.mem.eql;
+    if (eql(u8, m, "temp")) return 0xff9e3d;
+    if (eql(u8, m, "humidity")) return 0x4fb3ff;
+    if (eql(u8, m, "co2")) return 0xa78bfa;
+    if (eql(u8, m, "voc")) return 0x2dd4bf;
+    if (eql(u8, m, "pm25")) return 0xf472b6;
+    if (eql(u8, m, "pm10")) return 0xd6b98c;
+    return TEXT;
+}
+
+/// 0 good, 1 fair, 2 poor; null for metrics with no air-quality scale.
+fn level(m: []const u8, v: f64) ?u2 {
+    const eql = std.mem.eql;
+    const lim: [2]f64 = if (eql(u8, m, "co2")) .{ 1000, 1500 } else if (eql(u8, m, "voc")) .{ 150, 250 } else if (eql(u8, m, "pm25")) .{ 12, 35 } else if (eql(u8, m, "pm10")) .{ 25, 50 } else return null;
+    return if (v < lim[0]) 0 else if (v < lim[1]) 1 else 2;
+}
+
+fn fmtValue(buf: []u8, v: ?f64, decimals: u8) []const u8 {
+    const x = v orelse return "--";
+    return if (decimals > 0)
+        std.fmt.bufPrint(buf, "{d:.1}", .{x}) catch "?"
+    else
+        std.fmt.bufPrint(buf, "{d:.0}", .{x}) catch "?";
+}
+
+fn roomCard(c: Canvas, r: [4]i32, room: model.Room, page: usize, dash: *const model.Dashboard, st: State) void {
+    const hours = dash.history_hours;
+    const x = r[0];
+    const y = r[1];
+    const w = r[2];
+    const h = r[3];
+    c.fill(x, y, w, h, CARD);
+    c.outline(x, y, w, h, EDGE);
+    if (room.metrics.len == 0) {
+        _ = c.text(fonts.t16, x + 10, y + 8, room.name, 1, TEXT);
+        return;
+    }
+    const m = room.metrics[page];
+    const m_old = isStale(st.server_now, readingTime(dash, m), stale_room);
+    const dim: u32 = if (m_old) STALE else DIM;
+    _ = c.text(fonts.t16, x + 10, y + 8, room.name, 1, if (m_old) STALE else TEXT);
+    // A stale reading is grey everywhere: number, dots, outline and graph.
+    const col = if (m_old) STALE else metricColor(m.metric);
+
+    // Page dots, top right.
+    for (room.metrics, 0..) |_, i| {
+        const dx = x + w - 12 - @as(i32, @intCast(room.metrics.len - 1 - i)) * 9;
+        if (i == page) c.fill(dx, y + 12, 5, 5, col) else c.outline(dx, y + 12, 5, 5, dim);
+    }
+
+    // The big reading.
+    var vb: [32]u8 = undefined;
+    const vs = fmtValue(&vb, m.now, m.decimals);
+    const stale = isStale(st.server_now, readingTime(dash, m), stale_room);
+    const vcol = if (stale) STALE else col;
+    const vw = c.text(fonts.t32, x + 10, y + 20, vs, 2, vcol);
+    if (!stale) if (m.now) |v| if (level(m.metric, v)) |l| {
+        const word = ([_][]const u8{ "good", "fair", "poor" })[l];
+        const lc = ([_]u32{ GOOD, WARN, BAD })[l];
+        const bw = cv.textWidth(fonts.t16, word, 1);
+        c.fill(x + w - 10 - bw - 14, y + 86, 8, 8, lc);
+        _ = c.text(fonts.t16, x + w - 10 - bw, y + 82, word, 1, lc);
+    };
+    _ = c.text(fonts.t24, x + 10 + vw + 6, y + 20 + 36, m.unit, 1, vcol);
+    _ = c.text(fonts.t16, x + 10 + vw + 6, y + 24, m.label, 1, dim);
+
+    // Min and max over the window.
+    var lo: f64 = std.math.floatMax(f64);
+    var hi: f64 = -std.math.floatMax(f64);
+    for (m.series) |p| if (p) |v| {
+        lo = @min(lo, v);
+        hi = @max(hi, v);
+    };
+    var mb: [64]u8 = undefined;
+    var b1: [16]u8 = undefined;
+    var b2: [16]u8 = undefined;
+    if (stale) {
+        var ub: [48]u8 = undefined;
+        _ = c.text(fonts.t16, x + 10, y + 82, lastUpdated(&ub, readingTime(dash, m), dash.tz_offset_min), 1, WARN);
+    } else if (lo <= hi) {
+        // The window length is on the x axis under the graph.
+        const mm = std.fmt.bufPrint(&mb, "{s} ▼  {s} ▲", .{ fmtValue(&b1, lo, m.decimals), fmtValue(&b2, hi, m.decimals) }) catch "";
+        _ = c.text(fonts.t16, x + 10, y + 82, mm, 1, DIM);
+    }
+
+    // The graph: a gutter on the left for the y labels, a row under it for
+    // the x labels, then the tray.
+    const tray_y = y + h - 58;
+    const gy = y + 101;
+    const gh = tray_y - 18 - gy;
+    graph(c, x + 8 + gutter_w, gy, w - 16 - gutter_w, gh, m, col, dim, hours, st.server_now - dash.now);
+
+    // The tray: every metric of the room in a fixed slot, two per row. The
+    // metric on show gets an outline, so nothing moves when the page turns.
+    const cw = @divTrunc(w - 16, 2);
+    for (room.metrics, 0..) |o, i| {
+        const col_i: i32 = @intCast(i % 2);
+        const row_i: i32 = @intCast(i / 2);
+        const ox = x + 8 + col_i * cw;
+        const oy = tray_y + row_i * 19;
+        var ob: [48]u8 = undefined;
+        var nb: [16]u8 = undefined;
+        const s = std.fmt.bufPrint(&ob, "{s} {s}", .{ o.label, fmtValue(&nb, o.now, o.decimals) }) catch "";
+        // The dot and outline say which metric; only a fair or poor air
+        // reading changes the text color (amber, red).
+        const lv: ?u2 = if (o.now) |v| level(o.metric, v) else null;
+        const o_old = isStale(st.server_now, readingTime(dash, o), stale_room);
+        const tc: u32 = if (o_old or o.now == null) STALE else if (lv) |l| (if (l == 2) BAD else if (l == 1) WARN else TEXT) else TEXT;
+        const oc = if (o_old) STALE else metricColor(o.metric);
+        if (i == page) c.outline(ox, oy - 1, cw - 4, 19, oc);
+        c.fill(ox + 5, oy + 6, 6, 6, oc);
+        _ = c.text(fonts.t16, ox + 15, oy + 1, s, 1, tc);
+    }
+}
+
+/// Width of the y-label gutter left of each graph: four t16 characters and
+/// a small gap.
+const gutter_w: i32 = 4 * 8 + 3;
+
+/// A line graph of the series, oldest on the left. `late_s` is how long ago
+/// the series was made (the panel may not reach the server): the graph moves
+/// left by that much, so it always ends at now. Every time with no data (a
+/// gap, or the end after the last reading) gets a hatch. Round y values go in
+/// the gutter left of the plot, on dotted grid lines; "-48h", "-24h" and
+/// "now" go under it. `dim` is the label colour (DIM, or STALE).
+fn graph(c: Canvas, x: i32, y: i32, w: i32, h: i32, m: model.Metric, col: u32, dim: u32, hours: i32, late_s: i64) void {
+    c.fill(x, y, w, h, 0x07090b);
+    xLabels(c, x, y + h + 1, w, hours, dim);
+    const n = m.series.len;
+    const bucket_s: i64 = if (n > 0) @divTrunc(@as(i64, hours) * 3600, @as(i64, @intCast(n))) else 1;
+    const shift: usize = @intCast(@max(@divTrunc(late_s, @max(bucket_s, 1)), 0));
+    const at = struct {
+        fn f(series: []const ?f64, sh: usize, i: usize) ?f64 {
+            const k = i + sh;
+            return if (k < series.len) series[k] else null;
+        }
+    }.f;
+
+    // The hatch: each column whose time has no reading.
+    if (n >= 2) {
+        var cx: i32 = 0;
+        while (cx < w) : (cx += 1) {
+            const gap = at(m.series, shift, @intCast(@divTrunc(@as(i64, cx) * @as(i64, @intCast(n - 1)) + @divTrunc(w - 1, 2), w - 1))) == null;
+            if (gap) {
+                var cy: i32 = 0;
+                while (cy < h) : (cy += 1) if (@mod(cx + cy, 6) == 0) c.put(x + cx, y + cy, HATCH);
+            }
+        }
+    }
+
+    // Vertical guides every 12 h.
+    if (hours > 0) {
+        var t: i32 = 12;
+        while (t < hours) : (t += 12) c.vdotted(x + @divTrunc(w * t, hours), y, h, 2, GRID);
+    }
+
+    var lo: f64 = std.math.floatMax(f64);
+    var hi: f64 = -std.math.floatMax(f64);
+    if (n >= 2) for (0..n) |i| if (at(m.series, shift, i)) |v| {
+        lo = @min(lo, v);
+        hi = @max(hi, v);
+    };
+    if (lo > hi) {
+        // No data: a dotted mid line and no y labels.
+        c.dotted(x, y + @divTrunc(h, 2), w, 2, GRID);
+        c.outline(x, y, w, h, EDGE);
+        return;
+    }
+    // A minimum span, so a flat reading does not fill the graph with noise.
+    const min_span: f64 = if (m.decimals > 0) 2.0 else @max(10.0, hi * 0.1);
+    if (hi - lo < min_span) {
+        const mid = (hi + lo) / 2;
+        lo = mid - min_span / 2;
+        hi = mid + min_span / 2;
+    }
+    const pad = (hi - lo) * 0.08;
+    lo -= pad;
+    hi += pad;
+    const ys = struct {
+        fn f(v: f64, top: i32, hh: i32, a: f64, b: f64) i32 {
+            return top + hh - 1 - @as(i32, @intFromFloat((v - a) / (b - a) * @as(f64, @floatFromInt(hh - 1))));
+        }
+    }.f;
+
+    yTicks(c, x, y, w, h, lo, hi, dim);
+
+    const fill_col = cv.mix(0x07090b, col, 56);
+    var px: ?[2]i32 = null;
+    for (0..n) |i| {
+        const sx = x + @as(i32, @intCast(@divTrunc(@as(i64, @intCast(i)) * (w - 1), @as(i64, @intCast(n - 1)))));
+        const v = at(m.series, shift, i) orelse {
+            px = null;
+            continue;
+        };
+        const sy = ys(v, y, h, lo, hi);
+        if (px) |q| {
+            // Fill under the segment, column by column.
+            var cx = q[0];
+            while (cx <= sx) : (cx += 1) {
+                const ty = if (sx == q[0]) sy else q[1] + @divTrunc((sy - q[1]) * (cx - q[0]), sx - q[0]);
+                c.fill(cx, ty + 1, 1, y + h - ty - 1, fill_col);
+            }
+            c.line(q[0], q[1], sx, sy, col);
+        } else c.put(sx, sy, col);
+        px = .{ sx, sy };
+    }
+    c.outline(x, y, w, h, EDGE);
+    // The marker at the last reading.
+    var k = n;
+    while (k > 0) {
+        k -= 1;
+        if (at(m.series, shift, k)) |v| {
+            const sx = x + @as(i32, @intCast(@divTrunc(@as(i64, @intCast(k)) * (w - 1), @as(i64, @intCast(n - 1)))));
+            const sy = ys(v, y, h, lo, hi);
+            c.fill(sx - 2, sy - 2, 5, 5, col);
+            break;
+        }
+    }
+}
+
+/// The x axis under a graph: "-48h" at the left, "-24h" in the middle and
+/// "now" at the right, from the dashboard's history length.
+fn xLabels(c: Canvas, x: i32, y: i32, w: i32, hours: i32, dim: u32) void {
+    var b1: [16]u8 = undefined;
+    var b2: [16]u8 = undefined;
+    const left = std.fmt.bufPrint(&b1, "-{d}h", .{hours}) catch "";
+    _ = c.text(fonts.t16, x, y, left, 1, dim);
+    _ = c.text(fonts.t16, x + w - cv.textWidth(fonts.t16, "now", 1), y, "now", 1, dim);
+    if (@mod(hours, 2) == 0 and hours > 0) {
+        const mid = std.fmt.bufPrint(&b2, "-{d}h", .{@divTrunc(hours, 2)}) catch "";
+        _ = c.text(fonts.t16, x + @divTrunc(w - cv.textWidth(fonts.t16, mid, 1), 2), y, mid, 1, dim);
+    }
+}
+
+/// Round y values (steps of 1, 2 or 5 x 10^k) on dotted grid lines, with
+/// labels right-aligned in the gutter left of the plot. The step is the
+/// smallest one that keeps the labels apart.
+fn yTicks(c: Canvas, x: i32, y: i32, w: i32, h: i32, lo: f64, hi: f64, dim: u32) void {
+    const span = hi - lo;
+    if (!(span > 0)) return;
+    const px_per = @as(f64, @floatFromInt(h - 1)) / span;
+    const min_px: f64 = 22;
+    var step: f64 = std.math.pow(f64, 10, @floor(std.math.log10(span)) - 2);
+    var guard: usize = 0;
+    while (step * px_per < min_px and guard < 32) : (guard += 1) {
+        const mant = step / std.math.pow(f64, 10, @floor(std.math.log10(step) + 1e-9));
+        step = if (mant < 1.5) step * 2 else if (mant < 3) step * 2.5 else step * 2;
+    }
+    const decimals: usize = if (step < 1) 1 else 0;
+    var v = @ceil(lo / step - 1e-9) * step;
+    while (v <= hi + 1e-9) : (v += step) {
+        const ty = y + h - 1 - @as(i32, @intFromFloat(@round((v - lo) * px_per)));
+        if (ty > y and ty < y + h - 1) c.dotted(x, ty, w, 2, GRID);
+        var lb: [16]u8 = undefined;
+        // No "-0" from rounding error.
+        const lv = if (@abs(v) < step * 1e-6) 0 else v;
+        const s = (if (decimals > 0)
+            std.fmt.bufPrint(&lb, "{d:.1}", .{lv})
+        else
+            std.fmt.bufPrint(&lb, "{d:.0}", .{lv})) catch continue;
+        const lw = cv.textWidth(fonts.t16, s, 1);
+        // Centre the label on its line, but keep it inside the plot's height.
+        const ly = std.math.clamp(ty - 8, y - 2, y + h - 14);
+        _ = c.text(fonts.t16, x - 3 - lw, ly, s, 1, dim);
+    }
+}
+
+fn trains(c: Canvas, dash: *const model.Dashboard, st: State) void {
+    const t = dash.transit;
+    const old = isStale(st.server_now, t.departures_updated, stale_departures);
+    const x: i32 = 4;
+    const y: i32 = transit_y;
+    const w: i32 = trains_w;
+    const h: i32 = transit_h;
+    c.fill(x, y, w, h, CARD);
+    c.outline(x, y, w, h, EDGE);
+    var hb: [64]u8 = undefined;
+    const title = std.fmt.bufPrint(&hb, "Trains from {s}", .{t.station}) catch "Trains";
+    const dim: u32 = if (old) STALE else DIM;
+    _ = c.text(fonts.t16, x + 10, y + 6, title, 1, dim);
+    if (old) {
+        var ub: [48]u8 = undefined;
+        const us = lastUpdated(&ub, t.departures_updated, dash.tz_offset_min);
+        _ = c.text(fonts.t16, x + w - 10 - cv.textWidth(fonts.t16, us, 1), y + 6, us, 1, WARN);
+    }
+    const fg: u32 = if (old) STALE else TEXT;
+    // Departed trains go, by the panel's clock: stale data can be hours old.
+    // Stale: the booked times only (the expected times and statuses are out
+    // of date), under a line that says so.
+    const now_min: i32 = @intCast(@divTrunc(@mod(st.local_s, 86400), 60));
+    if (old) _ = c.text(fonts.t16, x + 10, y + 26, "Showing timetabled departures", 1, STALE);
+    const top: i32 = if (old) y + 46 else y + 26;
+    const max_rows: i32 = if (old) 5 else 6;
+    var row: i32 = 0;
+    for (t.departures) |dep| {
+        if (row >= max_rows) break;
+        const due = (if (old) hhmm(dep.sched) else hhmm(if (dep.exp.len > 0) dep.exp else dep.sched) orelse hhmm(dep.sched)) orelse continue;
+        var ahead = due - now_min;
+        if (ahead < -720) ahead += 1440;
+        if (ahead > 720) ahead -= 1440;
+        if (ahead < 0) continue;
+        const ry = top + row * 24;
+        row += 1;
+        _ = c.text(fonts.t24, x + 10, ry, dep.sched, 1, fg);
+        var db: [24]u8 = undefined;
+        const dest = clip(&db, dep.dest, 20);
+        _ = c.text(fonts.t24, x + 82, ry, dest, 1, fg);
+        if (dep.plat.len > 0) {
+            var pb: [8]u8 = undefined;
+            _ = c.text(fonts.t16, x + 334, ry + 5, std.fmt.bufPrint(&pb, "P{s}", .{dep.plat}) catch "", 1, dim);
+        }
+        if (!old) {
+            const sc: u32 = if (std.mem.eql(u8, dep.status, "On time")) GOOD else if (std.mem.eql(u8, dep.status, "Cancelled")) BAD else WARN;
+            _ = c.text(fonts.t24, x + 380, ry, dep.status, 1, sc);
+        }
+    }
+    if (row == 0) _ = c.text(fonts.t24, x + 10, top + 12, "No departures", 1, dim);
+}
+
+/// "17:42" -> minutes into the day.
+fn hhmm(s: []const u8) ?i32 {
+    if (s.len != 5 or s[2] != ':') return null;
+    const hh = std.fmt.parseInt(i32, s[0..2], 10) catch return null;
+    const mm = std.fmt.parseInt(i32, s[3..5], 10) catch return null;
+    return hh * 60 + mm;
+}
+
+const trains_w: i32 = 500;
+
+/// The District box: status, the full reason (paged every 4 s when it is too
+/// long for the space), then one line per direction at the bottom.
+fn district(c: Canvas, dash: *const model.Dashboard, st: State) void {
+    const line = dash.transit.line;
+    const tube = dash.transit.tube;
+    const now_s = st.local_s;
+    const line_old = isStale(st.server_now, dash.transit.line_updated, stale_line);
+    const tube_old = isStale(st.server_now, dash.transit.tube_updated, stale_tube);
+    const old = line_old or tube_old;
+    // The older of the two sources.
+    const since: ?i64 = if (line_old and tube_old)
+        (if (dash.transit.line_updated) |a| (if (dash.transit.tube_updated) |b| @min(a, b) else null) else null)
+    else if (line_old) dash.transit.line_updated else if (tube_old) dash.transit.tube_updated else null;
+    const dim: u32 = if (old) STALE else DIM;
+    const x: i32 = 4 + trains_w + 6;
+    const y: i32 = transit_y;
+    const w: i32 = W - 4 - x;
+    const h: i32 = transit_h;
+    c.fill(x, y, w, h, CARD);
+    c.outline(x, y, w, h, EDGE);
+    c.fill(x, y, w, 24, if (old) STALE_BG else DISTRICT);
+    var tb: [48]u8 = undefined;
+    const title = if (tube) |t| std.fmt.bufPrint(&tb, "District · {s}", .{t.station}) catch "District" else "District";
+    _ = c.text(fonts.t16, x + 8, y + 4, title, 1, if (old) STALE else 0xffffff);
+
+    const dirs: []const model.TubeDir = if (tube) |t| t.dirs[0..@min(t.dirs.len, 2)] else &.{};
+    const dirs_y = y + h - 4 - @as(i32, @intCast(dirs.len)) * 19;
+    const ry: i32 = y + 29;
+    const per: usize = @intCast(@divTrunc(w - 16, 8));
+    if (line) |l| {
+        // TfL severity 10 = Good Service.
+        const sc: u32 = if (old) STALE else if (l.severity == 10) GOOD else if (l.severity >= 6) WARN else BAD;
+        c.fill(x + 8, ry + 5, 6, 6, sc);
+        _ = c.text(fonts.t16, x + 20, ry, l.status, 1, sc);
+        if (old) {
+            var ub: [48]u8 = undefined;
+            _ = c.text(fonts.t16, x + 8, ry + 20, lastUpdated(&ub, since, dash.tz_offset_min), 1, WARN);
+            if (tube_old) _ = c.text(fonts.t16, x + 8, ry + 38, "Showing timetabled departures", 1, STALE);
+        } else if (l.reason) |raw| if (l.severity != 10) {
+            const reason = stripLinePrefix(raw, l.name);
+            const fit: usize = @intCast(@max(@divTrunc(dirs_y - (ry + 20), 18), 1));
+            const total = countLines(reason, per);
+            const pages = (total + fit - 1) / fit;
+            const pg: usize = if (pages > 1) @intCast(@mod(@divTrunc(now_s, 4), @as(i64, @intCast(pages)))) else 0;
+            if (pages > 1) {
+                var pb: [16]u8 = undefined;
+                const ps = std.fmt.bufPrint(&pb, "{d}/{d}", .{ pg + 1, pages }) catch "";
+                _ = c.text(fonts.t16, x + w - 8 - cv.textWidth(fonts.t16, ps, 1), ry, ps, 1, dim);
+            }
+            _ = wrapped(c, x + 8, ry + 20, per, reason, pg * fit, fit);
+        };
+    } else {
+        _ = c.text(fonts.t16, x + 8, ry, "No status", 1, dim);
+    }
+
+    for (dirs, 0..) |d, i| {
+        const dy = dirs_y + @as(i32, @intCast(i)) * 19;
+        c.dotted(x + 8, dy - 2, w - 16, 2, GRID);
+        var lb: [64]u8 = undefined;
+        const arrow: []const u8 = if (std.mem.startsWith(u8, d.name, "East") or std.mem.startsWith(u8, d.name, "North")) "→" else "←";
+        // The direction, not a destination: trains in one direction go to
+        // different places, and TfL destinations are often wrong or blank.
+        const label = std.fmt.bufPrint(&lb, "{s} {s}", .{ arrow, if (d.label.len > 0) d.label else d.name }) catch "";
+        var cb: [24]u8 = undefined;
+        _ = c.text(fonts.t16, x + 8, dy + 1, clip(&cb, label, 16), 1, dim);
+        // Right-aligned: "4  7  14 min". Live times have a small green
+        // dot at the top right; timetable times have none.
+        // Fresh: the live and timetable trains, counted down by the panel's
+        // clock. Stale: live predictions are out of date, so the timetable
+        // only, in grey and with no live dots.
+        var mins: [3]i32 = undefined;
+        var live: [3]bool = undefined;
+        var nt: usize = 0;
+        if (!tube_old) {
+            for (d.trains) |tr| {
+                if (nt == mins.len) break;
+                if (tr.at < st.server_now - 30) continue;
+                mins[nt] = @intCast(@divFloor(@max(tr.at - st.server_now, 0), 60));
+                live[nt] = tr.live;
+                nt += 1;
+            }
+        } else {
+            for (d.schedule) |at| {
+                if (nt == mins.len) break;
+                if (at < st.server_now) continue;
+                mins[nt] = @intCast(@divFloor(at - st.server_now, 60));
+                live[nt] = false;
+                nt += 1;
+            }
+        }
+        if (nt == 0) {
+            _ = c.text(fonts.t16, x + w - 8 - 16, dy + 1, "--", 1, dim);
+            continue;
+        }
+        var tx = x + w - 8 - 24;
+        _ = c.text(fonts.t16, tx, dy + 1, "min", 1, dim);
+        tx -= 8;
+        var k = nt;
+        while (k > 0) {
+            k -= 1;
+            var nb: [8]u8 = undefined;
+            const ns = if (mins[k] <= 0) "due" else std.fmt.bufPrint(&nb, "{d}", .{mins[k]}) catch "?";
+            const nw = cv.textWidth(fonts.t16, ns, 1);
+            tx -= nw + 4;
+            _ = c.text(fonts.t16, tx, dy + 1, ns, 1, if (old) STALE else TEXT);
+            if (live[k] and !old) c.fill(tx + nw, dy + 2, 3, 3, GOOD);
+            tx -= 10;
+        }
+    }
+}
+
+/// "District Line: Minor delays ..." -> "Minor delays ...": the box title
+/// already names the line.
+fn stripLinePrefix(s: []const u8, name: []const u8) []const u8 {
+    var r = std.mem.trim(u8, s, " ");
+    if (std.mem.startsWith(u8, r, name)) {
+        r = r[name.len..];
+        if (std.mem.startsWith(u8, r, " Line")) r = r[5..];
+        if (std.mem.startsWith(u8, r, " line")) r = r[5..];
+        if (std.mem.startsWith(u8, r, ":")) r = r[1..];
+    }
+    return std.mem.trim(u8, r, " ");
+}
+
+/// The next line of word-wrapped text: how many bytes it uses.
+fn nextCut(rest: []const u8, per: usize) usize {
+    var cut: usize = @min(rest.len, per);
+    if (cut < rest.len) {
+        if (std.mem.lastIndexOfScalar(u8, rest[0..cut], ' ')) |sp| cut = sp;
+    }
+    return cut;
+}
+
+fn countLines(s: []const u8, per: usize) usize {
+    var rest = std.mem.trim(u8, s, " ");
+    var n: usize = 0;
+    while (rest.len > 0) : (n += 1) rest = std.mem.trimStart(u8, rest[nextCut(rest, per)..], " ");
+    return n;
+}
+
+/// Word-wrapped t16 text: skips `skip` lines, draws up to `max`. Returns the
+/// y below it.
+fn wrapped(c: Canvas, x: i32, y: i32, per: usize, s: []const u8, skip: usize, max: usize) i32 {
+    var rest = std.mem.trim(u8, s, " ");
+    var yy = y;
+    var n: usize = 0;
+    while (rest.len > 0 and n < skip + max) : (n += 1) {
+        const cut = nextCut(rest, per);
+        if (n >= skip) {
+            _ = c.text(fonts.t16, x, yy, rest[0..cut], 1, DIM);
+            yy += 18;
+        }
+        rest = std.mem.trimStart(u8, rest[cut..], " ");
+    }
+    return yy;
+}
+
+fn clip(buf: []u8, s: []const u8, n: usize) []const u8 {
+    if (s.len <= n) return s;
+    const k = @min(n - 1, buf.len - 3);
+    @memcpy(buf[0..k], s[0..k]);
+    buf[k] = '.';
+    return buf[0 .. k + 1];
+}

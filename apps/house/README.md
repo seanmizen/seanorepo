@@ -7,6 +7,20 @@ tablet and at home.seanmizen.com. Requirements: `requirements/house.md`
 | Part | What it is |
 |---|---|
 | `house-be/` | Bun + Fastify API on port 4131. SQLite on a named volume. Settings (rooms, stations, weather place) in `house-be/config.json`. |
+| `panel/` | The Zig view (800x480). The tablet draws it on `/dev/fb0`. `panel/README.md`. |
+| `src/`, `public/` | The web page on port 4130 (RSBuild + React). It runs `panel/src/view.zig` as WebAssembly in a canvas, so it shows the same pixels as the tablet (REQ-HOUSE-010). |
+
+## Pages
+
+| Page | What |
+|---|---|
+| `/` | The panel. With no token it shows the public data. "pair" (bottom right) takes a kiosk pairing code, and the browser keeps the token. |
+| `/admin` | The panel with the rooms, for Sean (Cloudflare Access). |
+| `/admin/devices` | Make a pairing code, list the devices (last seen, LAN address), revoke a device. |
+
+`?freeze` draws one frame with the data's own time, and `?page=N` picks
+the metric of each card. The frame is the same as
+`house-panel --png out.png --page N` for the same JSON.
 
 ## API
 
@@ -84,6 +98,7 @@ revokes one.
 ## Run
 
 ```bash
+yarn workspace house start:all     # the page on :4130 and the API on :4131 (needs Zig 0.17)
 yarn workspace house-be start      # the API on :4131
 yarn workspace house-be test
 HOUSE_DEV_ADMIN=1 yarn workspace house-be start   # admin routes with no Access

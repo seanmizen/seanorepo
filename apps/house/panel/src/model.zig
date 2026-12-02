@@ -1,0 +1,89 @@
+//! The JSON from GET /api/house/dashboard (house-panel server).
+
+pub const Metric = struct {
+    metric: []const u8,
+    label: []const u8,
+    unit: []const u8,
+    decimals: u8 = 0,
+    now: ?f64 = null,
+    age_s: ?i64 = null,
+    series: []const ?f64 = &.{},
+};
+
+pub const Room = struct {
+    id: []const u8,
+    name: []const u8,
+    metrics: []const Metric,
+};
+
+pub const Line = struct {
+    name: []const u8,
+    status: []const u8,
+    severity: i32 = 0,
+    reason: ?[]const u8 = null,
+};
+
+pub const Departure = struct {
+    sched: []const u8,
+    exp: []const u8 = "",
+    dest: []const u8,
+    plat: []const u8 = "",
+    status: []const u8 = "",
+};
+
+pub const TubeTrain = struct {
+    /// When the train is due (Unix seconds).
+    at: i64,
+    /// True: TfL tracks this train. False: from the timetable.
+    live: bool = false,
+};
+
+pub const TubeDir = struct {
+    name: []const u8,
+    /// What the panel shows for the direction ("Wimbledon" for Westbound).
+    label: []const u8 = "",
+    towards: []const u8 = "",
+    trains: []const TubeTrain = &.{},
+    /// The timetable for the next hours (Unix seconds), for when the live
+    /// feed is stale.
+    schedule: []const i64 = &.{},
+};
+
+pub const Tube = struct {
+    station: []const u8 = "",
+    dirs: []const TubeDir = &.{},
+};
+
+pub const Transit = struct {
+    line_updated: ?i64 = null,
+    tube_updated: ?i64 = null,
+    departures_updated: ?i64 = null,
+    line: ?Line = null,
+    tube: ?Tube = null,
+    station: []const u8 = "",
+    departures: []const Departure = &.{},
+};
+
+pub const Weather = struct {
+    temp: f64,
+    feels: f64 = 0,
+    code: i32 = 0,
+    is_day: bool = true,
+    wind_kmh: i32 = 0,
+    hi: f64 = 0,
+    lo: f64 = 0,
+    rain_pct: i32 = 0,
+    sunrise: []const u8 = "",
+    sunset: []const u8 = "",
+    updated: ?i64 = null,
+};
+
+pub const Dashboard = struct {
+    now: i64,
+    tz_offset_min: i32 = 0,
+    date: []const u8 = "",
+    history_hours: i32 = 48,
+    rooms: []const Room = &.{},
+    weather: ?Weather = null,
+    transit: Transit = .{},
+};

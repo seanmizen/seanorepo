@@ -1,0 +1,183 @@
+import { useEffect, useRef, useState } from 'react';
+import { loadPanel, type Panel } from './wasm';
+
+/** The tablet's timings (panel/src/main.zig). */
+const FETCH_EVERY_S = 30;
+const ROTATE_S = 12;
+const MANUAL_S = 60;
+
+type Props = {
+  /** The JSON route, and the headers for it. */
+  source: () => { url: string; headers: Record<string, string> };
+  /** Called on 401 or 403. */
+  onRefused?: (status: number) => void;
+};
+
+const params = new URLSearchParams(window.location.search);
+/**
+ * ?freeze: draw one frame, with the server time of the data and no clock.
+ * ?page=N: the metric of each card in that frame. Same as
+ * `house-panel --png out.png --page N`, for a pixel compare.
+ */
+const FREEZE = params.has('freeze');
+const FREEZE_PAGE = Number(params.get('page') ?? 0) || 0;
+
+/** The largest scale that fits, whole device pixels when it can. */
+const fitScale = (w: number, h: number) => {
+  const dpr = window.devicePixelRatio || 1;
+  const s = Math.min(
+    (window.innerWidth * dpr) / w,
+    (window.innerHeight * dpr) / h,
+  );
+  return (s >= 1 ? Math.floor(s) : s) / dpr;
+};
+
+const nowS = () => Date.now() / 1000;
+
+const PanelView = ({ source, onRefused }: Props) => {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [scale, setScale] = useState(1);
+  const sourceRef = useRef(source);
+  sourceRef.current = source;
+  const refusedRef = useRef(onRefused);
+  refusedRef.current = onRefused;
+
+  useEffect(() => {
+    let panel: Panel | null = null;
+    let stopped = false;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    // The same state as the tablet's main loop (panel/src/main.zig).
+    let fetchedAt: number | null = null;
+    let lastTry = -1000;
+    let step = 0;
+    let lastRotate = nowS();
+    let manualUntil: number | null = null;
+    let page: [number, number, number] = [0, 0, 0];
+    let image: ImageData | null = null;
+
+    const resize = () => {
+      if (panel) setScale(fitScale(panel.width, panel.height));
+    };
+
+    const fetchData = async () => {
+      const p = panel;
+      if (!p) return;
+      try {
+        const { url, headers } = sourceRef.current();
+        const res = await fetch(url, { headers, cache: 'no-store' });
+        if (res.status === 401 || res.status === 403) {
+          refusedRef.current?.(res.status);
+          return;
+        }
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        if (p.setData(await res.text())) fetchedAt = nowS();
+      } catch (e) {
+        console.warn(`house: fetch failed: ${e}`);
+      }
+    };
+
+    const paint = () => {
+      const p = panel;
+      const ctx = canvasRef.current?.getContext('2d');
+      if (!p || !ctx) return;
+      image ??= ctx.createImageData(p.width, p.height);
+      const now = nowS();
+      const hasData = fetchedAt !== null;
+      const age = hasData ? now - (fetchedAt as number) : 0;
+      const serverNow = Math.floor(p.dataNow() + (FREEZE ? 0 : age));
+      p.draw(
+        {
+          localS: serverNow + p.tzOffsetMin() * 60,
+          serverNow,
+          dataAgeS: hasData ? (FREEZE ? 0 : Math.floor(age)) : null,
+          page: FREEZE ? [FREEZE_PAGE, FREEZE_PAGE, FREEZE_PAGE] : page,
+          manualLeft:
+            manualUntil === null
+              ? null
+              : Math.max(Math.floor(manualUntil - now), 0),
+        },
+        image,
+      );
+      ctx.putImageData(image, 0, 0);
+    };
+
+    const tick = async () => {
+      const now = nowS();
+      if (!FREEZE && now - lastTry >= FETCH_EVERY_S) {
+        lastTry = now;
+        await fetchData();
+      }
+      if (manualUntil !== null && now >= manualUntil) {
+        manualUntil = null;
+        step = 0;
+        lastRotate = now;
+      }
+      if (manualUntil === null && now - lastRotate >= ROTATE_S) {
+        lastRotate = now;
+        step++;
+      }
+      if (manualUntil === null && panel) page = panel.autoPages(step);
+      paint();
+    };
+
+    const onTap = (e: PointerEvent) => {
+      const c = canvasRef.current;
+      if (!panel || !c || FREEZE) return;
+      const r = c.getBoundingClientRect();
+      const x = Math.floor(((e.clientX - r.left) * panel.width) / r.width);
+      const y = Math.floor(((e.clientY - r.top) * panel.height) / r.height);
+      const now = nowS();
+      if (manualUntil !== null && panel.hitManualMarker(x, y)) {
+        manualUntil = now; // back to auto mode on the next tick
+      } else {
+        manualUntil = now + MANUAL_S;
+        const k = panel.cardAt(x, y);
+        if (k >= 0) page[k]++;
+      }
+      void tick();
+    };
+
+    (async () => {
+      try {
+        panel = await loadPanel();
+      } catch (e) {
+        setError(`The panel did not load: ${e}`);
+        return;
+      }
+      if (stopped) return;
+      resize();
+      if (FREEZE) {
+        await fetchData();
+        paint();
+        document.body.dataset.ready = '1';
+        return;
+      }
+      await tick();
+      timer = setInterval(() => void tick(), 1000);
+    })();
+
+    window.addEventListener('resize', resize);
+    const c = canvasRef.current;
+    c?.addEventListener('pointerup', onTap);
+    return () => {
+      stopped = true;
+      if (timer) clearInterval(timer);
+      window.removeEventListener('resize', resize);
+      c?.removeEventListener('pointerup', onTap);
+    };
+  }, []);
+
+  if (error) return <p className="error">{error}</p>;
+  return (
+    <canvas
+      ref={canvasRef}
+      className="panel"
+      width={800}
+      height={480}
+      style={{ width: 800 * scale, height: 480 * scale }}
+    />
+  );
+};
+
+export { PanelView };

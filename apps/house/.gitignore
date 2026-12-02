@@ -1,0 +1,3 @@
+dist/
+# Built by `yarn wasm` from panel/ (the Docker build makes its own).
+public/house-panel.wasm

@@ -163,3 +163,18 @@ the same for each house in the area, so they do not.
   house adds the rooms.
 - **Verification:** Test — `apps/house/house-be/src/house.test.ts` › "needs no token and has no room data"
 - **Relations:** none
+
+## REQ-HOUSE-010 — The web page shows the tablet's pixels
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1283
+- **Type:** constraint
+- **Priority:** P2
+- **Statement:** The house web page shall draw the panel with the tablet's
+  `view.zig`, compiled to WebAssembly, into an 800x480 canvas.
+- **Rationale:** Sean wants the page to look the same as the tablet, pixel
+  for pixel. A second layout in HTML would drift from the tablet. The
+  canvas scales by whole device pixels when it can, with no smoothing.
+- **Verification:** Inspection — `apps/house/panel/src/wasm.zig`
+- **Relations:** none

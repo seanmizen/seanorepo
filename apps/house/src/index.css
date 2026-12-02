@@ -1,0 +1,126 @@
+:root {
+  color-scheme: dark;
+  font-family: system-ui, sans-serif;
+  background: #000;
+  color: #e8eaec;
+}
+
+body {
+  margin: 0;
+}
+
+a {
+  color: #7cc4ff;
+}
+
+.screen {
+  display: grid;
+  place-items: center;
+  height: 100vh;
+  overflow: hidden;
+}
+
+/* The panel is pixel art: no smoothing when it scales. */
+.panel {
+  display: block;
+  image-rendering: pixelated;
+  touch-action: manipulation;
+}
+
+.corner {
+  position: fixed;
+  right: 4px;
+  bottom: 4px;
+  opacity: 0.35;
+  background: none;
+  border: 1px solid #333;
+  color: #87909a;
+  font: inherit;
+  font-size: 12px;
+  padding: 2px 6px;
+}
+
+.corner:hover,
+.corner:focus-visible {
+  opacity: 1;
+}
+
+.sheet {
+  position: fixed;
+  right: 4px;
+  bottom: 32px;
+  max-width: 320px;
+  padding: 12px;
+  background: #0d1115;
+  border: 1px solid #1f262d;
+}
+
+.sheet input {
+  font: inherit;
+  font-size: 20px;
+  width: 10ch;
+  margin-right: 8px;
+  text-transform: uppercase;
+}
+
+.nav {
+  position: fixed;
+  right: 4px;
+  bottom: 4px;
+  display: flex;
+  gap: 12px;
+  font-size: 12px;
+  opacity: 0.6;
+  z-index: 1;
+}
+
+.devices {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 16px 16px 48px;
+}
+
+.devices table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 24px;
+}
+
+.devices th,
+.devices td {
+  text-align: left;
+  padding: 4px 8px;
+  border-bottom: 1px solid #1f262d;
+}
+
+.devices .revoked {
+  color: #666d75;
+}
+
+.pair-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+}
+
+.pair-form h2 {
+  width: 100%;
+  margin: 0;
+}
+
+.code {
+  margin-top: 16px;
+  padding: 12px;
+  border: 1px solid #4cd07a;
+}
+
+.code-value {
+  font-size: 32px;
+  font-family: monospace;
+  letter-spacing: 0.1em;
+}
+
+.error {
+  color: #ff4f5e;
+}
