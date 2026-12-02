@@ -73,7 +73,8 @@ revokes one.
   minimum, maximum and count (REQ-HOUSE-002). The rollup runs at start and
   each hour.
 - Buckets stay 10 years (REQ-HOUSE-003).
-- Mock mode (REQ-HOUSE-008): a room with no real reading in the last 48 h
+- Mock mode (REQ-HOUSE-008), on in local dev and off in production: a room
+  with no real reading in the last 48 h
   shows mock data. The mock data is in memory only. `"mock": true` in the
   JSON marks such a room.
 - The weather is from Open-Meteo, and the District line and East Putney

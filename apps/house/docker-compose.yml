@@ -31,8 +31,9 @@ x-backend-base: &backend-base
     - PORT=4131
     # On the named volume, so a redeploy keeps the data (REQ-HOUSE-001).
     - DB_PATH=/app/db/house.sqlite
-    # Mock room data until the sensors exist (REQ-HOUSE-008).
-    - HOUSE_MOCK=1
+    # Production shows no mock room data: a room with no sensor shows no
+    # readings. backend-dev turns mock mode on (REQ-HOUSE-008).
+    - HOUSE_MOCK=0
     - LOG_LEVEL=info
 
 services:
