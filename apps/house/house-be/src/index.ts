@@ -20,7 +20,8 @@ if (env.mock) {
   mock = createReadingStore(openDatabase(':memory:'));
   const m = createMock(mock, config.house, config.rooms);
   const now = Date.now();
-  m.backfill(now - config.history.hours * 3600_000, now);
+  // A week, so the web dashboard has data for its longer ranges.
+  m.backfill(now - Math.max(config.history.hours, 7 * 24) * 3600_000, now);
   setInterval(() => m.tick(Date.now()), MOCK_TICK_MS);
 }
 

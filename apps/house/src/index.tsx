@@ -1,139 +1,55 @@
-import { StrictMode, useCallback, useState } from 'react';
+import { CssBaseline, createTheme, ThemeProvider } from '@mui/material';
+import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Devices } from './Devices';
+import { Kiosk } from './Kiosk';
+import { Layout } from './Layout';
 import { PanelView } from './PanelView';
+import { RoomPage } from './RoomPage';
+import { Rooms } from './Rooms';
 import './index.css';
 
-/** The kiosk token of this browser, after pairing. */
-const TOKEN_KEY = 'house-kiosk-token';
-
-/**
- * The panel for a screen. With a kiosk token: the whole dashboard. With no
- * token: the public data (time, weather, trains) and no rooms.
- */
-const Kiosk = () => {
-  const [token, setToken] = useState(() => localStorage.getItem(TOKEN_KEY));
-  const [open, setOpen] = useState(false);
-  const [code, setCode] = useState('');
-  const [message, setMessage] = useState<string | null>(null);
-
-  const source = useCallback(
-    (): { url: string; headers: Record<string, string> } =>
-      token
-        ? {
-            url: '/api/house/dashboard',
-            headers: { authorization: `Bearer ${token}` },
-          }
-        : { url: '/api/house/public', headers: {} },
-    [token],
-  );
-
-  const forget = () => {
-    localStorage.removeItem(TOKEN_KEY);
-    setToken(null);
-  };
-
-  const pair = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setMessage(null);
-    const res = await fetch('/api/house/pair', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ code }),
-    });
-    const body = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      setMessage(body.error ?? `HTTP ${res.status}`);
-      return;
-    }
-    if (body.device?.role !== 'kiosk') {
-      setMessage('That code is for a sensor. Make a kiosk code.');
-      return;
-    }
-    localStorage.setItem(TOKEN_KEY, body.token);
-    setToken(body.token);
-    setCode('');
-    setOpen(false);
-  };
-
-  return (
-    <main className="screen">
-      {/* A new token gives a new source, so the panel starts again. */}
-      <PanelView key={token ?? 'public'} source={source} onRefused={forget} />
-      <button
-        type="button"
-        className="corner"
-        onClick={() => setOpen(!open)}
-        aria-expanded={open}
-      >
-        {token ? 'paired' : 'pair'}
-      </button>
-      {open && (
-        <div className="sheet">
-          {token ? (
-            <>
-              <p>This screen has a kiosk token.</p>
-              <button type="button" onClick={forget}>
-                Forget the token
-              </button>
-            </>
-          ) : (
-            <form onSubmit={pair}>
-              <p>
-                The screen shows the public data. Enter a kiosk pairing code to
-                show the rooms too.
-              </p>
-              <input
-                value={code}
-                onChange={(e) => setCode(e.target.value)}
-                placeholder="ABCD-EFGH"
-                autoComplete="off"
-                aria-label="Pairing code"
-              />
-              <button type="submit">Pair</button>
-              {message && <p className="error">{message}</p>}
-            </form>
-          )}
-          <p>
-            <a href="/admin">Admin</a>
-          </p>
-        </div>
-      )}
-    </main>
-  );
-};
+const theme = createTheme({
+  palette: {
+    mode: 'dark',
+    background: { default: '#000', paper: '#0d1115' },
+    primary: { main: '#7cc4ff' },
+  },
+});
 
 const adminSource = () => ({ url: '/api/house/admin/dashboard', headers: {} });
 
-const AdminNav = () => (
-  <nav className="nav">
-    <a href="/admin">Dashboard</a>
-    <a href="/admin/devices">Devices</a>
-    <a href="/">Screen</a>
-  </nav>
-);
-
+/**
+ * The pages. /admin is behind Cloudflare Access (REQ-HOUSE-007), and so is
+ * each page that reads the rooms. /panel needs no Access: a screen with a
+ * kiosk token, or the public data.
+ */
 const App = () => {
-  const path = window.location.pathname.replace(/\/+$/, '');
-  if (path === '/admin/devices') {
+  const path = window.location.pathname.replace(/\/+$/, '') || '/';
+  // The dashboard is the home page (REQ-HOUSE-016).
+  if (path === '/') {
+    window.location.replace('/admin');
+    return null;
+  }
+  if (path === '/panel') return <Kiosk />;
+  if (path === '/admin/panel') {
+    // The popup of "Open the panel": the panel at the tablet's size.
     return (
-      <>
-        <AdminNav />
-        <Devices />
-      </>
+      <main className="screen">
+        <PanelView source={adminSource} />
+      </main>
     );
   }
-  if (path === '/admin') {
-    return (
-      <>
-        <AdminNav />
-        <main className="screen with-nav">
-          <PanelView source={adminSource} />
-        </main>
-      </>
-    );
-  }
-  return <Kiosk />;
+  const room = /^\/admin\/rooms\/([a-z0-9_-]+)$/.exec(path);
+  let page = <Rooms />;
+  if (path === '/admin/devices') page = <Devices />;
+  else if (room) page = <RoomPage id={room[1]} />;
+  return (
+    <ThemeProvider theme={theme}>
+      <CssBaseline />
+      <Layout>{page}</Layout>
+    </ThemeProvider>
+  );
 };
 
 const root = document.getElementById('root');

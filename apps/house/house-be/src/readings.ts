@@ -27,6 +27,8 @@ type ReadingStore = {
     points: number,
   ) => (number | null)[];
   latest: (key: Key) => Latest | null;
+  /** The metrics that have readings for the room, raw or in buckets. */
+  metrics: (house: string, room: string) => string[];
   /** True when the room has a reading at or after `since` (ms). */
   hasSince: (house: string, room: string, since: number) => boolean;
   /**
@@ -96,6 +98,10 @@ const createReadingStore = (db: Database): ReadingStore => {
     `SELECT bucket + ? AS t, mean AS v FROM readings_15m
      WHERE house = ? AND room = ? AND metric = ? ORDER BY bucket DESC LIMIT 1`,
   );
+  const metricsOf = db.query<{ metric: string }, [string, string]>(
+    `SELECT DISTINCT metric FROM readings WHERE house = ?1 AND room = ?2
+     UNION SELECT DISTINCT metric FROM readings_15m WHERE house = ?1 AND room = ?2`,
+  );
   const anySince = db.query<{ one: number }, [string, string, number]>(
     `SELECT 1 AS one FROM readings WHERE house = ? AND room = ? AND t >= ?
      LIMIT 1`,
@@ -155,6 +161,7 @@ const createReadingStore = (db: Database): ReadingStore => {
       latestRaw.get(house, room, metric) ??
       latestBucket.get(BUCKET_MS, house, room, metric) ??
       null,
+    metrics: (house, room) => metricsOf.all(house, room).map((r) => r.metric),
     hasSince: (house, room, since) => anySince.get(house, room, since) !== null,
     rollup: (now) => rollup(now),
   };

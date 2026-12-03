@@ -17,6 +17,11 @@
 | [`REQ-HOUSE-010`](house.md#req-house-010--the-web-page-shows-the-tablets-pixels) | The web page shows the tablet's pixels | active | constraint | P2 | sean |
 | [`REQ-HOUSE-011`](house.md#req-house-011--a-tap-turns-the-district-box) | A tap turns the District box | active | functional | P2 | sean |
 | [`REQ-HOUSE-012`](house.md#req-house-012--the-district-box-turns-with-the-room-cards) | The District box turns with the room cards | active | functional | P2 | sean |
+| [`REQ-HOUSE-013`](house.md#req-house-013--auto-mode-is-off-until-a-person-turns-it-on) | Auto mode is off until a person turns it on | active | functional | P2 | sean |
+| [`REQ-HOUSE-014`](house.md#req-house-014--the-metrics-of-the-sensirion-sen6x) | The metrics of the Sensirion SEN6x | active | functional | P2 | sean |
+| [`REQ-HOUSE-015`](house.md#req-house-015--the-web-dashboard-shows-the-readings-of-each-room) | The web dashboard shows the readings of each room | active | functional | P2 | sean |
+| [`REQ-HOUSE-016`](house.md#req-house-016--the-panel-view-opens-as-a-popup-of-800x480) | The panel view opens as a popup of 800x480 | active | functional | P3 | sean |
+| [`REQ-HOUSE-017`](house.md#req-house-017--compact-y-axes-with-round-steps) | Compact y axes with round steps | active | constraint | P3 | sean |
 
 ## Dependency graph
 
@@ -34,13 +39,26 @@ graph TD
   REQ_HOUSE_010["REQ-HOUSE-010<br/>The web page shows the tablet's pixels"]
   REQ_HOUSE_011["REQ-HOUSE-011<br/>A tap turns the District box"]
   REQ_HOUSE_012["REQ-HOUSE-012<br/>The District box turns with the room cards"]
+  REQ_HOUSE_013["REQ-HOUSE-013<br/>Auto mode is off until a person turns it on"]
+  REQ_HOUSE_014["REQ-HOUSE-014<br/>The metrics of the Sensirion SEN6x"]
+  REQ_HOUSE_015["REQ-HOUSE-015<br/>The web dashboard shows the readings of each room"]
+  REQ_HOUSE_016["REQ-HOUSE-016<br/>The panel view opens as a popup of 800x480"]
+  REQ_HOUSE_017["REQ-HOUSE-017<br/>Compact y axes with round steps"]
   REQ_HOUSE_003 -->|depends-on| REQ_HOUSE_002
   REQ_HOUSE_006 -->|depends-on| REQ_HOUSE_004
+  REQ_HOUSE_011 -->|amended-by| REQ_HOUSE_013
   REQ_HOUSE_012 -->|depends-on| REQ_HOUSE_011
+  REQ_HOUSE_012 -->|amended-by| REQ_HOUSE_013
+  REQ_HOUSE_013 -->|amends| REQ_HOUSE_011
+  REQ_HOUSE_013 -->|amends| REQ_HOUSE_012
+  REQ_HOUSE_015 -->|depends-on| REQ_HOUSE_007
+  REQ_HOUSE_016 -->|depends-on| REQ_HOUSE_010
 ```
 
 ## Derived reverse links
 
 - `REQ-HOUSE-002` — required-by REQ-HOUSE-003
 - `REQ-HOUSE-004` — required-by REQ-HOUSE-006
+- `REQ-HOUSE-007` — required-by REQ-HOUSE-015
+- `REQ-HOUSE-010` — required-by REQ-HOUSE-016
 - `REQ-HOUSE-011` — required-by REQ-HOUSE-012

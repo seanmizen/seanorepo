@@ -43,8 +43,9 @@ pub const State = struct {
     district: usize = 0,
     /// Server time now (Unix seconds), for the age of each source.
     server_now: i64 = 0,
-    /// Seconds left in manual mode; null in auto mode.
-    manual_left: ?i64 = null,
+    /// Auto mode: the pages turn by themselves. Off at the start, so the
+    /// screen stays where a person leaves it (REQ-HOUSE-013).
+    auto: bool = false,
     /// Seconds since the last good fetch; null before the first.
     data_age_s: ?i64 = null,
 };
@@ -107,10 +108,11 @@ pub fn autoPages(d: *const model.Dashboard, step: usize, page: *[max_rooms]usize
     }
 }
 
-const marker_x: i32 = 668;
+const marker_x: i32 = 666;
 
-/// The manual marker in the header. A tap on it returns to auto mode.
-pub fn hitManualMarker(x: i32, y: i32) bool {
+/// The auto button in the header. A tap on it turns auto mode on or off
+/// (REQ-HOUSE-013).
+pub fn hitAutoButton(x: i32, y: i32) bool {
     return x >= marker_x - 10 and y < 46;
 }
 
@@ -175,14 +177,18 @@ fn header(c: Canvas, d: ?*const model.Dashboard, st: State) void {
         if (a < 90) .{ "live", GOOD } else .{ std.fmt.bufPrint(&b2, "stale {d}m", .{@divTrunc(a, 60)}) catch "stale", WARN }
     else
         .{ "offline", BAD };
-    if (st.manual_left) |left| {
-        // Pause bars and the seconds until auto mode starts again.
-        var mb: [16]u8 = undefined;
-        const ms = std.fmt.bufPrint(&mb, "{d}s", .{left}) catch "";
-        c.outline(marker_x, 9, 62, 28, WARN);
-        c.fill(marker_x + 8, 15, 4, 16, WARN);
-        c.fill(marker_x + 15, 15, 4, 16, WARN);
-        _ = c.text(fonts.t16, marker_x + 26, 15, ms, 1, WARN);
+    // The auto button: a play mark and "auto" while the pages turn, pause
+    // bars and "pause" while they stay (REQ-HOUSE-013).
+    if (st.auto) {
+        c.outline(marker_x, 9, 70, 28, GOOD);
+        var r: i32 = 0;
+        while (r < 16) : (r += 1) c.fill(marker_x + 8, 15 + r, 1 + @min(r, 15 - r), 1, GOOD);
+        _ = c.text(fonts.t16, marker_x + 26, 15, "auto", 1, GOOD);
+    } else {
+        c.outline(marker_x, 9, 70, 28, EDGE);
+        c.fill(marker_x + 8, 15, 4, 16, DIM);
+        c.fill(marker_x + 15, 15, 4, 16, DIM);
+        _ = c.text(fonts.t16, marker_x + 26, 15, "pause", 1, DIM);
     }
     const sw = cv.textWidth(fonts.t16, status, 1);
     c.fill(W - 10 - sw - 14, 18, 8, 8, col);
@@ -329,7 +335,7 @@ fn roomCard(c: Canvas, r: [4]i32, room: model.Room, page: usize, dash: *const mo
     const tray_y = y + h - 58;
     const gy = y + 101;
     const gh = tray_y - 18 - gy;
-    graph(c, x + 8 + gutter_w, gy, w - 16 - gutter_w, gh, m, col, dim, hours, st.server_now - dash.now);
+    graph(c, x + 8, gy, w - 16, gh, m, col, dim, hours, st.server_now - dash.now);
 
     // The tray: every metric of the room in a fixed slot, two per row. The
     // metric on show gets an outline, so nothing moves when the page turns.
@@ -354,19 +360,68 @@ fn roomCard(c: Canvas, r: [4]i32, room: model.Room, page: usize, dash: *const mo
     }
 }
 
-/// Width of the y-label gutter left of each graph: four t16 characters and
-/// a small gap.
-const gutter_w: i32 = 4 * 8 + 3;
+/// The y axis of a graph: round bounds and a round step (1, 2 or 5 x 10^k).
+const Axis = struct {
+    lo: f64,
+    hi: f64,
+    step: f64,
+    /// Decimals of the labels: 1 when the step is less than 1.
+    decimals: u8,
 
-/// A line graph of the series, oldest on the left. `late_s` is how long ago
-/// the series was made (the panel may not reach the server): the graph moves
-/// left by that much, so it always ends at now. Every time with no data (a
-/// gap, or the end after the last reading) gets a hatch. Round y values go in
-/// the gutter left of the plot, on dotted grid lines; "-48h", "-24h" and
-/// "now" go under it. `dim` is the label colour (DIM, or STALE).
-fn graph(c: Canvas, x: i32, y: i32, w: i32, h: i32, m: model.Metric, col: u32, dim: u32, hours: i32, late_s: i64) void {
-    c.fill(x, y, w, h, 0x07090b);
-    xLabels(c, x, y + h + 1, w, hours, dim);
+    /// At most `max_steps` steps from `lo` to `hi`. The bounds are on the
+    /// steps, so the top and bottom lines of the plot have labels.
+    fn init(lo: f64, hi: f64, max_steps: f64) Axis {
+        const span = @max(hi - lo, 1e-9);
+        var step = std.math.pow(f64, 10, @floor(std.math.log10(span / max_steps)));
+        var guard: usize = 0;
+        while (guard < 8) : (guard += 1) {
+            const steps = @ceil(hi / step - 1e-9) - @floor(lo / step + 1e-9);
+            if (steps <= max_steps) break;
+            const mant = step / std.math.pow(f64, 10, @floor(std.math.log10(step) + 1e-9));
+            step *= if (mant < 1.5) 2 else if (mant < 3) 2.5 else 2; // 1, 2, 5, 10
+        }
+        return .{
+            .lo = @floor(lo / step + 1e-9) * step,
+            .hi = @ceil(hi / step - 1e-9) * step,
+            .step = step,
+            .decimals = if (step < 1) 1 else 0,
+        };
+    }
+
+    fn label(a: Axis, buf: []u8, v: f64) []const u8 {
+        // No "-0" from rounding error.
+        const lv = if (@abs(v) < a.step * 1e-6) 0 else v;
+        return (if (a.decimals > 0)
+            std.fmt.bufPrint(buf, "{d:.1}", .{lv})
+        else
+            std.fmt.bufPrint(buf, "{d:.0}", .{lv})) catch "";
+    }
+
+    /// The width of the widest label, in t16 pixels.
+    fn labelWidth(a: Axis) i32 {
+        var wmax: i32 = 0;
+        var v = a.lo;
+        while (v <= a.hi + a.step * 1e-6) : (v += a.step) {
+            var lb: [16]u8 = undefined;
+            wmax = @max(wmax, cv.textWidth(fonts.t16, a.label(&lb, v), 1));
+        }
+        return wmax;
+    }
+};
+
+/// The gap between the y labels and the plot.
+const label_gap: i32 = 4;
+/// The smallest space between two y labels, in pixels.
+const tick_px: i32 = 24;
+
+/// A line graph of the series, oldest on the left, in the area (x0, y, w0,
+/// h). The y labels are in a gutter on the left, as wide as the widest
+/// label. "-48h", "-24h" and "now" are under the plot. `late_s` is how long
+/// ago the series was made (the panel may not reach the server): the graph
+/// moves left by that much, so it always ends at now. Every time with no
+/// data (a gap, or the end after the last reading) gets a hatch. `dim` is
+/// the label colour (DIM, or STALE).
+fn graph(c: Canvas, x0: i32, y: i32, w0: i32, h: i32, m: model.Metric, col: u32, dim: u32, hours: i32, late_s: i64) void {
     const n = m.series.len;
     const bucket_s: i64 = if (n > 0) @divTrunc(@as(i64, hours) * 3600, @as(i64, @intCast(n))) else 1;
     const shift: usize = @intCast(@max(@divTrunc(late_s, @max(bucket_s, 1)), 0));
@@ -376,6 +431,33 @@ fn graph(c: Canvas, x: i32, y: i32, w: i32, h: i32, m: model.Metric, col: u32, d
             return if (k < series.len) series[k] else null;
         }
     }.f;
+
+    var lo: f64 = std.math.floatMax(f64);
+    var hi: f64 = -std.math.floatMax(f64);
+    if (n >= 2) for (0..n) |i| if (at(m.series, shift, i)) |v| {
+        lo = @min(lo, v);
+        hi = @max(hi, v);
+    };
+    var axis: ?Axis = null;
+    if (lo <= hi) {
+        // A minimum span, so a flat reading does not fill the graph with
+        // noise.
+        const min_span: f64 = if (m.decimals > 0) 2.0 else @max(10.0, hi * 0.1);
+        if (hi - lo < min_span) {
+            const mid = (hi + lo) / 2;
+            lo = mid - min_span / 2;
+            hi = mid + min_span / 2;
+        }
+        // A small margin, so the line does not sit on the edge of the plot.
+        const pad = (hi - lo) * 0.04;
+        axis = Axis.init(lo - pad, hi + pad, @floatFromInt(@max(@divTrunc(h, tick_px), 2)));
+    }
+    const gutter = if (axis) |a| a.labelWidth() + label_gap else 0;
+    const x = x0 + gutter;
+    const w = w0 - gutter;
+
+    c.fill(x, y, w, h, 0x07090b);
+    xLabels(c, x, y + h + 1, w, hours, dim);
 
     // The hatch: each column whose time has no reading.
     if (n >= 2) {
@@ -395,35 +477,19 @@ fn graph(c: Canvas, x: i32, y: i32, w: i32, h: i32, m: model.Metric, col: u32, d
         while (t < hours) : (t += 12) c.vdotted(x + @divTrunc(w * t, hours), y, h, 2, GRID);
     }
 
-    var lo: f64 = std.math.floatMax(f64);
-    var hi: f64 = -std.math.floatMax(f64);
-    if (n >= 2) for (0..n) |i| if (at(m.series, shift, i)) |v| {
-        lo = @min(lo, v);
-        hi = @max(hi, v);
-    };
-    if (lo > hi) {
+    const a = axis orelse {
         // No data: a dotted mid line and no y labels.
         c.dotted(x, y + @divTrunc(h, 2), w, 2, GRID);
         c.outline(x, y, w, h, EDGE);
         return;
-    }
-    // A minimum span, so a flat reading does not fill the graph with noise.
-    const min_span: f64 = if (m.decimals > 0) 2.0 else @max(10.0, hi * 0.1);
-    if (hi - lo < min_span) {
-        const mid = (hi + lo) / 2;
-        lo = mid - min_span / 2;
-        hi = mid + min_span / 2;
-    }
-    const pad = (hi - lo) * 0.08;
-    lo -= pad;
-    hi += pad;
+    };
     const ys = struct {
-        fn f(v: f64, top: i32, hh: i32, a: f64, b: f64) i32 {
-            return top + hh - 1 - @as(i32, @intFromFloat((v - a) / (b - a) * @as(f64, @floatFromInt(hh - 1))));
+        fn f(v: f64, top: i32, hh: i32, ax: Axis) i32 {
+            return top + hh - 1 - @as(i32, @intFromFloat(@round((v - ax.lo) / (ax.hi - ax.lo) * @as(f64, @floatFromInt(hh - 1)))));
         }
     }.f;
 
-    yTicks(c, x, y, w, h, lo, hi, dim);
+    yTicks(c, x, y, w, h, a, dim);
 
     const fill_col = cv.mix(0x07090b, col, 56);
     var px: ?[2]i32 = null;
@@ -433,7 +499,7 @@ fn graph(c: Canvas, x: i32, y: i32, w: i32, h: i32, m: model.Metric, col: u32, d
             px = null;
             continue;
         };
-        const sy = ys(v, y, h, lo, hi);
+        const sy = ys(v, y, h, a);
         if (px) |q| {
             // Fill under the segment, column by column.
             var cx = q[0];
@@ -452,7 +518,7 @@ fn graph(c: Canvas, x: i32, y: i32, w: i32, h: i32, m: model.Metric, col: u32, d
         k -= 1;
         if (at(m.series, shift, k)) |v| {
             const sx = x + @as(i32, @intCast(@divTrunc(@as(i64, @intCast(k)) * (w - 1), @as(i64, @intCast(n - 1)))));
-            const sy = ys(v, y, h, lo, hi);
+            const sy = ys(v, y, h, a);
             c.fill(sx - 2, sy - 2, 5, 5, col);
             break;
         }
@@ -473,36 +539,20 @@ fn xLabels(c: Canvas, x: i32, y: i32, w: i32, hours: i32, dim: u32) void {
     }
 }
 
-/// Round y values (steps of 1, 2 or 5 x 10^k) on dotted grid lines, with
-/// labels right-aligned in the gutter left of the plot. The step is the
-/// smallest one that keeps the labels apart.
-fn yTicks(c: Canvas, x: i32, y: i32, w: i32, h: i32, lo: f64, hi: f64, dim: u32) void {
-    const span = hi - lo;
-    if (!(span > 0)) return;
-    const px_per = @as(f64, @floatFromInt(h - 1)) / span;
-    const min_px: f64 = 22;
-    var step: f64 = std.math.pow(f64, 10, @floor(std.math.log10(span)) - 2);
-    var guard: usize = 0;
-    while (step * px_per < min_px and guard < 32) : (guard += 1) {
-        const mant = step / std.math.pow(f64, 10, @floor(std.math.log10(step) + 1e-9));
-        step = if (mant < 1.5) step * 2 else if (mant < 3) step * 2.5 else step * 2;
-    }
-    const decimals: usize = if (step < 1) 1 else 0;
-    var v = @ceil(lo / step - 1e-9) * step;
-    while (v <= hi + 1e-9) : (v += step) {
-        const ty = y + h - 1 - @as(i32, @intFromFloat(@round((v - lo) * px_per)));
+/// A dotted grid line and a label at each step of the axis. The labels are
+/// right-aligned against the plot and centred on their lines. The top and
+/// bottom labels stay inside the height of the plot.
+fn yTicks(c: Canvas, x: i32, y: i32, w: i32, h: i32, a: Axis, dim: u32) void {
+    const px_per = @as(f64, @floatFromInt(h - 1)) / (a.hi - a.lo);
+    var v = a.lo;
+    while (v <= a.hi + a.step * 1e-6) : (v += a.step) {
+        const ty = y + h - 1 - @as(i32, @intFromFloat(@round((v - a.lo) * px_per)));
         if (ty > y and ty < y + h - 1) c.dotted(x, ty, w, 2, GRID);
         var lb: [16]u8 = undefined;
-        // No "-0" from rounding error.
-        const lv = if (@abs(v) < step * 1e-6) 0 else v;
-        const s = (if (decimals > 0)
-            std.fmt.bufPrint(&lb, "{d:.1}", .{lv})
-        else
-            std.fmt.bufPrint(&lb, "{d:.0}", .{lv})) catch continue;
+        const s = a.label(&lb, v);
         const lw = cv.textWidth(fonts.t16, s, 1);
-        // Centre the label on its line, but keep it inside the plot's height.
-        const ly = std.math.clamp(ty - 8, y - 2, y + h - 14);
-        _ = c.text(fonts.t16, x - 3 - lw, ly, s, 1, dim);
+        const ly = std.math.clamp(ty - 7, y, y + h - 14);
+        _ = c.text(fonts.t16, x - label_gap - lw, ly, s, 1, dim);
     }
 }
 

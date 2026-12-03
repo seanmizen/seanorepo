@@ -99,14 +99,16 @@ export fn districtAt(x: i32, y: i32) i32 {
     return @intFromBool(x >= r[0] and x < r[0] + r[2] and y >= r[1] and y < r[1] + r[3]);
 }
 
-export fn hitManualMarker(x: i32, y: i32) i32 {
-    return @intFromBool(view.hitManualMarker(x, y));
+/// 1 when the screen pixel (x, y) is on the auto button, else 0
+/// (REQ-HOUSE-013).
+export fn hitAutoButton(x: i32, y: i32) i32 {
+    return @intFromBool(view.hitAutoButton(x, y));
 }
 
-/// Draws one frame. Times are in seconds. A negative data_age_s or
-/// manual_left means null (offline, auto mode). `district` is the page of
-/// the District box.
-export fn draw(local_s: f64, server_now: f64, data_age_s: f64, p0: u32, p1: u32, p2: u32, district: u32, manual_left: f64) void {
+/// Draws one frame. Times are in seconds. A negative data_age_s means null
+/// (offline). `district` is the page of the District box. `auto` is 1 in
+/// auto mode, else 0.
+export fn draw(local_s: f64, server_now: f64, data_age_s: f64, p0: u32, p1: u32, p2: u32, district: u32, auto: u32) void {
     const c: cv.Canvas = .{ .pixels = &pixels, .width = view.W, .height = view.H, .stride = view.W };
     const st: view.State = .{
         .local_s = @intFromFloat(local_s),
@@ -114,7 +116,7 @@ export fn draw(local_s: f64, server_now: f64, data_age_s: f64, p0: u32, p1: u32,
         .data_age_s = if (data_age_s < 0) null else @intFromFloat(data_age_s),
         .page = .{ p0, p1, p2 },
         .district = district,
-        .manual_left = if (manual_left < 0) null else @intFromFloat(manual_left),
+        .auto = auto != 0,
     };
     view.draw(c, if (dash) |*d| d else null, st);
 }

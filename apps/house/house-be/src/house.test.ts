@@ -1,7 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 import { createAccessVerifier } from './access';
 import { buildApp } from './app';
-import { type Config, config } from './config';
+import {
+  type Config,
+  config,
+  isMetric,
+  METRICS,
+  PANEL_METRICS,
+} from './config';
 import { openDatabase } from './db';
 import { createDeviceStore, PAIRING_TTL_MS } from './devices';
 import { createMock } from './mock';
@@ -488,5 +494,160 @@ describe('mock mode (REQ-HOUSE-008)', () => {
       'Hallway',
       'Bedroom 1',
     ]);
+  });
+});
+
+describe('SEN6x metrics (REQ-HOUSE-014)', () => {
+  test('the backend knows each SEN6x output', () => {
+    for (const m of [
+      'temp',
+      'humidity',
+      'co2',
+      'voc',
+      'nox',
+      'pm1',
+      'pm25',
+      'pm4',
+      'pm10',
+      'hcho',
+    ]) {
+      expect(isMetric(m)).toBe(true);
+    }
+    // VOC and NOx are Sensirion indexes, not ppb.
+    expect(METRICS.voc.unit).toBe('idx');
+    expect(METRICS.nox.unit).toBe('idx');
+    expect(METRICS.hcho.unit).toBe('ppb');
+    // HCHO is only on the SEN68 and SEN69C, so no room lists it.
+    expect(config.rooms.some((r) => r.metrics.includes('hcho'))).toBe(false);
+  });
+
+  test('a sensor posts the new metrics', async () => {
+    const { app, readings } = setup();
+    const sensor = await pair(app, {
+      role: 'sensor',
+      name: 'Bedroom sensor',
+      room: 'bedroom1',
+    });
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/house/readings',
+      headers: auth(sensor.token),
+      payload: { pm1: 3, pm4: 7, nox: 1, hcho: 12 },
+    });
+    expect(res.statusCode).toBe(201);
+    expect(res.json().stored).toBe(4);
+    expect(
+      readings.latest({ house: 'home', room: 'bedroom1', metric: 'nox' })?.v,
+    ).toBe(1);
+  });
+
+  test('the panel gets its six metrics, the web dashboard gets all', async () => {
+    const { app } = setup();
+    const sensor = await pair(app, {
+      role: 'sensor',
+      name: 'Bedroom sensor',
+      room: 'bedroom1',
+    });
+    await app.inject({
+      method: 'POST',
+      url: '/api/house/readings',
+      headers: auth(sensor.token),
+      payload: { temp: 20, pm1: 3, nox: 2, hcho: 12 },
+    });
+    const dash = (
+      await app.inject({ url: '/api/house/admin/dashboard' })
+    ).json();
+    const panel = dash.rooms.find((r: { id: string }) => r.id === 'bedroom1');
+    expect(panel.metrics.map((m: { metric: string }) => m.metric)).toEqual([
+      ...PANEL_METRICS,
+    ]);
+
+    const rooms = (await app.inject({ url: '/api/house/admin/rooms' })).json()
+      .rooms;
+    const web = rooms.find((r: { id: string }) => r.id === 'bedroom1');
+    const names = web.metrics.map((m: { metric: string }) => m.metric);
+    // The metrics in config.json, and HCHO because the sensor posted it.
+    expect(names).toEqual([
+      ...(config.rooms.find((r) => r.id === 'bedroom1')?.metrics ?? []),
+      'hcho',
+    ]);
+    expect(
+      web.metrics.find((m: { metric: string }) => m.metric === 'nox').now,
+    ).toBe(2);
+  });
+
+  test('the mock data keeps VOC and NOx in the index range', () => {
+    const store = createReadingStore(openDatabase(':memory:'));
+    createMock(store, 'home', config.rooms).backfill(T0 - DAY, T0);
+    for (const metric of ['voc', 'nox']) {
+      const s = store.series(
+        { house: 'home', room: 'bedroom1', metric },
+        T0 - DAY,
+        T0 + 1,
+        96,
+      );
+      for (const v of s) {
+        expect(v).not.toBeNull();
+        expect(v as number).toBeGreaterThanOrEqual(1);
+        expect(v as number).toBeLessThanOrEqual(500);
+      }
+    }
+  });
+});
+
+describe('web dashboard readings (REQ-HOUSE-015)', () => {
+  test('the readings of a room over a time range', async () => {
+    const { app, readings } = setup();
+    for (let i = 0; i < 4; i++) {
+      readings.add(
+        { house: 'home', room: 'lounge', metric: 'temp' },
+        20 + i,
+        T0 - 3600_000 + i * 15 * MIN,
+      );
+    }
+    const res = await app.inject({
+      url: `/api/house/admin/readings?room=lounge&from=${T0 - 3600_000}&to=${T0}&points=4`,
+    });
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body.times).toEqual(
+      [0, 1, 2, 3].map((i) => T0 - 3600_000 + i * 15 * MIN),
+    );
+    const temp = body.metrics.find(
+      (m: { metric: string }) => m.metric === 'temp',
+    );
+    expect(temp.values).toEqual([20, 21, 22, 23]);
+    expect(temp.unit).toBe('°C');
+  });
+
+  test('a bad room or range gets 404 or 400', async () => {
+    const { app } = setup();
+    const room = await app.inject({
+      url: '/api/house/admin/readings?room=attic',
+    });
+    expect(room.statusCode).toBe(404);
+    const range = await app.inject({
+      url: `/api/house/admin/readings?room=lounge&from=${T0}&to=${T0 - 1}`,
+    });
+    expect(range.statusCode).toBe(400);
+    const points = await app.inject({
+      url: '/api/house/admin/readings?room=lounge&points=99999',
+    });
+    expect(points.statusCode).toBe(400);
+  });
+
+  test('the readings route needs Cloudflare Access (REQ-HOUSE-007)', async () => {
+    const db = openDatabase(':memory:');
+    const app = buildApp({
+      config,
+      readings: createReadingStore(db),
+      devices: createDeviceStore(db),
+    });
+    for (const url of [
+      '/api/house/admin/readings?room=lounge',
+      '/api/house/admin/rooms',
+    ]) {
+      expect((await app.inject({ url })).statusCode).toBe(503);
+    }
   });
 });

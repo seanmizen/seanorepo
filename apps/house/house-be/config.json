@@ -19,7 +19,17 @@
     {
       "id": "bedroom1",
       "name": "Bedroom 1",
-      "metrics": ["temp", "humidity", "co2", "voc", "pm25", "pm10"]
+      "metrics": [
+        "temp",
+        "humidity",
+        "co2",
+        "voc",
+        "nox",
+        "pm1",
+        "pm25",
+        "pm4",
+        "pm10"
+      ]
     }
   ],
   "transit": {

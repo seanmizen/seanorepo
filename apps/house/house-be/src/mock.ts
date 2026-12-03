@@ -17,8 +17,12 @@ const WALK_STEP: Record<Metric, number> = {
   humidity: 1.2,
   co2: 40,
   voc: 6,
+  nox: 2,
+  pm1: 4,
   pm25: 6,
+  pm4: 6,
   pm10: 6,
+  hcho: 3,
 };
 
 const seedOf = (room: string) =>
@@ -46,7 +50,26 @@ const mockBase = (metric: Metric, t: number, seed: number): number => {
         520 + 650 * evening * (0.6 + 0.4 * Math.sin(t / 1_800_000)) + 60 * noise
       );
     case 'voc':
+      // An index: 100 is the mean of the last 24 h (REQ-HOUSE-014).
       return 100 + 90 * evening + 25 * noise;
+    case 'nox':
+      // An index: 1 is clean air, and cooking makes it go up.
+      return Math.max(
+        1,
+        1 + 40 * evening * Math.max(0, Math.sin(t / 1_500_000)) + 2 * noise,
+      );
+    case 'hcho':
+      return Math.max(1, 15 + 10 * evening + 3 * noise);
+    case 'pm1':
+      return Math.max(
+        1,
+        4 + 6 * evening * Math.max(0, Math.sin(t / 2_400_000)) + 1.5 * noise,
+      );
+    case 'pm4':
+      return Math.max(
+        1,
+        8 + 10 * evening * Math.max(0, Math.sin(t / 2_400_000)) + 2.5 * noise,
+      );
     case 'pm25':
       return Math.max(
         1,
@@ -86,6 +109,9 @@ const createMock = (
       mockBase(metric, t, seedOf(room)) +
       walk(`${room}/${metric}`, WALK_STEP[metric], 0.04);
     if (metric === 'temp') return v;
+    if (metric === 'voc' || metric === 'nox') {
+      return Math.min(500, Math.max(1, v));
+    }
     return Math.max(metric === 'humidity' ? 5 : 1, v);
   };
 
