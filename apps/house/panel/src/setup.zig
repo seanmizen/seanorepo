@@ -1,0 +1,728 @@
+//! The Wi-Fi setup screens (800x480, touch).
+//!
+//! 1. list: the networks of the last scan, strongest first, then "Other
+//!    network...". Drag to scroll. Tap a network to choose it.
+//! 2. entry: the password (and, for "Other network...", the name) on an
+//!    on-screen keyboard. Connect starts /bin/wifi-apply.
+//! 3. connecting: until wifi-apply writes its result.
+//! 4. result: connected (Done), or the reason it failed (Try again).
+//!
+//! This file has no I/O: main.zig runs the scan and wifi-apply, and gives
+//! the touch events and the results to Setup. So --png can draw every
+//! screen.
+
+const std = @import("std");
+const cv = @import("canvas.zig");
+const fonts = @import("fonts.zig");
+
+const Canvas = cv.Canvas;
+
+pub const W = 800;
+pub const H = 480;
+
+// The colours of view.zig. DIM is the one grey for secondary text.
+const BG: u32 = 0x000000;
+const CARD: u32 = 0x0d1115;
+const EDGE: u32 = 0x1f262d;
+const KEY: u32 = 0x1a2027;
+const KEY_DOWN: u32 = 0x2f3a45;
+const TEXT: u32 = 0xe8eaec;
+const DIM: u32 = 0x87909a;
+const GOOD: u32 = 0x4cd07a;
+const WARN: u32 = 0xffb02e;
+const BAD: u32 = 0xff4f5e;
+const ACCENT: u32 = 0x4fb3ff;
+
+pub const max_nets = 64;
+
+pub const Net = struct {
+    /// The SSID bytes (iw's \xNN escapes decoded).
+    ssid: [32]u8 = undefined,
+    len: u8 = 0,
+    /// dBm.
+    signal: i32 = -100,
+    secure: bool = false,
+
+    pub fn name(n: *const Net) []const u8 {
+        return n.ssid[0..n.len];
+    }
+};
+
+pub const Screen = enum { list, entry, connecting, result };
+const Layer = enum { lower, upper, sym };
+const Field = enum { ssid, psk };
+
+pub const Action = enum { none, close, rescan, connect };
+
+const Rect = struct {
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+
+    fn has(r: Rect, p: [2]i32) bool {
+        return p[0] >= r.x and p[0] < r.x + r.w and p[1] >= r.y and p[1] < r.y + r.h;
+    }
+};
+
+// Layout.
+const header_h = 52;
+const list_y = 56;
+const row_h = 60;
+const list_h = H - list_y;
+const btn_close: Rect = .{ .x = 688, .y = 8, .w = 104, .h = 38 };
+const btn_rescan: Rect = .{ .x = 568, .y = 8, .w = 112, .h = 38 };
+const btn_back: Rect = .{ .x = 8, .y = 8, .w = 112, .h = 38 };
+const btn_connect: Rect = .{ .x = 632, .y = 8, .w = 160, .h = 38 };
+const kb_y = 228;
+const key_pitch = 50;
+/// A finger that moves more than this is a drag, not a tap.
+const drag_px = 12;
+
+pub const Setup = struct {
+    screen: Screen = .list,
+    nets: [max_nets]Net = undefined,
+    n: usize = 0,
+    scanning: bool = false,
+    /// Pixels the list is scrolled down.
+    scroll: i32 = 0,
+
+    // The finger.
+    down: ?[2]i32 = null,
+    at: [2]i32 = .{ 0, 0 },
+    scroll0: i32 = 0,
+    dragged: bool = false,
+
+    // The entry screen.
+    /// "Other network...": the user types the name too.
+    hidden: bool = false,
+    secure: bool = true,
+    field: Field = .psk,
+    ssid: [32]u8 = undefined,
+    ssid_len: usize = 0,
+    psk: [63]u8 = undefined,
+    psk_len: usize = 0,
+    layer: Layer = .lower,
+    caps: bool = false,
+    last_shift_ms: i64 = -10_000,
+    show: bool = false,
+
+    /// The network now in use (from /tmp/wifi-ssid and /tmp/wifi-ip).
+    cur_ssid: [32]u8 = undefined,
+    cur_ssid_len: usize = 0,
+    cur_ip: [16]u8 = undefined,
+    cur_ip_len: usize = 0,
+
+    result_ok: bool = false,
+    result: [96]u8 = undefined,
+    result_len: usize = 0,
+    started_ms: i64 = 0,
+
+    pub fn setCurrent(s: *Setup, ssid: []const u8, ip: []const u8) void {
+        s.cur_ssid_len = @min(ssid.len, s.cur_ssid.len);
+        @memcpy(s.cur_ssid[0..s.cur_ssid_len], ssid[0..s.cur_ssid_len]);
+        s.cur_ip_len = @min(ip.len, s.cur_ip.len);
+        @memcpy(s.cur_ip[0..s.cur_ip_len], ip[0..s.cur_ip_len]);
+    }
+
+    pub fn setResult(s: *Setup, ok: bool, msg: []const u8) void {
+        s.screen = .result;
+        s.result_ok = ok;
+        s.result_len = @min(msg.len, s.result.len);
+        @memcpy(s.result[0..s.result_len], msg[0..s.result_len]);
+    }
+
+    fn rows(s: *const Setup) i32 {
+        return @intCast(s.n + 1); // + "Other network..."
+    }
+
+    pub fn scrollTo(s: *Setup, px: i32) void {
+        s.scroll = std.math.clamp(px, 0, s.maxScroll());
+    }
+
+    fn maxScroll(s: *const Setup) i32 {
+        return @max(0, s.rows() * row_h - list_h);
+    }
+
+    // ---- touch ----------------------------------------------------------
+
+    pub fn press(s: *Setup, x: i32, y: i32) void {
+        s.down = .{ x, y };
+        s.at = .{ x, y };
+        s.scroll0 = s.scroll;
+        s.dragged = false;
+    }
+
+    pub fn move(s: *Setup, x: i32, y: i32) void {
+        const d = s.down orelse return;
+        s.at = .{ x, y };
+        if (@abs(y - d[1]) > drag_px or @abs(x - d[0]) > drag_px) s.dragged = true;
+        if (s.screen == .list and s.dragged and d[1] >= list_y)
+            s.scroll = std.math.clamp(s.scroll0 - (y - d[1]), 0, s.maxScroll());
+    }
+
+    pub fn release(s: *Setup, x: i32, y: i32, now_ms: i64) Action {
+        const d = s.down orelse return .none;
+        s.down = null;
+        if (s.dragged) return .none;
+        const p: [2]i32 = .{ d[0], d[1] }; // where the tap started
+        _ = x;
+        _ = y;
+        return switch (s.screen) {
+            .list => s.tapList(p),
+            .entry => s.tapEntry(p, now_ms),
+            .connecting => .none,
+            .result => s.tapResult(p),
+        };
+    }
+
+    fn tapList(s: *Setup, p: [2]i32) Action {
+        if (btn_close.has(p)) return .close;
+        if (btn_rescan.has(p)) return if (s.scanning) .none else .rescan;
+        if (p[1] < list_y) return .none;
+        const row = @divTrunc(p[1] - list_y + s.scroll, row_h);
+        if (row < 0 or row >= s.rows()) return .none;
+        const r: usize = @intCast(row);
+        s.psk_len = 0;
+        s.layer = .lower;
+        s.caps = false;
+        s.show = false;
+        if (r == s.n) {
+            s.hidden = true;
+            s.secure = true;
+            s.ssid_len = 0;
+            s.field = .ssid;
+            s.screen = .entry;
+            return .none;
+        }
+        const net = &s.nets[r];
+        s.hidden = false;
+        s.secure = net.secure;
+        s.ssid_len = net.len;
+        @memcpy(s.ssid[0..net.len], net.name());
+        s.field = .psk;
+        if (!net.secure) return s.startConnect();
+        s.screen = .entry;
+        return .none;
+    }
+
+    fn startConnect(s: *Setup) Action {
+        s.screen = .connecting;
+        s.started_ms = 0; // main.zig sets it
+        return .connect;
+    }
+
+    fn canConnect(s: *const Setup) bool {
+        if (s.hidden) return s.ssid_len > 0 and (s.psk_len == 0 or s.psk_len >= 8);
+        return !s.secure or s.psk_len >= 8;
+    }
+
+    fn tapEntry(s: *Setup, p: [2]i32, now_ms: i64) Action {
+        if (btn_back.has(p)) {
+            s.screen = .list;
+            return .none;
+        }
+        if (btn_connect.has(p)) return if (s.canConnect()) s.startConnect() else .none;
+        const f = fieldRects(s);
+        if (f.show.has(p)) {
+            s.show = !s.show;
+            return .none;
+        }
+        if (s.hidden and f.ssid.has(p)) {
+            s.field = .ssid;
+            return .none;
+        }
+        if (f.psk.has(p)) {
+            s.field = .psk;
+            return .none;
+        }
+        var keys: [48]Key = undefined;
+        const n = layout(s, &keys);
+        for (keys[0..n]) |k| if (k.r.has(p)) {
+            s.typeKey(k, now_ms);
+            break;
+        };
+        return .none;
+    }
+
+    fn typeKey(s: *Setup, k: Key, now_ms: i64) void {
+        switch (k.kind) {
+            .char => {
+                s.append(k.ch);
+                if (s.layer == .upper and !s.caps) s.layer = .lower;
+            },
+            .space => s.append(' '),
+            .del => {
+                if (s.field == .ssid) {
+                    if (s.ssid_len > 0) s.ssid_len -= 1;
+                } else if (s.psk_len > 0) s.psk_len -= 1;
+            },
+            .shift => {
+                if (s.layer == .upper and !s.caps and now_ms - s.last_shift_ms < 500) {
+                    s.caps = true;
+                } else if (s.layer == .upper) {
+                    s.layer = .lower;
+                    s.caps = false;
+                } else {
+                    s.layer = .upper;
+                    s.caps = false;
+                }
+                s.last_shift_ms = now_ms;
+            },
+            .layer => {
+                s.layer = if (s.layer == .sym) .lower else .sym;
+                s.caps = false;
+            },
+        }
+    }
+
+    fn append(s: *Setup, ch: u8) void {
+        if (s.field == .ssid) {
+            if (s.ssid_len < s.ssid.len) {
+                s.ssid[s.ssid_len] = ch;
+                s.ssid_len += 1;
+            }
+        } else if (s.psk_len < s.psk.len) {
+            s.psk[s.psk_len] = ch;
+            s.psk_len += 1;
+        }
+    }
+
+    fn tapResult(s: *Setup, p: [2]i32) Action {
+        const b = resultButtons(s);
+        if (b.primary.has(p)) {
+            if (s.result_ok) return .close;
+            s.screen = .entry; // try again, with the same password
+            if (!s.secure and !s.hidden) s.screen = .list;
+            return .none;
+        }
+        if (b.secondary) |r| if (r.has(p)) {
+            s.screen = .list;
+            return .none;
+        };
+        return .none;
+    }
+
+    // ---- scan results -------------------------------------------------------
+
+    /// Read `iw dev wlan0 scan` output. One entry per name: the strongest.
+    pub fn setScan(s: *Setup, text: []const u8) void {
+        s.n = 0;
+        var cur: Net = .{};
+        var have = false;
+        var lines = std.mem.splitScalar(u8, text, '\n');
+        while (lines.next()) |raw| {
+            if (std.mem.startsWith(u8, raw, "BSS ")) {
+                if (have) s.add(cur);
+                cur = .{};
+                have = true;
+                continue;
+            }
+            const line = std.mem.trim(u8, raw, " \t\r");
+            if (std.mem.startsWith(u8, line, "signal:")) {
+                const v = std.mem.trim(u8, line["signal:".len..], " ");
+                const end = std.mem.indexOfAny(u8, v, ". ") orelse v.len;
+                cur.signal = std.fmt.parseInt(i32, v[0..end], 10) catch -100;
+            } else if (std.mem.startsWith(u8, line, "SSID:")) {
+                cur.len = @intCast(unescape(&cur.ssid, std.mem.trimStart(u8, line["SSID:".len..], " ")));
+            } else if (std.mem.startsWith(u8, line, "RSN:") or std.mem.startsWith(u8, line, "WPA:")) {
+                cur.secure = true;
+            } else if (std.mem.startsWith(u8, line, "capability:") and std.mem.indexOf(u8, line, "Privacy") != null) {
+                cur.secure = true;
+            }
+        }
+        if (have) s.add(cur);
+        // Strongest first.
+        var i: usize = 1;
+        while (i < s.n) : (i += 1) {
+            const v = s.nets[i];
+            var j = i;
+            while (j > 0 and s.nets[j - 1].signal < v.signal) : (j -= 1) s.nets[j] = s.nets[j - 1];
+            s.nets[j] = v;
+        }
+        s.scanning = false;
+        s.scroll = std.math.clamp(s.scroll, 0, s.maxScroll());
+    }
+
+    fn add(s: *Setup, net: Net) void {
+        if (net.len == 0) return; // a hidden network: "Other network..."
+        for (s.nets[0..s.n]) |*o| if (std.mem.eql(u8, o.name(), net.name())) {
+            if (net.signal > o.signal) o.signal = net.signal;
+            o.secure = o.secure or net.secure;
+            return;
+        };
+        if (s.n == max_nets) return;
+        s.nets[s.n] = net;
+        s.n += 1;
+    }
+
+    /// The wpa_supplicant file for the chosen network. The SSID is in hex,
+    /// so any byte is safe.
+    pub fn writeConf(s: *const Setup, buf: []u8) ![]const u8 {
+        var w: std.Io.Writer = .fixed(buf);
+        try w.writeAll("network={\n\tssid=");
+        for (s.ssid[0..s.ssid_len]) |b| try w.print("{x:0>2}", .{b});
+        try w.writeAll("\n");
+        if (s.hidden) try w.writeAll("\tscan_ssid=1\n");
+        if (s.psk_len == 0) {
+            try w.writeAll("\tkey_mgmt=NONE\n");
+        } else {
+            // wpa_supplicant takes the text up to the last quote, so a quote
+            // in the password is safe.
+            try w.print("\tpsk=\"{s}\"\n", .{s.psk[0..s.psk_len]});
+        }
+        try w.writeAll("}\n");
+        return w.buffered();
+    }
+
+    pub fn chosenSsid(s: *const Setup) []const u8 {
+        return s.ssid[0..s.ssid_len];
+    }
+};
+
+/// Decode iw's \xNN escapes. Returns the length.
+fn unescape(out: *[32]u8, in: []const u8) usize {
+    var n: usize = 0;
+    var i: usize = 0;
+    while (i < in.len and n < out.len) {
+        if (in[i] == '\\' and i + 3 < in.len + 0 and in[i + 1] == 'x') {
+            if (std.fmt.parseInt(u8, in[i + 2 .. i + 4], 16)) |b| {
+                out[n] = b;
+                n += 1;
+                i += 4;
+                continue;
+            } else |_| {}
+        }
+        out[n] = in[i];
+        n += 1;
+        i += 1;
+    }
+    return n;
+}
+
+// ---- the keyboard -------------------------------------------------------------
+
+const KeyKind = enum { char, shift, del, layer, space };
+const Key = struct { r: Rect, kind: KeyKind, ch: u8 = 0, label: []const u8 = "" };
+
+const rows_lower = [_][]const u8{ "1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm" };
+const rows_upper = [_][]const u8{ "1234567890", "QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM" };
+const rows_sym = [_][]const u8{ "!@#$%^&*()", "-_=+[]{}\\|", ";:'\",.<>/", "?`~" };
+
+fn layout(s: *const Setup, out: *[48]Key) usize {
+    const rs = switch (s.layer) {
+        .lower => rows_lower,
+        .upper => rows_upper,
+        .sym => rows_sym,
+    };
+    var n: usize = 0;
+    const kh = key_pitch - 2;
+    for (rs, 0..) |row, r| {
+        const y: i32 = kb_y + @as(i32, @intCast(r)) * key_pitch;
+        const x0: i32 = switch (r) {
+            0, 1 => 1,
+            2 => 41,
+            else => 121,
+        };
+        for (row, 0..) |ch, i| {
+            out[n] = .{ .r = .{ .x = x0 + @as(i32, @intCast(i)) * 80, .y = y, .w = 78, .h = kh }, .kind = .char, .ch = ch };
+            n += 1;
+        }
+    }
+    const y3: i32 = kb_y + 3 * key_pitch;
+    const y4: i32 = kb_y + 4 * key_pitch;
+    if (s.layer != .sym) {
+        out[n] = .{ .r = .{ .x = 1, .y = y3, .w = 118, .h = kh }, .kind = .shift, .label = "\u{2191}" };
+        n += 1;
+    }
+    out[n] = .{ .r = .{ .x = 681, .y = y3, .w = 118, .h = kh }, .kind = .del, .label = "\u{2190}" };
+    n += 1;
+    out[n] = .{ .r = .{ .x = 1, .y = y4, .w = 158, .h = kh }, .kind = .layer, .label = if (s.layer == .sym) "abc" else "?123" };
+    n += 1;
+    out[n] = .{ .r = .{ .x = 161, .y = y4, .w = 478, .h = kh }, .kind = .space, .label = "space" };
+    n += 1;
+    out[n] = .{ .r = .{ .x = 641, .y = y4, .w = 78, .h = kh }, .kind = .char, .ch = '.' };
+    n += 1;
+    out[n] = .{ .r = .{ .x = 721, .y = y4, .w = 78, .h = kh }, .kind = .char, .ch = '@' };
+    n += 1;
+    return n;
+}
+
+const Fields = struct { ssid: Rect, psk: Rect, show: Rect };
+
+fn fieldRects(s: *const Setup) Fields {
+    const psk_y: i32 = if (s.hidden) 132 else 96;
+    const psk: Rect = .{ .x = 16, .y = psk_y, .w = 768, .h = 52 };
+    return .{
+        .ssid = .{ .x = 16, .y = 66, .w = 768, .h = 52 },
+        .psk = psk,
+        .show = .{ .x = psk.x + psk.w - 92, .y = psk.y + 8, .w = 84, .h = psk.h - 16 },
+    };
+}
+
+const ResultButtons = struct { primary: Rect, secondary: ?Rect };
+
+fn resultButtons(s: *const Setup) ResultButtons {
+    if (s.result_ok) return .{ .primary = .{ .x = 320, .y = 330, .w = 160, .h = 52 }, .secondary = null };
+    return .{ .primary = .{ .x = 220, .y = 330, .w = 170, .h = 52 }, .secondary = .{ .x = 410, .y = 330, .w = 170, .h = 52 } };
+}
+
+// ---- drawing ------------------------------------------------------------------
+
+/// Text with bytes outside ASCII shown as '?', clipped to `max` pixels. The
+/// end shows when `tail` (so the last letters typed stay visible).
+fn label(c: Canvas, font: fonts.Font, x: i32, y: i32, s: []const u8, max: i32, color: u32, tail: bool) i32 {
+    var buf: [96]u8 = undefined;
+    const fit: usize = @intCast(@max(@divTrunc(max, font.w), 1));
+    var src = s;
+    if (src.len > fit) src = if (tail) src[src.len - fit ..] else src[0..fit];
+    for (src, 0..) |b, i| buf[i] = if (b >= 32 and b < 127) b else '?';
+    return c.text(font, x, y, buf[0..src.len], 1, color);
+}
+
+fn button(c: Canvas, r: Rect, text: []const u8, color: u32, pressed: bool) void {
+    c.fill(r.x, r.y, r.w, r.h, if (pressed) KEY_DOWN else CARD);
+    c.outline(r.x, r.y, r.w, r.h, color);
+    const tw = cv.textWidth(fonts.t24, text, 1);
+    _ = c.text(fonts.t24, r.x + @divTrunc(r.w - tw, 2), r.y + @divTrunc(r.h - 24, 2), text, 1, color);
+}
+
+fn isDown(s: *const Setup, r: Rect) bool {
+    const d = s.down orelse return false;
+    return !s.dragged and r.has(d) and r.has(s.at);
+}
+
+fn bars(c: Canvas, x: i32, y: i32, dbm: i32) void {
+    const lv: i32 = if (dbm >= -55) 4 else if (dbm >= -65) 3 else if (dbm >= -75) 2 else 1;
+    var i: i32 = 0;
+    while (i < 4) : (i += 1) {
+        const h = 6 + i * 5;
+        c.fill(x + i * 8, y + 22 - h, 6, h, if (i < lv) TEXT else EDGE);
+    }
+}
+
+fn padlock(c: Canvas, x: i32, y: i32, color: u32) void {
+    c.outline(x + 3, y, 10, 10, color);
+    c.outline(x + 4, y + 1, 8, 9, color);
+    c.fill(x, y + 9, 16, 12, color);
+}
+
+pub fn draw(s: *const Setup, c: Canvas, now_ms: i64) void {
+    c.clear(BG);
+    switch (s.screen) {
+        .list => drawList(s, c, now_ms),
+        .entry => drawEntry(s, c, now_ms),
+        .connecting => drawConnecting(s, c, now_ms),
+        .result => drawResult(s, c),
+    }
+}
+
+fn header(c: Canvas, title: []const u8) void {
+    c.fill(0, 0, W, header_h, CARD);
+    c.fill(0, header_h, W, 1, EDGE);
+    _ = c.text(fonts.t32, 16, 10, title, 1, TEXT);
+}
+
+fn drawList(s: *const Setup, c: Canvas, now_ms: i64) void {
+    // The rows first: the header covers the ones that scroll under it.
+    const rows = s.rows();
+    var r: i32 = @divTrunc(s.scroll, row_h);
+    while (r < rows) : (r += 1) {
+        const y = list_y + r * row_h - s.scroll;
+        if (y >= H) break;
+        const row: Rect = .{ .x = 0, .y = y, .w = W, .h = row_h };
+        if (isDown(s, row) and s.down.?[1] >= list_y) c.fill(0, y, W, row_h - 1, KEY);
+        c.fill(16, y + row_h - 1, W - 32, 1, EDGE);
+        if (r == rows - 1) {
+            _ = c.text(fonts.t24, 64, y + 18, "Other network...", 1, ACCENT);
+            continue;
+        }
+        const net = &s.nets[@intCast(r)];
+        bars(c, 20, y + 18, net.signal);
+        const current = s.cur_ssid_len > 0 and std.mem.eql(u8, net.name(), s.cur_ssid[0..s.cur_ssid_len]);
+        _ = label(c, fonts.t24, 64, y + 18, net.name(), 520, TEXT, false);
+        if (current) _ = c.text(fonts.t16, 600, y + 22, "connected", 1, GOOD);
+        if (net.secure) padlock(c, 748, y + 18, DIM) else _ = c.text(fonts.t16, 740, y + 22, "open", 1, DIM);
+    }
+    if (s.n == 0) {
+        const msg = if (s.scanning) "Looking for networks..." else "No networks found. Tap Rescan.";
+        _ = c.text(fonts.t24, 64, list_y + row_h + 20, msg, 1, DIM);
+    }
+    // Scrollbar, when the list is longer than the screen.
+    const total = rows * row_h;
+    if (total > list_h) {
+        const bh = @max(@divTrunc(list_h * list_h, total), 24);
+        const by = list_y + @divTrunc((list_h - bh) * s.scroll, s.maxScroll());
+        c.fill(W - 6, list_y, 4, list_h, CARD);
+        c.fill(W - 6, by, 4, bh, DIM);
+    }
+
+    header(c, "Wi-Fi");
+    var sb: [80]u8 = undefined;
+    const status = if (s.cur_ip_len > 0)
+        std.fmt.bufPrint(&sb, "on {s}  {s}", .{ s.cur_ssid[0..s.cur_ssid_len], s.cur_ip[0..s.cur_ip_len] }) catch ""
+    else
+        "not connected";
+    _ = label(c, fonts.t16, 130, 20, status, 420, if (s.cur_ip_len > 0) GOOD else WARN, false);
+    if (s.scanning) {
+        const dots = [_][]const u8{ "   ", ".  ", ".. ", "..." };
+        var bb: [16]u8 = undefined;
+        const t = std.fmt.bufPrint(&bb, "Scan{s}", .{dots[@intCast(@mod(@divTrunc(now_ms, 400), 4))]}) catch "Scan";
+        button(c, btn_rescan, t, DIM, false);
+    } else button(c, btn_rescan, "Rescan", ACCENT, isDown(s, btn_rescan));
+    button(c, btn_close, "Close", TEXT, isDown(s, btn_close));
+}
+
+fn drawField(s: *const Setup, c: Canvas, r: Rect, name: []const u8, value: []const u8, focused: bool, masked: bool, now_ms: i64) void {
+    c.fill(r.x, r.y, r.w, r.h, CARD);
+    c.outline(r.x, r.y, r.w, r.h, if (focused) ACCENT else EDGE);
+    _ = c.text(fonts.t16, r.x + 10, r.y + 4, name, 1, DIM);
+    const room: i32 = r.w - 20 - (if (masked or r.h == 0) @as(i32, 100) else 100);
+    var x = r.x + 10;
+    if (masked and !s.show) {
+        var bb: [63 * 3]u8 = undefined;
+        var n: usize = 0;
+        const fit: usize = @intCast(@divTrunc(room, fonts.t24.w));
+        const k = @min(value.len, fit);
+        for (0..k) |_| {
+            @memcpy(bb[n..][0..3], "\u{2022}");
+            n += 3;
+        }
+        x += c.text(fonts.t24, x, r.y + 22, bb[0..n], 1, TEXT);
+    } else {
+        x += label(c, fonts.t24, x, r.y + 22, value, room, TEXT, true);
+    }
+    // The cursor blinks in the focused field.
+    if (focused and @mod(@divTrunc(now_ms, 500), 2) == 0) c.fill(x + 1, r.y + 22, 2, 24, ACCENT);
+}
+
+fn drawEntry(s: *const Setup, c: Canvas, now_ms: i64) void {
+    c.fill(0, 0, W, header_h, CARD);
+    c.fill(0, header_h, W, 1, EDGE);
+    button(c, btn_back, "\u{2190} Back", TEXT, isDown(s, btn_back));
+    const title = if (s.hidden) "Other network" else s.ssid[0..s.ssid_len];
+    _ = label(c, fonts.t24, 136, 14, title, 480, TEXT, false);
+    const ok = s.canConnect();
+    button(c, btn_connect, "Connect", if (ok) GOOD else EDGE, ok and isDown(s, btn_connect));
+
+    const f = fieldRects(s);
+    if (s.hidden) drawField(s, c, f.ssid, "Network name", s.ssid[0..s.ssid_len], s.field == .ssid, false, now_ms);
+    drawField(s, c, f.psk, if (s.hidden) "Password (empty for an open network)" else "Password", s.psk[0..s.psk_len], s.field == .psk, true, now_ms);
+    button(c, f.show, if (s.show) "hide" else "show", DIM, isDown(s, f.show));
+    if (!s.hidden) {
+        var hb: [48]u8 = undefined;
+        const hint = if (s.psk_len < 8)
+            std.fmt.bufPrint(&hb, "{d} characters. At least 8.", .{s.psk_len}) catch ""
+        else
+            std.fmt.bufPrint(&hb, "{d} characters.", .{s.psk_len}) catch "";
+        _ = c.text(fonts.t16, 26, 156, hint, 1, DIM);
+    }
+
+    var keys: [48]Key = undefined;
+    const n = layout(s, &keys);
+    for (keys[0..n]) |k| {
+        const pressed = isDown(s, k.r);
+        const special = k.kind != .char;
+        c.fill(k.r.x, k.r.y, k.r.w, k.r.h, if (pressed) KEY_DOWN else if (special) CARD else KEY);
+        var one: [1]u8 = .{k.ch};
+        const t: []const u8 = if (k.kind == .char) &one else k.label;
+        var col: u32 = TEXT;
+        if (k.kind == .shift and s.layer == .upper) col = ACCENT;
+        const tw = cv.textWidth(fonts.t24, t, 1);
+        _ = c.text(fonts.t24, k.r.x + @divTrunc(k.r.w - tw, 2), k.r.y + 12, t, 1, col);
+        if (k.kind == .shift and s.caps) c.fill(k.r.x + 44, k.r.y + 38, 30, 3, ACCENT);
+    }
+}
+
+fn drawConnecting(s: *const Setup, c: Canvas, now_ms: i64) void {
+    header(c, "Wi-Fi");
+    var b: [96]u8 = undefined;
+    const t = std.fmt.bufPrint(&b, "Connecting to {s}", .{s.ssid[0..s.ssid_len]}) catch "Connecting";
+    _ = label(c, fonts.t24, 64, 180, t, 680, TEXT, false);
+    // A bar that moves while we wait.
+    const elapsed = now_ms - s.started_ms;
+    const x = 64 + @as(i32, @intCast(@mod(@divTrunc(elapsed, 8), 600)));
+    c.fill(64, 230, 672, 6, CARD);
+    c.fill(@min(x, 736 - 72), 230, 72, 6, ACCENT);
+    _ = c.text(fonts.t16, 64, 260, "This takes up to 30 seconds.", 1, DIM);
+}
+
+fn drawResult(s: *const Setup, c: Canvas) void {
+    header(c, "Wi-Fi");
+    var b: [96]u8 = undefined;
+    const t = if (s.result_ok)
+        std.fmt.bufPrint(&b, "Connected to {s}", .{s.ssid[0..s.ssid_len]}) catch "Connected"
+    else
+        std.fmt.bufPrint(&b, "Could not connect to {s}", .{s.ssid[0..s.ssid_len]}) catch "Could not connect";
+    _ = label(c, fonts.t24, 64, 170, t, 680, if (s.result_ok) GOOD else BAD, false);
+    _ = label(c, fonts.t24, 64, 220, s.result[0..s.result_len], 680, TEXT, false);
+    const bt = resultButtons(s);
+    if (s.result_ok) {
+        button(c, bt.primary, "Done", GOOD, isDown(s, bt.primary));
+    } else {
+        button(c, bt.primary, "Try again", TEXT, isDown(s, bt.primary));
+        if (bt.secondary) |r| button(c, r, "Networks", ACCENT, isDown(s, r));
+    }
+}
+
+// ---- tests ----------------------------------------------------------------------
+
+test "scan: one entry per name, strongest first, escapes decoded" {
+    var s: Setup = .{};
+    s.setScan("BSS 7c:39:53:d0:ed:67(on wlan0) -- associated\n" ++
+        "\tsignal: -45.00 dBm\n\tSSID: mojodojo\n\tRSN:\t * Version: 1\n" ++
+        "BSS 11:22:33:44:55:66(on wlan0)\n" ++
+        "\tsignal: -80.00 dBm\n\tSSID: cafe\\x20wifi\n\tcapability: ESS ShortSlotTime (0x0401)\n" ++
+        "BSS 7c:39:53:d0:ed:68(on wlan0)\n" ++
+        "\tsignal: -40.00 dBm\n\tSSID: mojodojo\n\tcapability: ESS Privacy (0x0411)\n" ++
+        "BSS aa:bb:cc:dd:ee:ff(on wlan0)\n" ++
+        "\tsignal: -50.00 dBm\n\tSSID: \n");
+    try std.testing.expectEqual(@as(usize, 2), s.n);
+    try std.testing.expectEqualStrings("mojodojo", s.nets[0].name());
+    try std.testing.expectEqual(@as(i32, -40), s.nets[0].signal);
+    try std.testing.expect(s.nets[0].secure);
+    try std.testing.expectEqualStrings("cafe wifi", s.nets[1].name());
+    try std.testing.expect(!s.nets[1].secure);
+}
+
+test "conf: hex SSID, quoted password, open network" {
+    var s: Setup = .{};
+    @memcpy(s.ssid[0..2], "ab");
+    s.ssid_len = 2;
+    @memcpy(s.psk[0..9], "pa\"ss wd!");
+    s.psk_len = 9;
+    var buf: [256]u8 = undefined;
+    try std.testing.expectEqualStrings("network={\n\tssid=6162\n\tpsk=\"pa\"ss wd!\"\n}\n", try s.writeConf(&buf));
+    s.psk_len = 0;
+    try std.testing.expectEqualStrings("network={\n\tssid=6162\n\tkey_mgmt=NONE\n}\n", try s.writeConf(&buf));
+}
+
+test "keyboard: shift is one letter, double shift is caps lock" {
+    var s: Setup = .{ .screen = .entry, .secure = true };
+    var keys: [48]Key = undefined;
+    _ = layout(&s, &keys);
+    const shift: Key = .{ .r = .{ .x = 0, .y = 0, .w = 0, .h = 0 }, .kind = .shift };
+    s.typeKey(shift, 0);
+    s.typeKey(.{ .r = shift.r, .kind = .char, .ch = 'A' }, 100);
+    s.typeKey(.{ .r = shift.r, .kind = .char, .ch = 'b' }, 200);
+    try std.testing.expectEqualStrings("Ab", s.psk[0..s.psk_len]);
+    s.typeKey(shift, 1000);
+    s.typeKey(shift, 1200);
+    try std.testing.expect(s.caps);
+    s.typeKey(.{ .r = shift.r, .kind = .char, .ch = 'C' }, 1300);
+    try std.testing.expect(s.layer == .upper);
+}
+
+test "list: a drag scrolls and is not a tap" {
+    var s: Setup = .{};
+    s.n = 20;
+    for (0..20) |i| s.nets[i] = .{ .len = 1, .secure = true };
+    s.press(400, 300);
+    s.move(400, 200);
+    try std.testing.expectEqual(@as(i32, 100), s.scroll);
+    try std.testing.expectEqual(Action.none, s.release(400, 200, 0));
+    try std.testing.expect(s.screen == .list);
+    s.press(400, 400);
+    s.move(400, -2000);
+    try std.testing.expectEqual(s.maxScroll(), s.scroll);
+}

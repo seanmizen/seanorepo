@@ -90,6 +90,7 @@ Prefixes are globally unique. Add a row when you add a file.
 | `EMU` | `utils/debbie/2026-09-17/requirements/emu.md` | debbie — the VM test harness |
 | `HOUSE` | `apps/house/requirements/house.md` | house — the house panel backend: storage, tokens, pairing, Access |
 | `NET` | `apps/inside/requirements/net.md` | inside — API transport and failure handling |
+| `NETTHINGS` | `utils/netthings/requirements/netthings.md` | netthings — the tablet image, its settings, the installer, the A/B boot |
 | `FAIL` | `apps/inside/requirements/fail.md` | inside — failure surfaces |
 | `NAV` | `apps/inside/requirements/nav.md` | inside — routing and navigation |
 | `NETWORK` | `utils/debbie/2026-09-17/requirements/network.md` | debbie — tunnel ingress and route failover |

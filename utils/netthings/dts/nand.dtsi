@@ -1,0 +1,37 @@
+/*
+ * NAND boot (tablet 2): the NAND node for Linux. Same ECC as U-Boot and its
+ * SPL: HW BCH 40 bits / 1024 bytes. No "dmas": the external DMA path has the
+ * same silent read errors as the NFC internal DMA (off in the driver, patch
+ * 0003). Layout = uboot-nand/README.md "Layout". No flash BBT.
+ */
+&{/soc/nand-controller@1c03000} {
+	status = "okay";
+	/delete-property/ dmas;
+	/delete-property/ dma-names;
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	nand@0 {
+		reg = <0>;
+		allwinner,rb = <0>;
+		nand-ecc-strength = <40>;
+		nand-ecc-step-size = <1024>;
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			partition@0 { label = "spl"; reg = <0x0 0x400000>; };
+			partition@400000 { label = "env"; reg = <0x400000 0x200000>; };
+			partition@600000 { label = "env-redund"; reg = <0x600000 0x200000>; };
+			partition@800000 { label = "uboot"; reg = <0x800000 0x200000>; };
+			partition@a00000 { label = "script"; reg = <0xa00000 0x200000>; };
+			partition@c00000 { label = "uboot-redund"; reg = <0xc00000 0x200000>; };
+			partition@e00000 { label = "script-redund"; reg = <0xe00000 0x200000>; };
+			partition@1000000 { label = "kernel-a"; reg = <0x1000000 0x2000000>; };
+			partition@3000000 { label = "kernel-b"; reg = <0x3000000 0x2000000>; };
+			partition@5000000 { label = "ubi"; reg = <0x5000000 0xfb000000>; slc-mode; };
+		};
+	};
+};

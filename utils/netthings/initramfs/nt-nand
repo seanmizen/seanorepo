@@ -1,0 +1,43 @@
+# nt-nand: shell functions for the NAND partitions (sourced, not run).
+# The layout is in utils/netthings/README.md. Linux gets it from the
+# device tree (dts/nand.dtsi), so /proc/mtd gives each partition by name.
+
+# name:size (hex bytes), in NAND order.
+NT_LAYOUT="spl:00400000 env:00200000 env-redund:00200000 uboot:00200000 script:00200000 uboot-redund:00200000 script-redund:00200000 kernel-a:02000000 kernel-b:02000000 ubi:7d800000"
+
+# mtdn NAME: the mtd number of the partition NAME.
+mtdn() { sed -n "s/^mtd\([0-9]*\): [0-9a-f]* [0-9a-f]* \"$1\"\$/\1/p" /proc/mtd; }
+
+# layout_ok: 0 when /proc/mtd has each partition of NT_LAYOUT with its size.
+layout_ok() {
+	for e in $NT_LAYOUT; do
+		grep -q "^mtd[0-9]*: ${e#*:} [0-9a-f]* \"${e%%:*}\"\$" /proc/mtd || { echo "partition ${e%%:*} is not 0x${e#*:} bytes"; return 1; }
+	done
+}
+
+# md5 FILE [BYTES]: the MD5 of FILE, or of its first BYTES bytes.
+md5() { if [ -n "${2:-}" ]; then head -c "$2" "$1"; else cat "$1"; fi | md5sum | cut -d' ' -f1; }
+
+# wr NAME FILE: erase the partition NAME, write FILE (ECC on), then read it
+# back and compare. 0 when the partition holds FILE.
+wr() {
+	_d=/dev/mtd$(mtdn "$1"); _n=$(stat -c %s "$2")
+	[ "$_d" != /dev/mtd ] || return 1
+	flash_erase -q "$_d" 0 0 || return 1
+	nandwrite -q -p "$_d" "$2" || return 1
+	nanddump -q -l "$_n" -f /tmp/nt-readback "$_d" 2>/dev/null || return 1
+	[ "$(md5 /tmp/nt-readback "$_n")" = "$(md5 "$2")" ] || return 1
+	rm -f /tmp/nt-readback
+}
+
+# erase NAME: erase the partition NAME.
+erase() { _n=$(mtdn "$1"); [ -n "$_n" ] && flash_erase -q "/dev/mtd$_n" 0 0; }
+
+# fit_size NAME: the size of the FIT image at the start of the partition
+# NAME (the FDT header: magic d00dfeed, then the size, big-endian). Empty
+# when the partition does not start with a FIT image.
+fit_size() {
+	nanddump -q -l 8192 -f /tmp/nt-head "/dev/mtd$(mtdn "$1")" 2>/dev/null || return 1
+	[ "$(hexdump -n 4 -e '4/1 "%02x"' /tmp/nt-head)" = d00dfeed ] || return 1
+	echo $((0x$(hexdump -s 4 -n 4 -e '4/1 "%02x"' /tmp/nt-head)))
+}

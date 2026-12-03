@@ -123,9 +123,11 @@ pub fn cardRect(i: usize, n: usize) [4]i32 {
     return .{ x, 46, w, card_h };
 }
 
-/// The District box rectangle, for touch hit tests (REQ-HOUSE-011).
-pub fn districtRect() [4]i32 {
-    return .{ district_x, transit_y, W - 4 - district_x, transit_h };
+/// The District box rectangle, for touch hit tests (REQ-HOUSE-011). With
+/// no rooms, the transit row takes the whole height.
+pub fn districtRect(n_rooms: usize) [4]i32 {
+    const ty: i32 = if (n_rooms == 0) 46 else transit_y;
+    return .{ district_x, ty, W - 4 - district_x, H - 4 - ty };
 }
 
 /// The pages of the District box: the line status first, then one page for
@@ -138,7 +140,6 @@ pub fn districtPages(d: *const model.Dashboard) usize {
 /// The room cards sit above the transit row, which starts at `transit_y`.
 const card_h: i32 = 250;
 const transit_y: i32 = 46 + card_h + 6;
-const transit_h: i32 = H - 4 - transit_y;
 
 pub fn draw(c: Canvas, d: ?*const model.Dashboard, st: State) void {
     c.clear(BG);
@@ -152,8 +153,11 @@ pub fn draw(c: Canvas, d: ?*const model.Dashboard, st: State) void {
         const r = cardRect(i, n);
         roomCard(c, r, room, st.page[i] % @max(room.metrics.len, 1), dash, st);
     }
-    trains(c, dash, st);
-    district(c, dash, st);
+    // No rooms (the public view): the transit boxes take the whole height.
+    const ty: i32 = if (n == 0) 46 else transit_y;
+    const th: i32 = H - 4 - ty;
+    trains(c, dash, st, ty, th);
+    district(c, dash, st, ty, th);
 }
 
 fn header(c: Canvas, d: ?*const model.Dashboard, st: State) void {
@@ -502,13 +506,11 @@ fn yTicks(c: Canvas, x: i32, y: i32, w: i32, h: i32, lo: f64, hi: f64, dim: u32)
     }
 }
 
-fn trains(c: Canvas, dash: *const model.Dashboard, st: State) void {
+fn trains(c: Canvas, dash: *const model.Dashboard, st: State, y: i32, h: i32) void {
     const t = dash.transit;
     const old = isStale(st.server_now, t.departures_updated, stale_departures);
     const x: i32 = 4;
-    const y: i32 = transit_y;
     const w: i32 = trains_w;
-    const h: i32 = transit_h;
     c.fill(x, y, w, h, CARD);
     c.outline(x, y, w, h, EDGE);
     var hb: [64]u8 = undefined;
@@ -527,7 +529,8 @@ fn trains(c: Canvas, dash: *const model.Dashboard, st: State) void {
     const now_min: i32 = @intCast(@divTrunc(@mod(st.local_s, 86400), 60));
     if (old) _ = c.text(fonts.t16, x + 10, y + 26, "Showing timetabled departures", 1, STALE);
     const top: i32 = if (old) y + 46 else y + 26;
-    const max_rows: i32 = if (old) 5 else 6;
+    // 6 rows (5 when stale) under the room cards; more in the public view.
+    const max_rows: i32 = @divTrunc(y + h - 4 - top, 24);
     var row: i32 = 0;
     for (t.departures) |dep| {
         if (row >= max_rows) break;
@@ -572,15 +575,12 @@ const district_x: i32 = 4 + trains_w + 6;
 ///   1, 2   one direction: the next trains, with the clock time of each
 ///
 /// Dots in the title bar show the page. A tap shows the next page.
-fn district(c: Canvas, dash: *const model.Dashboard, st: State) void {
+fn district(c: Canvas, dash: *const model.Dashboard, st: State, y: i32, h: i32) void {
     const tube = dash.transit.tube;
     const line_old = isStale(st.server_now, dash.transit.line_updated, stale_line);
     const tube_old = isStale(st.server_now, dash.transit.tube_updated, stale_tube);
-    const r = districtRect();
-    const x = r[0];
-    const y = r[1];
-    const w = r[2];
-    const h = r[3];
+    const x: i32 = district_x;
+    const w: i32 = W - 4 - x;
     const pages = districtPages(dash);
     const pg = st.district % pages;
     // A direction page shows the tube data only, so only the tube data can

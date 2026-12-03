@@ -1,13 +1,23 @@
 //! house-panel: fetch the dashboard JSON and draw it on /dev/fb0.
 //!
 //!   house-panel [--url URL] [--fb /dev/fb0]     run on the panel
+//!   house-panel --base https://home.seanmizen.com [--token-file F]
+//!                                               the house service: with a
+//!                                               kiosk token, the dashboard;
+//!                                               with none, the public view
 //!   house-panel --png out.png [--url URL]       draw one frame to a PNG
 //!               [--page N] [--district N] [--manual S]
+//!
+//!   house-panel --png out.png --setup list|entry|other|connecting|ok|fail [--scroll N]
+//!                                               draw a Wi-Fi setup screen
 //!
 //! A tap on a room card shows that card's next metric, and a tap on the
 //! District box shows its next page. The cards and the District box also
 //! turn to their next page every `rotate_s` seconds (REQ-HOUSE-011,
 //! REQ-HOUSE-012).
+//!
+//! Wi-Fi setup (setup.zig) opens by itself when /tmp/wifi-state is not "ok"
+//! (init writes it), or with a long press (2 s) on the status corner.
 
 const std = @import("std");
 const linux = std.os.linux;
@@ -15,10 +25,51 @@ const cv = @import("canvas.zig");
 const model = @import("model.zig");
 const view = @import("view.zig");
 const png = @import("png.zig");
+const setup = @import("setup.zig");
 
 const fetch_every_s = 30;
 const rotate_s = 12;
 const manual_s = 60;
+const long_press_ms = 2000;
+/// The status corner (top right): a long press there opens Wi-Fi setup.
+const status_corner = [4]i32{ 690, 0, 110, 48 };
+
+/// Where the panel gets its JSON. With `base`, the URL comes from the token:
+/// a kiosk token reads /api/house/dashboard, no token reads /api/house/public.
+const Source = struct {
+    url: []const u8,
+    /// "Bearer <token>", or null.
+    auth: ?[]const u8 = null,
+    base: ?[]const u8 = null,
+    url_buf: [256]u8 = undefined,
+    auth_buf: [160]u8 = undefined,
+    /// The address last sent to /api/house/hello.
+    hello_ip: [16]u8 = undefined,
+    hello_len: usize = 0,
+
+    fn init(s: *Source, base: []const u8, token_file: [*:0]const u8) void {
+        s.base = base;
+        var tb: [128]u8 = undefined;
+        const tok = readSmall(token_file, &tb) orelse "";
+        if (tok.len > 0) {
+            s.auth = std.fmt.bufPrint(&s.auth_buf, "Bearer {s}", .{tok}) catch null;
+        }
+        s.setUrl();
+    }
+
+    fn setUrl(s: *Source) void {
+        const path = if (s.auth != null) "/api/house/dashboard" else "/api/house/public";
+        s.url = std.fmt.bufPrint(&s.url_buf, "{s}{s}", .{ s.base.?, path }) catch s.base.?;
+    }
+
+    /// The server refused the token (revoked): show the public view.
+    fn dropToken(s: *Source) void {
+        if (s.base == null or s.auth == null) return;
+        std.debug.print("house-panel: the server refused the token: public view\n", .{});
+        s.auth = null;
+        s.setUrl();
+    }
+};
 
 const Data = struct {
     arena: std.heap.ArenaAllocator,
@@ -33,17 +84,27 @@ pub fn main(init: std.process.Init) !void {
     const args = try init.minimal.args.toSlice(init.arena.allocator());
 
     var url: []const u8 = "http://10.0.2.2:4111/api/house/dashboard";
+    var base: ?[]const u8 = null;
+    var token_file: [:0]const u8 = "/etc/panel-token";
     var fb_path: [:0]const u8 = "/dev/fb0";
     var png_out: ?[]const u8 = null;
     var png_page: usize = 0;
     var png_district: usize = 0;
     var png_manual: ?i64 = null;
+    var setup_demo: ?[]const u8 = null;
+    var demo_scroll: i32 = 0;
     var i: usize = 1;
     while (i < args.len) : (i += 1) {
         const a = args[i];
         if (i + 1 < args.len and std.mem.eql(u8, a, "--url")) {
             i += 1;
             url = args[i];
+        } else if (i + 1 < args.len and std.mem.eql(u8, a, "--base")) {
+            i += 1;
+            base = std.mem.trimEnd(u8, args[i], "/");
+        } else if (i + 1 < args.len and std.mem.eql(u8, a, "--token-file")) {
+            i += 1;
+            token_file = args[i];
         } else if (i + 1 < args.len and std.mem.eql(u8, a, "--fb")) {
             i += 1;
             fb_path = args[i];
@@ -59,14 +120,34 @@ pub fn main(init: std.process.Init) !void {
         } else if (i + 1 < args.len and std.mem.eql(u8, a, "--manual")) {
             i += 1;
             png_manual = std.fmt.parseInt(i64, args[i], 10) catch 60;
+        } else if (i + 1 < args.len and std.mem.eql(u8, a, "--setup")) {
+            i += 1;
+            setup_demo = args[i];
+        } else if (i + 1 < args.len and std.mem.eql(u8, a, "--scroll")) {
+            i += 1;
+            demo_scroll = std.fmt.parseInt(i32, args[i], 10) catch 0;
         }
     }
 
     var client: std.http.Client = .{ .allocator = gpa, .io = io };
     defer client.deinit();
+    var src: Source = .{ .url = url };
+    if (base) |b| src.init(b, token_file.ptr);
+
+    if (png_out) |out| if (setup_demo) |which| {
+        var pixels: [view.W * view.H]u32 = undefined;
+        const c: cv.Canvas = .{ .pixels = &pixels, .width = view.W, .height = view.H, .stride = view.W };
+        var su = demoSetup(which, demo_scroll);
+        setup.draw(&su, c, 1200);
+        var aw: std.Io.Writer.Allocating = .init(gpa);
+        defer aw.deinit();
+        try png.write(&aw.writer, &pixels, view.W, view.H, view.W);
+        try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = out, .data = aw.written() });
+        return;
+    };
 
     if (png_out) |out| {
-        var data = try fetch(gpa, &client, url);
+        var data = try fetch(gpa, &client, &src);
         defer data.arena.deinit();
         var pixels: [view.W * view.H]u32 = undefined;
         const c: cv.Canvas = .{ .pixels = &pixels, .width = view.W, .height = view.H, .stride = view.W };
@@ -79,18 +160,91 @@ pub fn main(init: std.process.Init) !void {
         return;
     }
 
-    try runPanel(gpa, &client, url, fb_path);
+    try runPanel(gpa, &client, &src, fb_path);
 }
 
-fn fetch(gpa: std.mem.Allocator, client: *std.http.Client, url: []const u8) !Data {
+fn fetch(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source) !Data {
     var arena = std.heap.ArenaAllocator.init(gpa);
     errdefer arena.deinit();
     const a = arena.allocator();
     var aw: std.Io.Writer.Allocating = .init(a);
-    const res = try client.fetch(.{ .location = .{ .url = url }, .response_writer = &aw.writer });
+    const res = try client.fetch(.{
+        .location = .{ .url = src.url },
+        .response_writer = &aw.writer,
+        .headers = .{ .authorization = if (src.auth) |h| .{ .override = h } else .default },
+    });
+    if (res.status == .unauthorized or res.status == .forbidden) {
+        src.dropToken();
+        return error.TokenRefused;
+    }
     if (res.status != .ok) return error.HttpStatus;
+    // The trial boot passes when the API answers (init, nt.boot=try).
+    _ = writeSmall("/tmp/hello-ok", "");
+    sayHello(client, src);
     const dash = try std.json.parseFromSliceLeaky(model.Dashboard, a, aw.written(), .{ .ignore_unknown_fields = true });
     return .{ .arena = arena, .dash = dash, .at = nowS() };
+}
+
+/// Tell the server this tablet's LAN address (GET /api/house/hello?ip=),
+/// once for each new address. Only with a token: the route needs one.
+fn sayHello(client: *std.http.Client, src: *Source) void {
+    const b = src.base orelse return;
+    const auth = src.auth orelse return;
+    var ib: [32]u8 = undefined;
+    const ip = readSmall("/tmp/wifi-ip", &ib) orelse return;
+    if (ip.len > src.hello_ip.len) return;
+    if (std.mem.eql(u8, ip, src.hello_ip[0..src.hello_len])) return;
+    var ub: [320]u8 = undefined;
+    const u = std.fmt.bufPrint(&ub, "{s}/api/house/hello?ip={s}", .{ b, ip }) catch return;
+    var sink: [256]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&sink);
+    const res = client.fetch(.{ .location = .{ .url = u }, .response_writer = &w, .headers = .{ .authorization = .{ .override = auth } } }) catch return;
+    if (res.status != .ok) return;
+    @memcpy(src.hello_ip[0..ip.len], ip);
+    src.hello_len = ip.len;
+    std.debug.print("house-panel: hello: {s}\n", .{ip});
+}
+
+/// Made-up networks for the --png screens.
+fn demoSetup(which: []const u8, scroll: i32) setup.Setup {
+    var su: setup.Setup = .{};
+    const names = [_][]const u8{ "mojodojo", "BT-7XK2PQ", "VM8812345", "SKYQ9F3A", "TALKTALK-55E1A0", "Pretty Fly for a WiFi", "Putney Library", "EE-Hub-a4f2", "BTWi-fi", "Virgin Media", "The LAN Before Time", "NETGEAR42", "Bill Wi the Science Fi", "PLUSNET-T7QK", "Starbucks", "DIRECT-6B-HP OfficeJet", "Hide Yo Kids Hide Yo WiFi", "vodafone-8C21", "Shell-FreeWiFi", "flat 3", "Ring-0b77", "Sonos_Q4wd", "linksys", "garage", "TP-Link_2F06" };
+    var text: [8192]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&text);
+    for (names, 0..) |n, k| {
+        const open = k == 8 or k == 14 or k == 18;
+        w.print("BSS 00:00:00:00:00:{x:0>2}(on wlan0)\n\tsignal: -{d}.00 dBm\n\tSSID: {s}\n{s}", .{ k, 38 + k * 2 + (k % 3) * 3, n, if (open) "" else "\tRSN:\t * Version: 1\n" }) catch break;
+    }
+    su.setScan(w.buffered());
+    su.setCurrent("mojodojo", "10.9.8.154");
+    su.scrollTo(scroll);
+    if (std.mem.eql(u8, which, "list")) return su;
+    // The entry screens: "BT-7XK2PQ" with a part of a password typed.
+    @memcpy(su.ssid[0..9], "BT-7XK2PQ");
+    su.ssid_len = 9;
+    @memcpy(su.psk[0..10], "correcthor");
+    su.psk_len = 10;
+    su.screen = .entry;
+    if (std.mem.eql(u8, which, "other")) {
+        su.hidden = true;
+        @memcpy(su.ssid[0..8], "attic ap");
+        su.ssid_len = 8;
+        su.psk_len = 0;
+        su.field = .ssid;
+    } else if (std.mem.eql(u8, which, "connecting")) {
+        su.screen = .connecting;
+    } else if (std.mem.eql(u8, which, "ok")) {
+        su.setResult(true, "Address 10.9.8.154");
+    } else if (std.mem.eql(u8, which, "fail")) {
+        su.setResult(false, "The password may be wrong.");
+    }
+    return su;
+}
+
+fn nowMs() i64 {
+    var ts: linux.timespec = undefined;
+    _ = linux.clock_gettime(.MONOTONIC, &ts);
+    return @as(i64, @intCast(ts.sec)) * 1000 + @divTrunc(@as(i64, @intCast(ts.nsec)), 1_000_000);
 }
 
 fn nowS() i64 {
@@ -168,7 +322,14 @@ const Pointer = struct {
     min: [2]i32 = .{ 0, 0 },
     max: [2]i32 = .{ 0, 0 },
     pos: [2]i32 = .{ 0, 0 },
+    /// The finger is on the screen (BTN_TOUCH), now and at the last report.
+    btn: bool = false,
+    was: bool = false,
 };
+
+/// What one read of a pointer saw, in screen pixels. A quick tap can give
+/// a down and an up in the same read: the down comes first.
+const Touch = struct { down: ?[2]i32 = null, move: ?[2]i32 = null, up: ?[2]i32 = null };
 
 fn openPointers(out: []Pointer) usize {
     var n: usize = 0;
@@ -201,9 +362,10 @@ fn openPointers(out: []Pointer) usize {
     return n;
 }
 
-/// Read pending events; returns a tap position in screen pixels, if any.
-fn pollTap(p: *Pointer, w: i32, h: i32) ?[2]i32 {
-    var tap: ?[2]i32 = null;
+/// Read the pending events. A report (SYN_REPORT) gives a down, a move or
+/// an up, from the BTN_TOUCH (or BTN_LEFT) state before and after it.
+fn pollTouch(p: *Pointer, w: i32, h: i32) Touch {
+    var t: Touch = .{};
     var ev: [16]InputEvent = undefined;
     while (true) {
         const rc = linux.read(p.fd, @ptrCast(&ev), @sizeOf(@TypeOf(ev)));
@@ -211,28 +373,101 @@ fn pollTap(p: *Pointer, w: i32, h: i32) ?[2]i32 {
         for (ev[0 .. rc / @sizeOf(InputEvent)]) |e| {
             if (e.type == 3 and (e.code == 0 or e.code == 0x35)) p.pos[0] = e.value;
             if (e.type == 3 and (e.code == 1 or e.code == 0x36)) p.pos[1] = e.value;
-            // BTN_TOUCH or BTN_LEFT released.
-            if (e.type == 1 and (e.code == 0x14a or e.code == 0x110) and e.value == 0) {
-                tap = .{
+            if (e.type == 1 and (e.code == 0x14a or e.code == 0x110)) p.btn = e.value != 0;
+            if (e.type == 0 and e.code == 0) {
+                const at: [2]i32 = .{
                     @divTrunc((p.pos[0] - p.min[0]) * w, p.max[0] - p.min[0] + 1),
                     @divTrunc((p.pos[1] - p.min[1]) * h, p.max[1] - p.min[1] + 1),
                 };
+                if (p.btn and !p.was) {
+                    t.down = at;
+                } else if (!p.btn and p.was) {
+                    t.up = at;
+                } else if (p.btn) t.move = at;
+                p.was = p.btn;
             }
         }
     }
-    return tap;
+    return t;
+}
+
+// ---- Wi-Fi setup: the processes and files -----------------------------------------
+
+/// Run `sh -c cmd` in the background. The main loop reaps it.
+fn spawnSh(cmd: [:0]const u8) void {
+    const pid = linux.fork();
+    if (linux.errno(pid) != .SUCCESS) return;
+    if (pid == 0) {
+        const argv = [_:null]?[*:0]const u8{ "sh", "-c", cmd.ptr };
+        const envp = [_:null]?[*:0]const u8{"PATH=/bin:/sbin:/usr/bin:/usr/sbin"};
+        _ = linux.execve("/bin/sh", &argv, &envp);
+        linux.exit(127);
+    }
+}
+
+fn reapChildren() void {
+    var status: i32 = 0;
+    while (true) {
+        const rc = linux.waitpid(-1, &status, linux.W.NOHANG);
+        if (linux.errno(rc) != .SUCCESS or rc == 0) break;
+    }
+}
+
+/// A small file, trimmed; null when it does not exist.
+fn readSmall(path: [*:0]const u8, buf: []u8) ?[]const u8 {
+    const rc = linux.open(path, .{ .ACCMODE = .RDONLY, .CLOEXEC = true }, 0);
+    if (linux.errno(rc) != .SUCCESS) return null;
+    const fd: i32 = @intCast(rc);
+    defer _ = linux.close(fd);
+    const n = linux.read(fd, buf.ptr, buf.len);
+    if (linux.errno(n) != .SUCCESS) return null;
+    return std.mem.trim(u8, buf[0..n], " \n\r\t\"");
+}
+
+fn writeSmall(path: [*:0]const u8, data: []const u8) bool {
+    const rc = linux.open(path, .{ .ACCMODE = .WRONLY, .CREAT = true, .TRUNC = true, .CLOEXEC = true }, 0o600);
+    if (linux.errno(rc) != .SUCCESS) return false;
+    const fd: i32 = @intCast(rc);
+    defer _ = linux.close(fd);
+    return linux.errno(linux.write(fd, data.ptr, data.len)) == .SUCCESS;
+}
+
+const scan_file = "/tmp/wifi-scan.txt";
+const result_file = "/tmp/wifi-apply.result";
+
+fn startScan(su: *setup.Setup) void {
+    su.scanning = true;
+    _ = linux.unlink(scan_file);
+    spawnSh("ip link set wlan0 up 2>/dev/null; iw dev wlan0 scan > /tmp/wifi-scan.tmp 2>&1; mv /tmp/wifi-scan.tmp " ++ scan_file);
+}
+
+/// Open the setup screens, with the network now in use and a new scan.
+fn openSetup() setup.Setup {
+    var su: setup.Setup = .{};
+    var b1: [64]u8 = undefined;
+    var b2: [32]u8 = undefined;
+    su.setCurrent(readSmall("/tmp/wifi-ssid", &b1) orelse "", readSmall("/tmp/wifi-ip", &b2) orelse "");
+    startScan(&su);
+    return su;
 }
 
 // ---- main loop ----------------------------------------------------------------
 
-fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, url: []const u8, fb_path: [:0]const u8) !void {
+/// Copy to the framebuffer, row by row (its stride may differ).
+fn blit(fb: Fb, back: []const u32) void {
+    const rows: usize = @intCast(@min(fb.height, view.H));
+    const cols: usize = @intCast(@min(fb.width, view.W));
+    for (0..rows) |y| @memcpy(fb.mem[y * @as(usize, @intCast(fb.stride)) ..][0..cols], back[y * view.W ..][0..cols]);
+}
+
+fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_path: [:0]const u8) !void {
     const fb = try openFb(fb_path);
     const back = try gpa.alloc(u32, @intCast(view.W * view.H));
     const c: cv.Canvas = .{ .pixels = back, .width = view.W, .height = view.H, .stride = view.W };
 
     var ptrs: [4]Pointer = undefined;
     const nptr = openPointers(&ptrs);
-    std.debug.print("house-panel: fb {d}x{d}, {d} pointer(s), {s}\n", .{ fb.width, fb.height, nptr, url });
+    std.debug.print("house-panel: fb {d}x{d}, {d} pointer(s), {s}{s}\n", .{ fb.width, fb.height, nptr, src.url, if (src.auth != null) " (token)" else "" });
 
     var data: ?Data = null;
     var last_try: i64 = -1000;
@@ -250,13 +485,24 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, url: []const u8, f
     var page: [view.max_rooms]usize = .{ 0, 0, 0 };
     var district: usize = 0;
 
+    // Wi-Fi setup: open at the start when init found no working Wi-Fi.
+    var su: ?setup.Setup = null;
+    {
+        var b: [16]u8 = undefined;
+        if (readSmall("/tmp/wifi-state", &b)) |state| if (!std.mem.eql(u8, state, "ok")) {
+            std.debug.print("house-panel: wifi {s}: setup\n", .{state});
+            su = openSetup();
+        };
+    }
+    var press_ms: ?i64 = null;
+
     while (true) {
         const now = nowS();
         var dirty = false;
 
         if (now - last_try >= fetch_every_s) {
             last_try = now;
-            if (fetch(gpa, client, url)) |d| {
+            if (fetch(gpa, client, src)) |d| {
                 if (data) |*old| old.arena.deinit();
                 data = d;
                 dirty = true;
@@ -279,7 +525,79 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, url: []const u8, f
             district = step;
         }
 
-        for (ptrs[0..nptr]) |*p| if (pollTap(p, view.W, view.H)) |t| {
+        reapChildren();
+        const ms = nowMs();
+        if (su) |*x| {
+            if (x.scanning) {
+                var sb: [65536]u8 = undefined;
+                if (readSmall(scan_file, &sb)) |text| {
+                    x.setScan(text);
+                    std.debug.print("house-panel: scan: {d} networks\n", .{x.n});
+                }
+            }
+            if (x.screen == .connecting) {
+                var rb: [128]u8 = undefined;
+                if (readSmall(result_file, &rb)) |r| {
+                    _ = linux.unlink(result_file);
+                    const ok = std.mem.startsWith(u8, r, "ok");
+                    const msg = std.mem.trim(u8, r[@min(r.len, @as(usize, if (ok) 2 else 4))..], " ");
+                    var mb: [96]u8 = undefined;
+                    x.setResult(ok, if (ok) std.fmt.bufPrint(&mb, "Address {s}", .{msg}) catch msg else msg);
+                    if (ok) x.setCurrent(x.chosenSsid(), msg);
+                    std.debug.print("house-panel: wifi-apply: {s}\n", .{r});
+                }
+            }
+            for (ptrs[0..nptr]) |*p| {
+                const t = pollTouch(p, view.W, view.H);
+                if (t.down) |d| x.press(d[0], d[1]);
+                if (t.move) |m| x.move(m[0], m[1]);
+                if (t.up) |u| switch (x.release(u[0], u[1], ms)) {
+                    .none => {},
+                    .close => {
+                        su = null;
+                        last_try = -1000; // fetch now: the network may be new
+                        break;
+                    },
+                    .rescan => startScan(x),
+                    .connect => {
+                        var cb: [512]u8 = undefined;
+                        const conf = x.writeConf(&cb) catch "";
+                        _ = linux.unlink(result_file);
+                        if (conf.len > 0 and writeSmall("/tmp/wifi-new.conf", conf) and writeSmall("/tmp/wifi-new.ssid", x.chosenSsid())) {
+                            x.started_ms = ms;
+                            spawnSh("/bin/wifi-apply /tmp/wifi-new.conf");
+                        } else x.setResult(false, "Cannot write the settings.");
+                    },
+                };
+            }
+            if (su) |*y| {
+                setup.draw(y, c, ms);
+                blit(fb, back);
+                sleepMs(33);
+                continue;
+            }
+            dirty = true;
+        }
+
+        if (press_ms) |p0| if (ms - p0 >= long_press_ms) {
+            press_ms = null;
+            su = openSetup();
+            std.debug.print("house-panel: long press: setup\n", .{});
+            continue;
+        };
+
+        for (ptrs[0..nptr]) |*p| {
+            const tt = pollTouch(p, view.W, view.H);
+            if (tt.down) |d| {
+                const sc = status_corner;
+                press_ms = if (d[0] >= sc[0] and d[0] < sc[0] + sc[2] and d[1] >= sc[1] and d[1] < sc[1] + sc[3]) ms else null;
+            }
+            if (tt.move) |m| if (press_ms != null) {
+                const sc = status_corner;
+                if (!(m[0] >= sc[0] - 20 and m[1] < sc[1] + sc[3] + 20)) press_ms = null;
+            };
+            const t = tt.up orelse continue;
+            press_ms = null;
             std.debug.print("house-panel: tap {d},{d}\n", .{ t[0], t[1] });
             dirty = true;
             if (manual_until != null and view.hitManualMarker(t[0], t[1])) {
@@ -293,10 +611,10 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, url: []const u8, f
                     const r = view.cardRect(k, n);
                     if (t[0] >= r[0] and t[0] < r[0] + r[2] and t[1] >= r[1] and t[1] < r[1] + r[3]) page[k] += 1;
                 }
-                const r = view.districtRect();
+                const r = view.districtRect(n);
                 if (t[0] >= r[0] and t[0] < r[0] + r[2] and t[1] >= r[1] and t[1] < r[1] + r[3]) district += 1;
             }
-        };
+        }
 
         if (dirty or now != last_drawn) {
             last_drawn = now;
@@ -309,10 +627,7 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, url: []const u8, f
                 dp = &d.dash;
             }
             view.draw(c, dp, st);
-            // Copy to the framebuffer, row by row (its stride may differ).
-            const rows: usize = @intCast(@min(fb.height, view.H));
-            const cols: usize = @intCast(@min(fb.width, view.W));
-            for (0..rows) |y| @memcpy(fb.mem[y * @as(usize, @intCast(fb.stride)) ..][0..cols], back[y * view.W ..][0..cols]);
+            blit(fb, back);
         }
         sleepMs(50);
     }

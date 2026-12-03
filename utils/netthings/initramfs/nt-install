@@ -1,0 +1,109 @@
+# nt-install: the install image's work (sourced by init, not run). init
+# runs it when the kernel command line has nt.install (fel-install.cmd sets
+# it). It writes the netthings system from /install to the NAND and checks
+# each write (REQ-NETTHINGS-002). U-Boot (fel-install.cmd) has erased the
+# whole NAND before Linux starts.
+#
+# Each line goes to the USB serial line (/dev/ttyGS0) as "nt-install: ...".
+# The last line is "nt-install: DONE" or "nt-install: FAIL <step>: <why>".
+# After DONE the tablet restarts into the new system. After FAIL it stays
+# on, and says the FAIL line again every 5 s.
+
+. /bin/nt-nand
+P=/install
+
+# The bootmap steps, in the order of install_run (init calls this when it
+# makes the plan).
+install_plan() {
+	t 3000000 install nand
+	t 12000000 install kernel-a
+	t 2000000 install boot-scripts
+	t 2000000 install u-boot
+	t 15000000 install settings
+	t 6000000 install spl
+}
+
+say() {
+	echo "[nt-install] $*" > /dev/kmsg
+	echo "nt-install: $*" >> /tmp/install.log
+}
+fail() {
+	step fail "$1"
+	while true; do say "FAIL $1: $2"; sleep 5; done
+}
+
+install_run() {
+	# One reader copies the log to the serial line. If the PC does not
+	# read, only this process waits.
+	: > /tmp/install.log
+	i=0; while [ $i -lt 10 ] && [ ! -c /dev/ttyGS0 ]; do sleep 1; i=$((i+1)); done
+	tail -n +1 -f /tmp/install.log > /dev/ttyGS0 2>/dev/null &
+	say "START $(cat $P/version 2>/dev/null)"
+
+	step start nand
+	case $CMDLINE in
+	*" nt.scrub=info:ok,scrub:ok "*) say "U-Boot erased the NAND" ;;
+	*) fail nand "U-Boot did not erase the NAND ($(echo "$CMDLINE" | grep -o 'nt.scrub=[^ ]*'))" ;;
+	esac
+	for m in sunxi_nand ubi zlib_deflate deflate zstd ubifs; do
+		mp "$m" || fail nand "cannot load the module $m"
+	done
+	i=0; while [ $i -lt 10 ] && [ -z "$(mtdn ubi)" ]; do sleep 1; i=$((i+1)); done
+	why=$(layout_ok) || fail nand "$why"
+	step end nand
+
+	step start kernel-a
+	wr kernel-a $P/kernel.itb || fail kernel-a "the write or the read-back failed"
+	erase kernel-b || fail kernel-a "cannot erase kernel-b"
+	say "kernel-a: $(stat -c %s $P/kernel.itb) bytes, read back OK"
+	step end kernel-a
+
+	step start boot-scripts
+	for p in script script-redund; do
+		wr $p $P/boot.scr || fail boot-scripts "$p: the write or the read-back failed"
+	done
+	say "boot scripts: read back OK"
+	step end boot-scripts
+
+	step start u-boot
+	for p in uboot uboot-redund; do
+		wr $p $P/u-boot.img || fail u-boot "$p: the write or the read-back failed"
+	done
+	# An empty env: U-Boot uses its default env.
+	erase env && erase env-redund || fail u-boot "cannot erase the env"
+	say "U-Boot: read back OK"
+	step end u-boot
+
+	# The settings volume (REQ-NETTHINGS-001), empty but for the SSH key of
+	# the PC that installs (install.sh adds it as /install/authorized_keys).
+	step start settings
+	n=$(mtdn ubi)
+	ubiformat -y -q "/dev/mtd$n" || fail settings "ubiformat failed"
+	ubiattach -m "$n" >/dev/null || fail settings "ubiattach failed"
+	ubimkvol /dev/ubi0 -N cfg -s 32MiB >/dev/null || fail settings "ubimkvol failed"
+	mount -t ubifs ubi0:cfg /cfg || fail settings "cannot mount the volume"
+	mkdir -p /cfg/ssh
+	if [ -s $P/authorized_keys ]; then
+		cp $P/authorized_keys /cfg/ssh/authorized_keys
+		say "settings: SSH key added: $(cut -d' ' -f3 $P/authorized_keys | head -n 1)"
+	fi
+	sync; umount /cfg; ubidetach -m "$n"
+	say "settings: volume cfg made"
+	step end settings
+
+	# The SPL (boot0) last: until it is in place the boot ROM goes to FEL,
+	# so a failed install before this step changes nothing for the next try.
+	step start spl
+	erase spl || fail spl "cannot erase the SPL partition"
+	nandwrite -q -n -o "/dev/mtd$(mtdn spl)" $P/spl-boot0-blocks0-1.raw || fail spl "the raw write failed"
+	nanddump -q -n -o -l 0x400000 -f /tmp/b01.raw "/dev/mtd$(mtdn spl)" 2>/dev/null || fail spl "the read-back failed"
+	out=$($P/verify-boot0.armhf /tmp/b01.raw $P/sunxi-spl.bin 2>&1)
+	echo "$out" | grep -q PASS || fail spl "verify-boot0: $(echo "$out" | tail -n 1)"
+	say "SPL: verify-boot0 PASS"
+	step end spl
+
+	step "done"
+	sync
+	for i in 1 2 3; do say "DONE"; sleep 3; done
+	reboot -f
+}

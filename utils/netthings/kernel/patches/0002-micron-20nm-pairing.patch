@@ -1,0 +1,104 @@
+diff --git a/drivers/mtd/nand/raw/nand_micron.c b/drivers/mtd/nand/raw/nand_micron.c
+index c01928819..4dfbd76cf 100644
+--- a/drivers/mtd/nand/raw/nand_micron.c
++++ b/drivers/mtd/nand/raw/nand_micron.c
+@@ -474,6 +474,91 @@ static int micron_supports_on_die_ecc(struct nand_chip *chip)
+ 	return MICRON_ON_DIE_SUPPORTED;
+ }
+ 
++/*
++ * Micron 20 nm MLC, 256 pages per block (L84A family: MT29F64G08CBABA,
++ * MT29F32G08CBADA). Shared pages: L84A datasheet Rev. H, Table 20.
++ * Lower 0,1 <-> upper 6,7; lower 4m,4m+1 <-> upper 4m+6,4m+7 (m = 1..61);
++ * pages 2, 3, 248, 249, 252-255 have no partner.
++ * Group 0 = the 128 pages safe in SLC mode, ascending: 0-5, 8, 9, ..., 248, 249.
++ * Group 1 = upper pages, plus 252-255 as partners of 2, 3, 248, 249.
++ */
++static int micron_20nm_pairing_get_info(struct mtd_info *mtd, int page,
++					struct mtd_pairing_info *info)
++{
++	int ppb = mtd->erasesize / mtd->writesize;
++
++	if (ppb != 256 || page < 0 || page >= ppb)
++		return -EINVAL;
++
++	if (page < 4) {				/* 0-3: lower */
++		info->group = 0;
++		info->pair = page;
++	} else if (page < 8 && (page & 2)) {	/* 6, 7: upper of 0, 1 */
++		info->group = 1;
++		info->pair = page - 6;
++	} else if (page >= 252) {		/* unpaired tail */
++		info->group = 1;
++		info->pair = page < 254 ? page - 250 : page - 128;
++	} else if (!(page & 2)) {		/* 4m, 4m+1: lower */
++		info->group = 0;
++		info->pair = ((page & ~3) >> 1) + 2 + (page & 1);
++	} else {				/* 4m+2, 4m+3: upper of page - 6 */
++		int lower = page - 6;
++
++		info->group = 1;
++		info->pair = ((lower & ~3) >> 1) + 2 + (lower & 1);
++	}
++
++	return 0;
++}
++
++static int micron_20nm_pairing_get_wunit(struct mtd_info *mtd,
++					 const struct mtd_pairing_info *info)
++{
++	int ppb = mtd->erasesize / mtd->writesize;
++	int pair = info->pair, lower;
++
++	if (ppb != 256 || pair < 0 || pair >= ppb / 2 ||
++	    info->group < 0 || info->group > 1)
++		return -EINVAL;
++
++	lower = pair < 4 ? pair : ((pair - 2) & ~1) * 2 + (pair & 1);
++	if (!info->group)
++		return lower;
++
++	switch (pair) {
++	case 0: case 1:		return pair + 6;	/* 6, 7 */
++	case 2: case 3:		return pair + 250;	/* 252, 253 */
++	case 126: case 127:	return pair + 128;	/* 254, 255 */
++	default:		return lower + 6;
++	}
++}
++
++static const struct mtd_pairing_scheme micron_20nm_pairing_scheme = {
++	.ngroups = 2,
++	.get_info = micron_20nm_pairing_get_info,
++	.get_wunit = micron_20nm_pairing_get_wunit,
++};
++
++static void micron_set_pairing_scheme(struct nand_chip *chip)
++{
++	static const u8 ids[][5] = {
++		{ 0x2c, 0x44, 0x44, 0x4b, 0xa9 },	/* MT29F32G08CBADA */
++		{ 0x2c, 0x64, 0x44, 0x4b, 0xa9 },	/* MT29F64G08CBABA */
++	};
++	int i;
++
++	if (nand_is_slc(chip))
++		return;
++	for (i = 0; i < ARRAY_SIZE(ids); i++) {
++		if (!memcmp(chip->id.data, ids[i], sizeof(ids[i]))) {
++			mtd_set_pairing_scheme(nand_to_mtd(chip),
++					       &micron_20nm_pairing_scheme);
++			return;
++		}
++	}
++}
++
+ static int micron_nand_init(struct nand_chip *chip)
+ {
+ 	struct nand_device *base = &chip->base;
+@@ -489,6 +574,7 @@ static int micron_nand_init(struct nand_chip *chip)
+ 		return -ENOMEM;
+ 
+ 	nand_set_manufacturer_data(chip, micron);
++	micron_set_pairing_scheme(chip);
+ 
+ 	ret = micron_nand_onfi_init(chip);
+ 	if (ret)

@@ -1,0 +1,287 @@
+#!/bin/sh
+# init for the netthings tablet image (utils/netthings/README.md).
+# The kernel command line tells the boot type:
+#   nt.boot=nand|try|fallback  a normal boot from the NAND (boot.cmd)
+#   nt.install                 the install image, loaded over FEL (nt-install)
+# The image is the same for each tablet. The settings of one tablet (Wi-Fi,
+# panel URL and token, SSH keys) are in the UBI volume "cfg", mounted at
+# /cfg (REQ-NETTHINGS-001).
+export PATH=/bin:/sbin
+mkdir -p /proc /sys /dev /tmp /run /mnt /cfg /sys/kernel/config
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev
+mount -t tmpfs tmp /tmp
+mount -t configfs none /sys/kernel/config 2>/dev/null
+mkdir -p /sys/kernel/debug && mount -t debugfs none /sys/kernel/debug 2>/dev/null
+mkdir -p /dev/pts && mount -t devpts devpts /dev/pts
+CMDLINE=" $(cat /proc/cmdline) "
+INSTALL=; case $CMDLINE in *" nt.install "*) INSTALL=1;; esac
+# A bootmap kernel (/proc/bootmap) owns the screen until the panel starts.
+# Its built-in command line keeps the text console off fb0 (fbcon=map:9).
+# Print only alerts. The log stays in dmesg.
+if [ -e /proc/bootmap ]; then
+	echo 1 > /proc/sys/kernel/printk
+else
+	echo 7 > /proc/sys/kernel/printk
+fi
+
+# On a bootmap kernel (/proc/bootmap), nothing writes to the screen: text
+# would make the console take the framebuffer from the picture.
+log() {
+	[ -e /proc/bootmap ] || echo "[init] $*" > /dev/tty0
+	echo "[init] $*" > /dev/kmsg; echo "$*" >> /tmp/initlog
+}
+mp() { out=$(modprobe "$@" 2>&1) && return 0; log "FAIL $1: $out"; return 1; }
+# A plain "reboot" or "poweroff" (busybox) sends a signal to PID 1, that is,
+# to this script: SIGTERM for reboot, SIGUSR2 for poweroff. The shell runs a
+# trap only between commands, or during "wait". So at the end, this script
+# runs the panel in the background and waits.
+trap 'log "reboot"; sync; reboot -f' TERM
+trap 'log "poweroff"; sync; poweroff -f' USR2
+
+# Stage 3 of bootmap: bootmapd-nt draws one box for each step of this
+# script. step() reports to it. The <> open does not wait for a reader, so
+# a missing daemon cannot stop the boot.
+BM=; BMPID=
+step() { [ -n "$BM" ] && echo "$*" 1<>/tmp/bootmap.fifo; return 0; }
+# A module load as a step: mod:<name>.
+smp() { step start "mod:$1"; if mp "$1"; then step end "mod:$1"; else step fail "mod:$1"; fi; }
+USB_MODS="sun6i-dma axp20x-regulator axp20x_usb_power phy-sun4i-usb sunxi musb_hdrc configfs libcomposite u_serial usb_f_acm u_ether usb_f_ecm usb_f_ncm"
+CFG_MODS="sunxi_nand ubi zlib_deflate deflate zstd ubifs"
+
+log "netthings, kernel $(uname -r),$CMDLINE"
+
+# Hardware watchdog, first. On a trial boot, boot.scr has armed it for 16 s
+# already. The daemon feeds it every 4 s, so a kernel lockup at any later
+# time resets the tablet.
+mp sunxi_wdt
+watchdog -T 16 -t 4 /dev/watchdog && log "watchdog: 16 s"
+
+# The plan: "<expected us> <group> <name>", in boot order. The times are
+# from a measured boot (/tmp/bootmap-steps.measured has this boot's).
+if [ -e /proc/bootmap ] && [ -x /bin/bootmapd-nt ]; then
+	# t <default us> <group> <name>: the time from /etc/bootmap-times when
+	# it has the step (and is not 0), else the default.
+	t() { v=$(awk -v n="$3" '$3 == n && $1 > 0 { print $1; exit }' /etc/bootmap-times 2>/dev/null); echo "${v:-$1} $2 $3"; }
+	{
+		for m in $USB_MODS; do t 40000 usb "mod:$m"; done
+		t 300000 usb gadget
+		if [ -n "$INSTALL" ]; then
+			. /bin/nt-install
+			install_plan
+		else
+			for m in $CFG_MODS; do t 60000 storage "mod:$m"; done
+			t 1500000 storage settings
+			for m in $(cat /etc/modules-load); do t 60000 drivers "mod:$m"; done
+			t 2500000 network wifi-driver
+			t 4000000 network wifi-join
+			t 2000000 network dhcp
+			t 100000 network ssh
+			t 500000 network api
+		fi
+	} > /tmp/bootmap-steps
+	# init holds the FIFO open (fd 9): with no open end, Linux drops the
+	# lines that a step writes before the daemon opens it.
+	mkfifo /tmp/bootmap.fifo && exec 9<>/tmp/bootmap.fifo && BM=1
+	/bin/bootmapd-nt &
+	BMPID=$!
+	log "bootmap: stage 3 (bootmapd-nt $BMPID)"
+fi
+
+# USB gadget first, so a shell exists before anything can blank the screen.
+for m in $USB_MODS; do
+	smp "$m"
+done
+step start gadget
+i=0
+while [ $i -lt 10 ] && [ -z "$(ls /sys/class/udc 2>/dev/null)" ]; do sleep 1; i=$((i+1)); done
+# USB gadget, in order of preference. The A23 USB port may have too few
+# endpoints for serial (3) plus Ethernet (3), so:
+#   1. serial shell (ACM) + Ethernet (ECM)
+#   2. Ethernet only, with a telnet shell on 192.168.7.2
+#   3. serial only (g_serial), the default
+# All keep the IDs 0525:a4a7, so the usbipd binding on the PC still applies.
+# configfs is a module on this kernel: mount it now that it is loaded.
+grep -q ' /sys/kernel/config ' /proc/mounts || mount -t configfs none /sys/kernel/config || log "FAIL mount configfs"
+G=/sys/kernel/config/usb_gadget/nt
+UDC=$(ls /sys/class/udc | head -n 1)
+gadget() {
+	mkdir -p $G/strings/0x409 $G/configs/c.1/strings/0x409
+	echo 0x0525 > $G/idVendor; echo 0xa4a7 > $G/idProduct
+	echo netthings > $G/strings/0x409/product; echo "$*" > $G/configs/c.1/strings/0x409/configuration
+	for f in "$@"; do
+		mkdir -p $G/functions/$f
+		case $f in ecm.*|ncm.*)
+			echo 02:6e:74:00:00:01 > $G/functions/$f/host_addr
+			echo 02:6e:74:00:00:02 > $G/functions/$f/dev_addr;;
+		esac
+		ln -s $G/functions/$f $G/configs/c.1/
+	done
+	echo "$UDC" > $G/UDC
+}
+ungadget() {
+	echo "" > $G/UDC 2>/dev/null
+	for l in $G/configs/c.1/*.*; do [ -L "$l" ] && rm "$l"; done
+	rmdir $G/configs/c.1/strings/0x409 $G/configs/c.1 $G/functions/* $G/strings/0x409 $G 2>/dev/null
+}
+MODE=$(echo "$CMDLINE" | sed -n 's/.* nt\.gadget=\([^ ]*\) .*/\1/p'); MODE=${MODE:-serial}
+log "gadget mode $MODE"
+case $MODE in
+	acm+ecm) FUNCS="acm.GS0 ecm.usb0";;
+	acm+ncm) FUNCS="acm.GS0 ncm.usb0";;
+	ecm) FUNCS="ecm.usb0";;
+	*) FUNCS="";;
+esac
+if [ -n "$FUNCS" ] && gadget $FUNCS 2>/tmp/gadget.err; then
+	log "gadget: $FUNCS"
+	case $MODE in ecm) telnetd -l /bin/sh;; esac
+else
+	[ -n "$FUNCS" ] && log "gadget $FUNCS FAIL: $(cat /tmp/gadget.err)"
+	ungadget
+	mp g_serial
+	log "gadget: g_serial"
+fi
+step end gadget
+ip addr add 192.168.7.2/24 dev usb0 2>/dev/null; ip link set usb0 up 2>/dev/null
+
+# The install image: nt-install writes the NAND and reports on the USB
+# serial line (so no shell runs there). It does not return.
+if [ -n "$INSTALL" ]; then
+	. /bin/nt-install
+	install_run
+fi
+
+# Root shell on the gadget serial line, restarted when it exits.
+( while true; do
+	[ -c /dev/ttyGS0 ] && setsid sh -c 'exec sh -i </dev/ttyGS0 >/dev/ttyGS0 2>&1'
+	sleep 1
+done ) &
+
+# ---- Settings (REQ-NETTHINGS-001) -------------------------------------------
+# The UBI volume "cfg" on the NAND partition "ubi", as UBIFS on /cfg. The
+# installer formats the partition and makes the volume. A boot that cannot
+# mount it runs with the image defaults, and the panel cannot keep a change.
+for m in $CFG_MODS; do
+	smp "$m"
+done
+step start settings
+UBI_MTD=$(sed -n 's/^mtd\([0-9]*\): .* "ubi"$/\1/p' /proc/mtd)
+if [ -n "$UBI_MTD" ] && ubiattach -m "$UBI_MTD" >/tmp/ubiattach.log 2>&1 && mount -t ubifs ubi0:cfg /cfg; then
+	step end settings; log "settings: /cfg (mtd$UBI_MTD)"
+else
+	step fail settings; log "FAIL settings: no UBI volume cfg (mtd${UBI_MTD:-none}): $(tail -n 1 /tmp/ubiattach.log)"
+fi
+# The image defaults, then the saved settings.
+[ -s /cfg/panel-url ] && tr -d '\r\n' < /cfg/panel-url > /etc/panel-url
+[ -f /cfg/wifi.conf ] && cp /cfg/wifi.conf /etc/wpa.conf && chmod 600 /etc/wpa.conf
+[ -f /cfg/wifi.ssid ] && cp /cfg/wifi.ssid /tmp/wifi-ssid
+[ -f /tmp/wifi-ssid ] || sed -n 's/^[[:space:]]*ssid="\(.*\)"$/\1/p' /etc/wpa.conf 2>/dev/null | head -n 1 > /tmp/wifi-ssid
+mkdir -p /root/.ssh && chmod 700 /root/.ssh
+[ -f /cfg/ssh/authorized_keys ] && cat /cfg/ssh/authorized_keys >> /root/.ssh/authorized_keys
+chmod 600 /root/.ssh/authorized_keys 2>/dev/null
+
+# Trial kernels (boot.cmd): kernel-b boots at most twice with nt.boot=try.
+# A trial passes when the panel's server answers (/tmp/hello-ok). Then
+# nt-promote copies kernel-b to kernel-a. With no answer in 3 minutes, the
+# tablet restarts, and boot.cmd goes back to kernel-a after 2 tries.
+case $CMDLINE in
+*" nt.boot=try "*)
+	log "trial boot: waiting for the server"
+	(
+		i=0; while [ $i -lt 36 ] && [ ! -f /tmp/hello-ok ]; do sleep 5; i=$((i+1)); done
+		if [ -f /tmp/hello-ok ]; then
+			/bin/nt-promote
+		else
+			log "trial failed: no answer from the server. Restart."; sync; reboot -f
+		fi
+	) &
+	;;
+*" nt.boot=fallback "*)
+	# kernel-a did not load, and kernel-b did: keep kernel-b.
+	log "fallback boot: kernel-a did not load"
+	/bin/nt-promote &
+	;;
+esac
+
+# Everything else. Without bootmap, after a pause, so the boot log stays
+# readable on simplefb.
+[ -n "$BM" ] || sleep 15
+for m in $(cat /etc/modules-load); do
+	smp "$m"
+done
+
+# ---- Wi-Fi, then SSH --------------------------------------------------------
+# /tmp/wifi-state tells the panel: ok, failed, or none (no network set). Not
+# ok opens the Wi-Fi setup screen.
+# rtl8xxxu (RTL8188EU rev D) finds no networks after its first load at
+# boot. A reload, with DMA aggregation on, makes it scan normally. The
+# setup screen scans too, so the driver loads with no network set.
+step start wifi-driver
+modprobe -r rtl8xxxu; sleep 1; modprobe rtl8xxxu dma_aggregation=1
+i=0; while [ $i -lt 20 ] && [ ! -e /sys/class/net/wlan0 ]; do sleep 1; i=$((i+1)); done
+if [ -e /sys/class/net/wlan0 ]; then step end wifi-driver; else step fail wifi-driver; fi
+# The name: netthings-<the last 4 hex digits of the Wi-Fi MAC address>, so
+# that each tablet has its own name on the network (REQ-NETTHINGS-003).
+mac=$(tr -d ':\n' < /sys/class/net/wlan0/address 2>/dev/null)
+hostname "netthings${mac:+-$(echo "$mac" | tail -c 5)}"
+hostname > /etc/hostname
+log "name: $(hostname)"
+ip link set wlan0 up
+if [ -f /etc/wpa.conf ]; then
+	step start wifi-join
+	wpa_supplicant -B -i wlan0 -c /etc/wpa.conf -D nl80211 -f /tmp/wpa.log
+	i=0; while [ $i -lt 100 ] && ! grep -q CTRL-EVENT-CONNECTED /tmp/wpa.log 2>/dev/null; do sleep 0.2; i=$((i+1)); done
+	if grep -q CTRL-EVENT-CONNECTED /tmp/wpa.log 2>/dev/null; then step end wifi-join; else step fail wifi-join; fi
+	step start dhcp
+	udhcpc -i wlan0 -b -t 10 -T 3 -x "hostname:$(hostname)" -s /usr/share/udhcpc/default.script >/tmp/udhcpc.log 2>&1
+	i=0; while [ $i -lt 100 ] && [ ! -f /tmp/wifi-ip ]; do sleep 0.2; i=$((i+1)); done
+	if [ -f /tmp/wifi-ip ]; then step end dhcp; echo ok > /tmp/wifi-state; else step fail dhcp; echo failed > /tmp/wifi-state; fi
+	log "wifi: $(ip -4 addr show wlan0 | sed -n 's/.*inet \([0-9.]*\).*/\1/p')"
+else
+	echo none > /tmp/wifi-state
+	log "wifi: no network set: the panel opens Wi-Fi setup"
+fi
+# SSH: each tablet makes its own host key once and keeps it in /cfg
+# (REQ-NETTHINGS-003). Login is by key only: the keys in
+# /cfg/ssh/authorized_keys (the installer puts the key of its PC there).
+step start ssh
+KEY=/etc/dropbear/dropbear_ed25519_host_key
+if grep -q " /cfg " /proc/mounts; then
+	mkdir -p /cfg/ssh
+	[ -s /cfg/ssh/dropbear_ed25519_host_key ] || { dropbearkey -t ed25519 -f /cfg/ssh/dropbear_ed25519_host_key >/dev/null 2>&1; sync; }
+	KEY=/cfg/ssh/dropbear_ed25519_host_key
+fi
+[ -s $KEY ] || dropbearkey -t ed25519 -f $KEY >/dev/null 2>&1
+if dropbear -r $KEY -s -p 22; then log "ssh: dropbear on port 22"; step end ssh; else step fail ssh; fi
+# The server: udhcpc.script checks it, and makes /tmp/hello-ok on an answer.
+step start api
+i=0; while [ $i -lt 50 ] && [ ! -f /tmp/hello-ok ]; do sleep 0.2; i=$((i+1)); done
+if [ -f /tmp/hello-ok ]; then step end api; else step fail api; fi
+# The last box: the daemon fills the rest, then exits. The picture stays
+# on the screen until the panel draws.
+step "done"
+if [ -n "$BMPID" ]; then
+	i=0; while [ $i -lt 50 ] && kill -0 "$BMPID" 2>/dev/null; do sleep 0.1; i=$((i+1)); done
+	log "bootmap: stage 3 done"
+fi
+
+# ---- The house panel --------------------------------------------------------
+# It draws on fb0. It reads the server from /etc/panel-url and the kiosk
+# token from /cfg/panel-token. With no token it shows the public view.
+if [ -x /bin/house-panel ]; then
+	[ -n "$BM" ] || sleep 3
+	echo 0 > /sys/class/vtconsole/vtcon1/bind 2>/dev/null
+	echo 1 > /proc/sys/kernel/printk
+	log "starting house-panel"
+	( while true; do
+		/bin/house-panel --base "$(cat /etc/panel-url)" --token-file /cfg/panel-token >> /tmp/panel.log 2>&1
+		sleep 2
+	done ) &
+else
+	# No panel in this image: a shell on the screen.
+	log "no house-panel: shell on tty1"
+	( while true; do setsid sh -c 'exec sh -i </dev/tty1 >/dev/tty1 2>&1'; sleep 1; done ) &
+fi
+# PID 1 must not exit. "wait" lets the traps above run.
+while true; do wait; sleep 1; done

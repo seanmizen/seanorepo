@@ -1,0 +1,63 @@
+#!/bin/sh
+# wifi-apply NEW.conf: join the network in NEW.conf (a wpa_supplicant file
+# from the panel's Wi-Fi setup). It writes one line to
+# /tmp/wifi-apply.result: "ok <address>" or "fail <reason>".
+#   ok:   NEW.conf becomes /etc/wpa.conf and /cfg/wifi.conf (the saved
+#         settings, REQ-NETTHINGS-001), so the next boot uses it too.
+#   fail: the old network (/etc/wpa.conf) comes back.
+new=$1
+R=/tmp/wifi-apply.result
+rm -f $R
+log() { echo "[wifi-apply] $*" > /dev/kmsg; }
+result() { echo "$*" > $R.tmp && mv $R.tmp $R; log "$*"; }
+
+# join CONF: 0 when Wi-Fi is up with an address. On failure, $why says why.
+join() {
+	kill $(pidof udhcpc) $(pidof wpa_supplicant) 2>/dev/null
+	sleep 1
+	rm -f /tmp/wpa.log /tmp/wifi-ip
+	ip addr flush dev wlan0
+	ip link set wlan0 up
+	wpa_supplicant -B -i wlan0 -c "$1" -D nl80211 -f /tmp/wpa.log
+	i=0
+	while [ $i -lt 100 ] && ! grep -q CTRL-EVENT-CONNECTED /tmp/wpa.log 2>/dev/null; do
+		grep -q WRONG_KEY /tmp/wpa.log 2>/dev/null && break
+		sleep 0.2; i=$((i+1))
+	done
+	if ! grep -q CTRL-EVENT-CONNECTED /tmp/wpa.log 2>/dev/null; then
+		if grep -q -e WRONG_KEY -e "4-Way Handshake failed" /tmp/wpa.log 2>/dev/null; then
+			why="The password may be wrong."
+		else
+			why="The network did not answer."
+		fi
+		return 1
+	fi
+	udhcpc -i wlan0 -b -t 10 -T 3 -x "hostname:$(hostname)" -s /usr/share/udhcpc/default.script >/tmp/udhcpc.log 2>&1
+	i=0; while [ $i -lt 75 ] && [ ! -f /tmp/wifi-ip ]; do sleep 0.2; i=$((i+1)); done
+	[ -f /tmp/wifi-ip ] && return 0
+	why="Joined, but got no address (DHCP)."
+	return 1
+}
+
+if join "$new"; then
+	cp "$new" /etc/wpa.conf
+	# The name, as text, for the setup screen (the panel writes it).
+	cp "${new%.conf}.ssid" /tmp/wifi-ssid 2>/dev/null
+	echo ok > /tmp/wifi-state
+	# Keep it for the next boot.
+	if grep -q " /cfg " /proc/mounts && cp "$new" /cfg/wifi.conf.new && cp /tmp/wifi-ssid /cfg/wifi.ssid.new &&
+		mv /cfg/wifi.conf.new /cfg/wifi.conf && mv /cfg/wifi.ssid.new /cfg/wifi.ssid && sync; then
+		log "saved in /cfg"
+	else
+		log "FAIL: not saved (no /cfg): the next boot uses the old network"
+	fi
+	result "ok $(cat /tmp/wifi-ip)"
+else
+	reason=$why
+	if [ -f /etc/wpa.conf ] && join /etc/wpa.conf; then
+		log "back on the old network"
+	else
+		echo failed > /tmp/wifi-state
+	fi
+	result "fail $reason"
+fi
