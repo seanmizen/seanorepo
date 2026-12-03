@@ -1,0 +1,2 @@
+# The root .gitignore ignores linux/. These are build headers, not a kernel tree.
+!uboot/tools/stub/linux/

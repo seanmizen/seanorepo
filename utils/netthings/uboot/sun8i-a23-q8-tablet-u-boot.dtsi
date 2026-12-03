@@ -1,0 +1,30 @@
+// SPDX-License-Identifier: GPL-2.0+
+/*
+ * NetThings (A23, Q8-type tablet): NAND for U-Boot proper.
+ *
+ * U-Boot's sunxi_nand driver matches only "allwinner,sun4i-a10-nand" and the
+ * H616 compatible. Linux treats the A23 controller as the A10 one except for
+ * the DMA data register (reg_io_data 0x300); U-Boot moves data by PIO
+ * through NFC RAM0 and never uses DMA, so the A10 caps are correct here.
+ * The A10 compatible is added as a fallback after the real one.
+ *
+ * ECC must match what the SPL auto-detects and what Linux writes: hardware
+ * BCH, 40 bits per 1024 bytes, no randomizer (8 x (70 + 4) = 592 of the
+ * 744 OOB bytes). No nand-on-flash-bbt: a flash BBT would be written to the
+ * last blocks of the chip, inside the Linux UBI area.
+ */
+#include "sunxi-u-boot.dtsi"
+
+&nfc {
+	compatible = "allwinner,sun8i-a23-nand-controller",
+		     "allwinner,sun4i-a10-nand";
+	status = "okay";
+
+	nand@0 {
+		reg = <0>;
+		allwinner,rb = <0>;
+		nand-ecc-mode = "hw";
+		nand-ecc-strength = <40>;
+		nand-ecc-step-size = <1024>;
+	};
+};

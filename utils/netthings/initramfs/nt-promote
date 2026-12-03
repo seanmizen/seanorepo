@@ -1,0 +1,23 @@
+#!/bin/sh
+# nt-promote: make kernel-b the known-good kernel (REQ-NETTHINGS-004).
+# init runs it after a trial boot of kernel-b passes (nt.boot=try), and
+# after a fallback boot of kernel-b (nt.boot=fallback: kernel-a did not
+# load). It copies kernel-b to kernel-a, then erases kernel-b and the env.
+#
+# A power cut at any time leaves a tablet that boots: until the last step,
+# kernel-b holds the image, and boot.cmd boots kernel-b when kernel-a does
+# not load.
+. /bin/nt-nand
+log() { echo "[nt-promote] $*" > /dev/kmsg; echo "nt-promote: $*" >> /tmp/initlog; }
+
+n=$(fit_size kernel-b) || { log "kernel-b has no FIT image: nothing to do"; exit 0; }
+nanddump -q -l "$n" -f /tmp/kernel-b.itb "/dev/mtd$(mtdn kernel-b)" 2>/dev/null || { log "FAIL: cannot read kernel-b"; exit 1; }
+if ! wr kernel-a /tmp/kernel-b.itb; then
+	log "FAIL: cannot write kernel-a: kernel-b stays, and boots when kernel-a does not"
+	exit 1
+fi
+rm -f /tmp/kernel-b.itb
+# The env holds the trial count (tries). An empty env lets the next kernel-b
+# have its 2 tries.
+erase kernel-b && erase env && erase env-redund && sync
+log "kernel-b ($n bytes) is now kernel-a"

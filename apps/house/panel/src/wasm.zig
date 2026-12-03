@@ -94,8 +94,8 @@ export fn cardAt(x: i32, y: i32) i32 {
 /// 1 when the screen pixel (x, y) is in the District box, else 0
 /// (REQ-HOUSE-011).
 export fn districtAt(x: i32, y: i32) i32 {
-    if (dash == null) return 0;
-    const r = view.districtRect();
+    const d = dash orelse return 0;
+    const r = view.districtRect(@min(d.rooms.len, view.max_rooms));
     return @intFromBool(x >= r[0] and x < r[0] + r[2] and y >= r[1] and y < r[1] + r[3]);
 }
 

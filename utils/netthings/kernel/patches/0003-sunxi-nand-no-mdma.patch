@@ -1,0 +1,37 @@
+diff --git a/drivers/mtd/nand/raw/sunxi_nand.c b/drivers/mtd/nand/raw/sunxi_nand.c
+index ead73f3be..77136ee5a 100644
+--- a/drivers/mtd/nand/raw/sunxi_nand.c
++++ b/drivers/mtd/nand/raw/sunxi_nand.c
+@@ -1388,6 +1388,10 @@ static int _sunxi_nand_lookup_timing(const s32 *lut, int lut_size, u32 duration,
+ #define sunxi_nand_lookup_timing(l, p, c) \
+ 			_sunxi_nand_lookup_timing(l, ARRAY_SIZE(l), p, c)
+ 
++static bool use_mdma;
++module_param(use_mdma, bool, 0444);
++MODULE_PARM_DESC(use_mdma, "Use the NFC internal DMA (off by default: read errors on the NetThings A23)");
++
+ static int sunxi_nfc_setup_interface(struct nand_chip *nand, int csline,
+ 				     const struct nand_interface_config *conf)
+ {
+@@ -2120,6 +2124,21 @@ static int sunxi_nfc_probe(struct platform_device *pdev)
+ 	}
+ 
+ 	nfc->caps = of_device_get_match_data(&pdev->dev);
++	/*
++	 * NetThings A23: page reads through the NFC's own DMA (mdma) now and
++	 * then drop an 8-byte word and repeat the next one, with no ECC error
++	 * (about 1 page in 800). Without mdma, and with no "dmas" property, all
++	 * data moves by PIO, as in U-Boot: 0 errors, at half the read speed.
++	 */
++	if (nfc->caps && nfc->caps->has_mdma && !use_mdma) {
++		struct sunxi_nfc_caps *caps;
++
++		caps = devm_kmemdup(&pdev->dev, nfc->caps, sizeof(*caps), GFP_KERNEL);
++		if (!caps)
++			return -ENOMEM;
++		caps->has_mdma = false;
++		nfc->caps = caps;
++	}
+ 	if (!nfc->caps) {
+ 		ret = -EINVAL;
+ 		goto out_ahb_reset_reassert;

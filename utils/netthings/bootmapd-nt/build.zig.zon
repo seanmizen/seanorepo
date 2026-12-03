@@ -1,0 +1,7 @@
+.{
+    .name = .bootmapd_nt,
+    .version = "0.0.1",
+    .fingerprint = 0x47bafb3776605fce,
+    .minimum_zig_version = "0.17.0",
+    .paths = .{ "build.zig", "build.zig.zon", "src" },
+}
