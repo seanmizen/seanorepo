@@ -4,7 +4,13 @@
  * change to the shape needs a change there too.
  */
 
-import { type Config, METRICS, type Metric } from './config';
+import {
+  type Config,
+  isMetric,
+  METRICS,
+  type Metric,
+  PANEL_METRICS,
+} from './config';
 import type { ReadingStore } from './readings';
 import type { Sources } from './sources';
 
@@ -134,11 +140,94 @@ const buildDashboard = (deps: DashboardDeps, now: number) => {
         id: r.id,
         name: r.name,
         mock: store === mock,
-        metrics: r.metrics.map((m) => series(store, r.id, m)),
+        // The panel's set only. The web dashboard reads all the metrics
+        // from the admin routes (REQ-HOUSE-014).
+        metrics: r.metrics
+          .filter((m) => PANEL_METRICS.includes(m))
+          .map((m) => series(store, r.id, m)),
       };
     }),
   };
 };
 
-export { buildDashboard, buildPublic };
+/**
+ * The real readings, or the mock readings when mock mode is on and the room
+ * has no real reading in the history window (REQ-HOUSE-008).
+ */
+const storeFor = (deps: DashboardDeps, room: string, now: number) => {
+  const { config, readings, mock } = deps;
+  const start = now - config.history.hours * 3600_000;
+  return mock && !readings.hasSince(config.house, room, start)
+    ? mock
+    : readings;
+};
+
+/** The metric names, labels and units, for the web dashboard. */
+const metricInfo = (m: Metric) => ({ metric: m, ...METRICS[m] });
+
+/**
+ * Each room with all its metrics: the metrics in config.json and each
+ * other known metric that has readings (REQ-HOUSE-014). For the web
+ * dashboard.
+ */
+const buildRooms = (deps: DashboardDeps, now: number) => {
+  const house = deps.config.house;
+  return deps.config.rooms.map((r) => {
+    const store = storeFor(deps, r.id, now);
+    const stored = store.metrics(house, r.id).filter(isMetric);
+    const all = [...new Set([...r.metrics, ...stored])];
+    return {
+      id: r.id,
+      name: r.name,
+      mock: store === deps.mock,
+      metrics: all.map((m) => {
+        const last = store.latest({ house, room: r.id, metric: m });
+        const d = METRICS[m].decimals;
+        return {
+          ...metricInfo(m),
+          now: last ? round(last.v, d) : null,
+          t: last?.t ?? null,
+        };
+      }),
+    };
+  });
+};
+
+/** The most points of one readings answer. */
+const MAX_POINTS = 2000;
+
+/**
+ * The mean of each metric of a room in `points` equal steps from `from` to
+ * `to` (ms). A step with no data is null.
+ */
+const buildReadings = (
+  deps: DashboardDeps,
+  room: { id: string; metrics: Metric[] },
+  from: number,
+  to: number,
+  points: number,
+  now: number,
+) => {
+  const house = deps.config.house;
+  const store = storeFor(deps, room.id, now);
+  const stored = store.metrics(house, room.id).filter(isMetric);
+  const all = [...new Set([...room.metrics, ...stored])];
+  const step = Math.floor((to - from) / points);
+  return {
+    room: room.id,
+    mock: store === deps.mock,
+    from,
+    to,
+    step,
+    times: Array.from({ length: points }, (_, i) => from + i * step),
+    metrics: all.map((m) => ({
+      ...metricInfo(m),
+      values: store
+        .series({ house, room: room.id, metric: m }, from, to, points)
+        .map((v) => (v === null ? null : round(v, METRICS[m].decimals))),
+    })),
+  };
+};
+
+export { buildDashboard, buildPublic, buildReadings, buildRooms, MAX_POINTS };
 export type { DashboardDeps };

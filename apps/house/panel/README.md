@@ -26,6 +26,7 @@ zig build                                  # zig-out/bin/house-panel (this machi
 zig build -Dtarget=arm-linux-musleabihf -Dcpu=cortex_a7 -Doptimize=small   # the tablet
 zig build wasm -Doptimize=small            # zig-out/web/house-panel.wasm
 zig-out/bin/house-panel --png out.png --url http://127.0.0.1:4131/api/house/public
+zig-out/bin/house-panel --png out.png --auto --page 2 --url ...  # the auto button on, the third metric
 ```
 
 `yarn workspace house wasm` builds the WebAssembly and copies it to

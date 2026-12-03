@@ -1,7 +1,14 @@
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import type { AccessIdentity, AccessVerifier } from './access';
 import { type Config, isMetric } from './config';
-import { buildDashboard, buildPublic, type DashboardDeps } from './dashboard';
+import {
+  buildDashboard,
+  buildPublic,
+  buildReadings,
+  buildRooms,
+  type DashboardDeps,
+  MAX_POINTS,
+} from './dashboard';
 import { type Device, type DeviceStore, isRole, type Role } from './devices';
 import { createRateLimiter } from './rate-limit';
 import type { ReadingStore } from './readings';
@@ -240,6 +247,41 @@ const buildApp = ({
   app.get('/api/house/admin/dashboard', async (request, reply) => {
     if (!(await requireAdmin(request, reply))) return reply;
     return buildDashboard(deps, now());
+  });
+
+  // The rooms and all their metrics, for the web dashboard (REQ-HOUSE-014).
+  app.get('/api/house/admin/rooms', async (request, reply) => {
+    if (!(await requireAdmin(request, reply))) return reply;
+    return { rooms: buildRooms(deps, now()) };
+  });
+
+  // The readings of one room over a time range, for the graphs and tables
+  // of the web dashboard. ?room=lounge&from=<ms>&to=<ms>&points=<n>. With
+  // no from, ?span=<ms> (default 24 h) before to. With no to, now.
+  app.get('/api/house/admin/readings', async (request, reply) => {
+    if (!(await requireAdmin(request, reply))) return reply;
+    const q = request.query as Record<string, string | undefined>;
+    const room = config.rooms.find((r) => r.id === q.room);
+    if (!room) return reply.code(404).send({ error: 'No such room.' });
+    const t = now();
+    const to = q.to === undefined ? t : Number(q.to);
+    const span = q.span === undefined ? 24 * 3600_000 : Number(q.span);
+    const from = q.from === undefined ? to - span : Number(q.from);
+    const points = q.points === undefined ? 200 : Number(q.points);
+    if (!Number.isFinite(from) || !Number.isFinite(to) || from >= to) {
+      return reply
+        .code(400)
+        .send({ error: 'from and to must be times in ms, from < to.' });
+    }
+    if (!Number.isInteger(points) || points < 2 || points > MAX_POINTS) {
+      return reply
+        .code(400)
+        .send({ error: `points must be 2 to ${MAX_POINTS}.` });
+    }
+    if (to - from < points * 1000) {
+      return reply.code(400).send({ error: 'Each point needs 1 s or more.' });
+    }
+    return buildReadings(deps, room, from, to, points, t);
   });
 
   app.get('/api/house/admin/devices', async (request, reply) => {

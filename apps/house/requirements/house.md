@@ -173,11 +173,14 @@ the same for each house in the area, so they do not.
 - **Origin:** #1283
 - **Type:** constraint
 - **Priority:** P2
-- **Statement:** The house web page shall draw the panel with the tablet's
-  `view.zig`, compiled to WebAssembly, into an 800x480 canvas.
-- **Rationale:** Sean wants the page to look the same as the tablet, pixel
-  for pixel. A second layout in HTML would drift from the tablet. The
-  canvas scales by whole device pixels when it can, with no smoothing.
+- **Statement:** The house panel view of the web page shall draw the panel
+  with the tablet's `view.zig`, compiled to WebAssembly, into an 800x480
+  canvas.
+- **Rationale:** Sean wants the panel view to look the same as the tablet,
+  pixel for pixel. A second layout in HTML would drift from the tablet. The
+  canvas scales by whole device pixels when it can, with no smoothing. The
+  panel view is at `/panel` and in the popup of the dashboard
+  (REQ-HOUSE-016).
 - **Verification:** Inspection — `apps/house/panel/src/wasm.zig`
 - **Relations:** none
 
@@ -189,14 +192,13 @@ the same for each house in the area, so they do not.
 - **Type:** functional
 - **Priority:** P2
 - **Statement:** When a person taps the District box, the house panel shall
-  show the next page of the District box only, and stay in manual mode for
-  60 s.
+  show the next page of the District box only, and stop auto mode.
 - **Rationale:** Sean wants each box on the panel to work the same way as a
   room card. Page 0 is the line status and the reason. Each direction has a
   page with more trains than the one-line summary. Dots in the title bar
   show the page. The tablet and the web page use the same rules.
 - **Verification:** Inspection — `apps/house/panel/src/view.zig` (`district`), `apps/house/panel/src/main.zig` (`runPanel`), `apps/house/src/PanelView.tsx`
-- **Relations:** none
+- **Relations:** amended-by REQ-HOUSE-013
 
 ## REQ-HOUSE-012 — The District box turns with the room cards
 
@@ -208,7 +210,114 @@ the same for each house in the area, so they do not.
 - **Statement:** While the panel is in auto mode, the house panel shall show
   District page `step` modulo the page count, and change it with the room
   cards every 12 s.
-- **Rationale:** In auto mode all boxes change page at the same time. After
-  manual mode, auto mode starts again from page 0, as the room cards do.
+- **Rationale:** In auto mode all boxes change page at the same time. When
+  auto mode starts again, it starts from page 0, as the room cards do.
 - **Verification:** Inspection — `apps/house/panel/src/main.zig` (`runPanel`), `apps/house/src/PanelView.tsx`
-- **Relations:** depends-on REQ-HOUSE-011
+- **Relations:**
+  - depends-on REQ-HOUSE-011
+  - amended-by REQ-HOUSE-013
+
+## REQ-HOUSE-013 — Auto mode is off until a person turns it on
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1310
+- **Type:** functional
+- **Priority:** P2
+- **Statement:** The house panel shall start with auto mode off and each
+  room card on its first metric (the temperature), and turn auto mode on
+  or off only when a person taps the auto button or a box.
+- **Rationale:** Sean wants the screen to stay where he leaves it. Before,
+  the pages turned by themselves, and a tap stopped them for 60 s only. Now
+  only the auto button starts auto mode. The button or a tap on a box
+  stops it. The button shows a play mark and "auto", or
+  pause bars and "pause". The tablet and the WASM view use the same rules.
+- **Verification:** Inspection — `apps/house/panel/src/main.zig` (`runPanel`), `apps/house/panel/src/view.zig` (`header`), `apps/house/src/PanelView.tsx`
+- **Relations:**
+  - amends REQ-HOUSE-011
+  - amends REQ-HOUSE-012
+
+## REQ-HOUSE-014 — The metrics of the Sensirion SEN6x
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1310
+- **Type:** functional
+- **Priority:** P2
+- **Statement:** The house backend shall accept and keep each output of the
+  Sensirion SEN6x family: `temp`, `humidity`, `co2`, `voc`, `nox`, `pm1`,
+  `pm25`, `pm4`, `pm10` and `hcho`, with VOC and NOx as indexes from 1 to
+  500 (unit `idx`), not ppb.
+- **Rationale:** The room sensor is a SEN6x, and Sean has not chosen the
+  model. SEN66, SEN68 and SEN69C all give PM1.0, PM2.5, PM4.0, PM10,
+  humidity, temperature, the VOC index and the NOx index. CO2 is on SEN66
+  and SEN69C only. HCHO (ppb) is on SEN68 and SEN69C only, so no room in
+  `config.json` lists it, but the backend keeps it when a sensor sends it.
+  The Sensirion VOC index is 100 for the mean of the last 24 h. The NOx
+  index is 1 for clean air. A room card on the panel has space for six
+  metrics (temp, humidity, CO2, VOC, PM2.5, PM10). The web dashboard shows
+  each metric of the room.
+- **Verification:**
+  - Test — `apps/house/house-be/src/house.test.ts` › "the backend knows each SEN6x output"
+  - Test — `apps/house/house-be/src/house.test.ts` › "a sensor posts the new metrics"
+  - Test — `apps/house/house-be/src/house.test.ts` › "the panel gets its six metrics, the web dashboard gets all"
+  - Test — `apps/house/house-be/src/house.test.ts` › "the mock data keeps VOC and NOx in the index range"
+- **Relations:** none
+
+## REQ-HOUSE-015 — The web dashboard shows the readings of each room
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1310
+- **Type:** functional
+- **Priority:** P2
+- **Statement:** The house web dashboard shall show a graph and a table of
+  each metric of a room over a time range that the person selects, from
+  6 h to 1 year, and a table of the devices and their tokens.
+- **Rationale:** Sean wants to browse the data, the devices and the tokens.
+  The data comes from `/api/house/admin/rooms` and
+  `/api/house/admin/readings`, which need Cloudflare Access
+  (REQ-HOUSE-007). The server keeps only the hash of each token
+  (REQ-HOUSE-004), so the page shows the state of each token, never the
+  token. The dashboard uses MUI and MUI X (Data Grid, Charts), the set that
+  the other apps of the repository use. A new page is one entry in
+  `PAGES` (`apps/house/src/Layout.tsx`).
+- **Verification:**
+  - Test — `apps/house/house-be/src/house.test.ts` › "the readings of a room over a time range"
+  - Test — `apps/house/house-be/src/house.test.ts` › "a bad room or range gets 404 or 400"
+  - Test — `apps/house/house-be/src/house.test.ts` › "the readings route needs Cloudflare Access (REQ-HOUSE-007)"
+  - Inspection — `apps/house/src/RoomPage.tsx`
+- **Relations:** depends-on REQ-HOUSE-007
+
+## REQ-HOUSE-016 — The panel view opens as a popup of 800x480
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1310
+- **Type:** functional
+- **Priority:** P3
+- **Statement:** When a person presses "Open the panel", the house web
+  dashboard shall open the WASM panel view in a popup window of 800x480.
+- **Rationale:** Sean wants a normal dashboard as the page, and the panel
+  view only as a popup at the tablet's size. So the home page `/` goes to
+  the dashboard at `/admin`. A screen
+  with a kiosk token, or with no token, uses `/panel`.
+- **Verification:** Inspection — `apps/house/src/Layout.tsx` (`openPanel`), `apps/house/src/index.tsx`
+- **Relations:** depends-on REQ-HOUSE-010
+
+## REQ-HOUSE-017 — Compact y axes with round steps
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1310
+- **Type:** constraint
+- **Priority:** P3
+- **Statement:** Each graph of the house panel and the web dashboard shall
+  put its y labels on a few round steps (1, 2 or 5 x 10^n), right-aligned
+  in a gutter as wide as the widest label.
+- **Rationale:** Sean said that the y labels looked slapdash, with too much
+  margin and unused space. A fixed gutter of four characters left a gap
+  for two-digit labels. On the panel, the bounds of the axis are on the
+  steps, so the top and bottom lines have labels.
+- **Verification:** Inspection — `apps/house/panel/src/view.zig` (`Axis`, `graph`), `apps/house/src/RoomPage.tsx` (`yAxisWidth`)
+- **Relations:** none

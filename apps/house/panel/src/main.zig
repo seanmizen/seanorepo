@@ -6,15 +6,16 @@
 //!                                               kiosk token, the dashboard;
 //!                                               with none, the public view
 //!   house-panel --png out.png [--url URL]       draw one frame to a PNG
-//!               [--page N] [--district N] [--manual S]
+//!               [--page N] [--district N] [--auto]
 //!
 //!   house-panel --png out.png --setup list|entry|other|connecting|ok|fail [--scroll N]
 //!                                               draw a Wi-Fi setup screen
 //!
 //! A tap on a room card shows that card's next metric, and a tap on the
-//! District box shows its next page. The cards and the District box also
-//! turn to their next page every `rotate_s` seconds (REQ-HOUSE-011,
-//! REQ-HOUSE-012).
+//! District box shows its next page (REQ-HOUSE-011). The auto button (top
+//! right) turns auto mode on or off. In auto mode, the cards and the
+//! District box turn to their next page every `rotate_s` seconds
+//! (REQ-HOUSE-012). Auto mode is off at the start (REQ-HOUSE-013).
 //!
 //! Wi-Fi setup (setup.zig) opens by itself when /tmp/wifi-state is not "ok"
 //! (init writes it), or with a long press (2 s) on the status corner.
@@ -29,7 +30,6 @@ const setup = @import("setup.zig");
 
 const fetch_every_s = 30;
 const rotate_s = 12;
-const manual_s = 60;
 const long_press_ms = 2000;
 /// The status corner (top right): a long press there opens Wi-Fi setup.
 const status_corner = [4]i32{ 690, 0, 110, 48 };
@@ -90,7 +90,7 @@ pub fn main(init: std.process.Init) !void {
     var png_out: ?[]const u8 = null;
     var png_page: usize = 0;
     var png_district: usize = 0;
-    var png_manual: ?i64 = null;
+    var png_auto = false;
     var setup_demo: ?[]const u8 = null;
     var demo_scroll: i32 = 0;
     var i: usize = 1;
@@ -117,9 +117,8 @@ pub fn main(init: std.process.Init) !void {
         } else if (i + 1 < args.len and std.mem.eql(u8, a, "--district")) {
             i += 1;
             png_district = std.fmt.parseInt(usize, args[i], 10) catch 0;
-        } else if (i + 1 < args.len and std.mem.eql(u8, a, "--manual")) {
-            i += 1;
-            png_manual = std.fmt.parseInt(i64, args[i], 10) catch 60;
+        } else if (std.mem.eql(u8, a, "--auto")) {
+            png_auto = true;
         } else if (i + 1 < args.len and std.mem.eql(u8, a, "--setup")) {
             i += 1;
             setup_demo = args[i];
@@ -152,7 +151,7 @@ pub fn main(init: std.process.Init) !void {
         var pixels: [view.W * view.H]u32 = undefined;
         const c: cv.Canvas = .{ .pixels = &pixels, .width = view.W, .height = view.H, .stride = view.W };
         const local = data.dash.now + @as(i64, data.dash.tz_offset_min) * 60;
-        view.draw(c, &data.dash, .{ .local_s = local, .server_now = data.dash.now, .data_age_s = 0, .page = .{ png_page, png_page, png_page }, .district = png_district, .manual_left = png_manual });
+        view.draw(c, &data.dash, .{ .local_s = local, .server_now = data.dash.now, .data_age_s = 0, .page = .{ png_page, png_page, png_page }, .district = png_district, .auto = png_auto });
         var aw: std.Io.Writer.Allocating = .init(gpa);
         defer aw.deinit();
         try png.write(&aw.writer, &pixels, view.W, view.H, view.W);
@@ -472,16 +471,17 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
     var data: ?Data = null;
     var last_try: i64 = -1000;
     var last_drawn: i64 = -1;
-    // Auto mode: every card shows the same kind of reading (temp, humidity,
-    // CO2, ...) and the kind changes every rotate_s seconds. A tap anywhere
-    // makes the screen manual for manual_s seconds (each tap restarts the
-    // count): a tap on a card turns that card only. After the count, or a tap
-    // on the manual marker, auto mode starts again from the first kind.
-    // The District box turns with the cards, and a tap on it turns it only
-    // (REQ-HOUSE-011, REQ-HOUSE-012).
+    // The screen starts paused on the first kind of reading (temperature),
+    // and stays where a person leaves it (REQ-HOUSE-013). A tap on a card
+    // turns that card only, and a tap on the District box turns it only
+    // (REQ-HOUSE-011). A tap on the auto button turns auto mode on or off.
+    // In auto mode every card shows the same kind of reading (temp,
+    // humidity, CO2, ...), the kind changes every rotate_s seconds, and the
+    // District box turns with the cards (REQ-HOUSE-012). Auto mode starts
+    // from the first kind. A tap on a card or the District box stops it.
     var step: usize = 0;
     var last_rotate = nowS();
-    var manual_until: ?i64 = null;
+    var auto = false;
     var page: [view.max_rooms]usize = .{ 0, 0, 0 };
     var district: usize = 0;
 
@@ -509,18 +509,12 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
             } else |err| std.debug.print("house-panel: fetch failed: {s}\n", .{@errorName(err)});
         }
 
-        if (manual_until) |until| if (now >= until) {
-            manual_until = null;
-            step = 0;
-            last_rotate = now;
-            dirty = true;
-        };
-        if (manual_until == null and now - last_rotate >= rotate_s) {
+        if (auto and now - last_rotate >= rotate_s) {
             last_rotate = now;
             step += 1;
             dirty = true;
         }
-        if (manual_until == null) {
+        if (auto) {
             if (data) |*d| view.autoPages(&d.dash, step, &page);
             district = step;
         }
@@ -600,25 +594,32 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
             press_ms = null;
             std.debug.print("house-panel: tap {d},{d}\n", .{ t[0], t[1] });
             dirty = true;
-            if (manual_until != null and view.hitManualMarker(t[0], t[1])) {
-                manual_until = now; // back to auto on the next pass
+            if (view.hitAutoButton(t[0], t[1])) {
+                auto = !auto;
+                step = 0;
+                last_rotate = now;
                 continue;
             }
-            manual_until = now + manual_s;
             if (data) |d| {
                 const n = @min(d.dash.rooms.len, view.max_rooms);
                 for (0..n) |k| {
                     const r = view.cardRect(k, n);
-                    if (t[0] >= r[0] and t[0] < r[0] + r[2] and t[1] >= r[1] and t[1] < r[1] + r[3]) page[k] += 1;
+                    if (t[0] >= r[0] and t[0] < r[0] + r[2] and t[1] >= r[1] and t[1] < r[1] + r[3]) {
+                        page[k] += 1;
+                        auto = false;
+                    }
                 }
                 const r = view.districtRect(n);
-                if (t[0] >= r[0] and t[0] < r[0] + r[2] and t[1] >= r[1] and t[1] < r[1] + r[3]) district += 1;
+                if (t[0] >= r[0] and t[0] < r[0] + r[2] and t[1] >= r[1] and t[1] < r[1] + r[3]) {
+                    district += 1;
+                    auto = false;
+                }
             }
         }
 
         if (dirty or now != last_drawn) {
             last_drawn = now;
-            var st: view.State = .{ .local_s = 0, .page = page, .district = district, .manual_left = if (manual_until) |u| @max(u - now, 0) else null };
+            var st: view.State = .{ .local_s = 0, .page = page, .district = district, .auto = auto };
             var dp: ?*const model.Dashboard = null;
             if (data) |*d| {
                 st.local_s = d.dash.now + (now - d.at) + @as(i64, d.dash.tz_offset_min) * 60;

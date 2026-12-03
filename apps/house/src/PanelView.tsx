@@ -4,7 +4,6 @@ import { loadPanel, type Panel } from './wasm';
 /** The tablet's timings (panel/src/main.zig). */
 const FETCH_EVERY_S = 30;
 const ROTATE_S = 12;
-const MANUAL_S = 60;
 
 type Props = {
   /** The JSON route, and the headers for it. */
@@ -23,6 +22,8 @@ const params = new URLSearchParams(window.location.search);
 const FREEZE = params.has('freeze');
 const FREEZE_PAGE = Number(params.get('page') ?? 0) || 0;
 const FREEZE_DISTRICT = Number(params.get('district') ?? 0) || 0;
+/** ?auto: the frame shows the auto button on. Same as `--auto`. */
+const FREEZE_AUTO = params.has('auto');
 
 /** The largest scale that fits, whole device pixels when it can. */
 const fitScale = (w: number, h: number) => {
@@ -54,9 +55,11 @@ const PanelView = ({ source, onRefused }: Props) => {
     let lastTry = -1000;
     let step = 0;
     let lastRotate = nowS();
-    let manualUntil: number | null = null;
+    // Off at the start: the screen stays where a person leaves it
+    // (REQ-HOUSE-013).
+    let auto = false;
     let page: [number, number, number] = [0, 0, 0];
-    // The District box turns with the cards (REQ-HOUSE-012).
+    // In auto mode, the District box turns with the cards (REQ-HOUSE-012).
     let district = 0;
     let image: ImageData | null = null;
 
@@ -97,10 +100,7 @@ const PanelView = ({ source, onRefused }: Props) => {
           dataAgeS: hasData ? (FREEZE ? 0 : Math.floor(age)) : null,
           page: FREEZE ? [FREEZE_PAGE, FREEZE_PAGE, FREEZE_PAGE] : page,
           district: FREEZE ? FREEZE_DISTRICT : district,
-          manualLeft:
-            manualUntil === null
-              ? null
-              : Math.max(Math.floor(manualUntil - now), 0),
+          auto: FREEZE ? FREEZE_AUTO : auto,
         },
         image,
       );
@@ -113,16 +113,11 @@ const PanelView = ({ source, onRefused }: Props) => {
         lastTry = now;
         await fetchData();
       }
-      if (manualUntil !== null && now >= manualUntil) {
-        manualUntil = null;
-        step = 0;
-        lastRotate = now;
-      }
-      if (manualUntil === null && now - lastRotate >= ROTATE_S) {
+      if (auto && now - lastRotate >= ROTATE_S) {
         lastRotate = now;
         step++;
       }
-      if (manualUntil === null) {
+      if (auto) {
         if (panel) page = panel.autoPages(step);
         district = step;
       }
@@ -135,14 +130,23 @@ const PanelView = ({ source, onRefused }: Props) => {
       const r = c.getBoundingClientRect();
       const x = Math.floor(((e.clientX - r.left) * panel.width) / r.width);
       const y = Math.floor(((e.clientY - r.top) * panel.height) / r.height);
-      const now = nowS();
-      if (manualUntil !== null && panel.hitManualMarker(x, y)) {
-        manualUntil = now; // back to auto mode on the next tick
+      if (panel.hitAutoButton(x, y)) {
+        // The auto button turns auto mode on or off. Auto mode starts from
+        // the first kind of reading (REQ-HOUSE-013).
+        auto = !auto;
+        step = 0;
+        lastRotate = nowS();
       } else {
-        manualUntil = now + MANUAL_S;
+        // A tap on a box turns that box only, and stops auto mode.
         const k = panel.cardAt(x, y);
-        if (k >= 0) page[k]++;
-        if (panel.districtAt(x, y)) district++;
+        if (k >= 0) {
+          page[k]++;
+          auto = false;
+        }
+        if (panel.districtAt(x, y)) {
+          district++;
+          auto = false;
+        }
       }
       void tick();
     };

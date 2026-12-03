@@ -60,5 +60,5 @@ WORKDIR /app
 COPY --from=prod-build /app/apps/house/dist .
 RUN npm install -g serve
 EXPOSE 4130
-# -s: /admin and /admin/devices get index.html.
+# -s: each page (/admin, /admin/rooms/..., /panel) gets index.html.
 CMD ["serve", "-s", ".", "-l", "4130"]

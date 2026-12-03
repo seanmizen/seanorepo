@@ -8,20 +8,33 @@ tablet and at home.seanmizen.com. Requirements: `requirements/house.md`
 |---|---|
 | `house-be/` | Bun + Fastify API on port 4131. SQLite on a named volume. Settings (rooms, stations, weather place) in `house-be/config.json`. |
 | `panel/` | The Zig view (800x480). The tablet draws it on `/dev/fb0`. `panel/README.md`. |
-| `src/`, `public/` | The web page on port 4130 (RSBuild + React). It runs `panel/src/view.zig` as WebAssembly in a canvas, so it shows the same pixels as the tablet (REQ-HOUSE-010). |
+| `src/`, `public/` | The web dashboard on port 4130 (RSBuild, React, MUI, MUI X Data Grid and Charts). Its panel view runs `panel/src/view.zig` as WebAssembly in a canvas, so it shows the same pixels as the tablet (REQ-HOUSE-010). |
 
 ## Pages
 
 | Page | What |
 |---|---|
-| `/` | The panel. With no token it shows the public data. "pair" (bottom right) takes a kiosk pairing code, and the browser keeps the token. |
-| `/admin` | The panel with the rooms, for Sean (Cloudflare Access). |
-| `/admin/devices` | Make a pairing code, list the devices (last seen, LAN address), revoke a device. |
+| `/` | Goes to `/admin`. |
+| `/admin` | The dashboard (Cloudflare Access): each room, its latest readings and the last 24 h. "Open the panel" opens the panel view in a popup of 800x480 (REQ-HOUSE-016). |
+| `/admin/rooms/<id>` | A graph and a table of each metric of the room, for 6 h to 1 year (REQ-HOUSE-015). |
+| `/admin/devices` | The devices and their tokens. Make a pairing code, revoke a device. |
+| `/admin/panel` | The panel view with the rooms. The popup opens it. |
+| `/panel` | The panel view for a screen with no Access. With no token it shows the public data. "pair" (bottom right) takes a kiosk pairing code, and the browser keeps the token. |
 
-`?freeze` draws one frame with the data's own time. `?page=N` picks the
-metric of each card, and `?district=N` picks the page of the District box.
-The frame is the same as `house-panel --png out.png --page N --district N`
-for the same JSON.
+A new page of the dashboard is one entry in `PAGES` (`src/Layout.tsx`) and
+one line in `App` (`src/index.tsx`).
+
+In the panel view, `?freeze` draws one frame with the data's own time.
+`?page=N` picks the metric of each card, `?district=N` picks the page of
+the District box, and `?auto` shows the auto button on. The frame is the
+same as `house-panel --png out.png --page N --district N [--auto]` for the
+same JSON.
+
+The panel starts with auto mode off, on the temperature, and stays where
+a person leaves it. The auto button (top right) turns auto mode on or off
+(REQ-HOUSE-013). In auto mode each card shows the same metric and the
+metric changes each 12 s. A tap on a card or on the District box shows its
+next page and stops auto mode.
 
 The District box has pages, as a room card has: page 0 is the line status
 and the reason, and each direction has a page with its next trains. A tap
@@ -42,12 +55,36 @@ All routes start with `/api/house`.
 | `POST /pair` | anyone | `{"code":"ABCD-EFGH"}` gives `{ token, device }`. One use, 15 minutes (REQ-HOUSE-006). |
 | `GET /admin/me` | Access | The signed-in email. |
 | `GET /admin/dashboard` | Access | The same JSON as `/dashboard`. |
+| `GET /admin/rooms` | Access | Each room and all its metrics, with the latest value. |
+| `GET /admin/readings?room=&span=&points=` | Access | The mean of each metric of a room in `points` steps over `span` ms before now (or `from` and `to`, in ms). |
 | `GET /admin/devices` | Access | The devices and the rooms. |
 | `POST /admin/pairing-codes` | Access | `{"role":"kiosk","name":"Hall tablet"}` or `{"role":"sensor","name":"…","room":"bedroom1"}`. |
 | `POST /admin/devices/:id/revoke` | Access | The device's token stops at once. |
 
 A device sends its token as `Authorization: Bearer <token>`, over HTTPS
-only. Metrics: `temp humidity co2 voc pm25 pm10`.
+only.
+
+## Metrics
+
+The metrics are the outputs of the Sensirion SEN6x family
+(REQ-HOUSE-014). `config.json` gives the metrics of each room.
+
+| Key | What | Unit | SEN66 | SEN68 | SEN69C | Panel |
+|---|---|---|---|---|---|---|
+| `temp` | Temperature | °C | yes | yes | yes | yes |
+| `humidity` | Relative humidity | % | yes | yes | yes | yes |
+| `co2` | CO2 | ppm | yes | no | yes | yes |
+| `voc` | VOC index, 1 to 500. 100 is the mean of the last 24 h. | idx | yes | yes | yes | yes |
+| `nox` | NOx index, 1 to 500. 1 is clean air. | idx | yes | yes | yes | no |
+| `pm1` | PM1.0 | µg/m³ | yes | yes | yes | no |
+| `pm25` | PM2.5 | µg/m³ | yes | yes | yes | yes |
+| `pm4` | PM4.0 | µg/m³ | yes | yes | yes | no |
+| `pm10` | PM10 | µg/m³ | yes | yes | yes | yes |
+| `hcho` | Formaldehyde | ppb | no | yes | yes | no |
+
+A room card on the panel has space for six metrics. The web dashboard
+shows each metric of the room, and each other metric that the room's
+sensor sent. No room lists `hcho`, because only SEN68 and SEN69C have it.
 
 ## Pair a device
 

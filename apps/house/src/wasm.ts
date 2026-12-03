@@ -19,7 +19,7 @@ type Exports = {
   autoPage: (i: number) => number;
   cardAt: (x: number, y: number) => number;
   districtAt: (x: number, y: number) => number;
-  hitManualMarker: (x: number, y: number) => number;
+  hitAutoButton: (x: number, y: number) => number;
   draw: (
     localS: number,
     serverNow: number,
@@ -28,7 +28,7 @@ type Exports = {
     p1: number,
     p2: number,
     district: number,
-    manualLeft: number,
+    auto: number,
   ) => void;
 };
 
@@ -41,8 +41,8 @@ type DrawState = {
   page: [number, number, number];
   /** The page of the District box (REQ-HOUSE-011). */
   district: number;
-  /** Seconds left in manual mode. Null: auto mode. */
-  manualLeft: number | null;
+  /** Auto mode: the pages turn by themselves (REQ-HOUSE-013). */
+  auto: boolean;
 };
 
 type Panel = {
@@ -57,7 +57,8 @@ type Panel = {
   cardAt: (x: number, y: number) => number;
   /** True when (x, y) is in the District box. */
   districtAt: (x: number, y: number) => boolean;
-  hitManualMarker: (x: number, y: number) => boolean;
+  /** True when (x, y) is on the auto button (REQ-HOUSE-013). */
+  hitAutoButton: (x: number, y: number) => boolean;
   /** Draws one frame into `image` (RGBA, width x height). */
   draw: (st: DrawState, image: ImageData) => void;
 };
@@ -94,7 +95,7 @@ const loadPanel = async (url = '/house-panel.wasm'): Promise<Panel> => {
     },
     cardAt: (px, py) => x.cardAt(px, py),
     districtAt: (px, py) => x.districtAt(px, py) === 1,
-    hitManualMarker: (px, py) => x.hitManualMarker(px, py) === 1,
+    hitAutoButton: (px, py) => x.hitAutoButton(px, py) === 1,
     draw: (st, image) => {
       x.draw(
         st.localS,
@@ -104,7 +105,7 @@ const loadPanel = async (url = '/house-panel.wasm'): Promise<Panel> => {
         st.page[1],
         st.page[2],
         st.district,
-        st.manualLeft ?? -1,
+        st.auto ? 1 : 0,
       );
       // The memory can grow, so make the view again after each draw.
       const px = new Uint32Array(

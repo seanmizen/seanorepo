@@ -16,7 +16,8 @@ export default defineConfig({
     proxy: {
       '/api': process.env.API_PROXY_TARGET || 'http://localhost:4131',
     },
-    // /admin and /admin/devices are pages of the same app.
+    // /admin, /admin/rooms/..., /admin/devices and /panel are pages of the
+    // same app.
     historyApiFallback: true,
   },
 });

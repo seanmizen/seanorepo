@@ -63,64 +63,6 @@ a {
   text-transform: uppercase;
 }
 
-.nav {
-  position: fixed;
-  right: 4px;
-  bottom: 4px;
-  display: flex;
-  gap: 12px;
-  font-size: 12px;
-  opacity: 0.6;
-  z-index: 1;
-}
-
-.devices {
-  max-width: 960px;
-  margin: 0 auto;
-  padding: 16px 16px 48px;
-}
-
-.devices table {
-  width: 100%;
-  border-collapse: collapse;
-  margin-top: 24px;
-}
-
-.devices th,
-.devices td {
-  text-align: left;
-  padding: 4px 8px;
-  border-bottom: 1px solid #1f262d;
-}
-
-.devices .revoked {
-  color: #666d75;
-}
-
-.pair-form {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  align-items: center;
-}
-
-.pair-form h2 {
-  width: 100%;
-  margin: 0;
-}
-
-.code {
-  margin-top: 16px;
-  padding: 12px;
-  border: 1px solid #4cd07a;
-}
-
-.code-value {
-  font-size: 32px;
-  font-family: monospace;
-  letter-spacing: 0.1em;
-}
-
 .error {
   color: #ff4f5e;
 }
