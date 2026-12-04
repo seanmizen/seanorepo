@@ -94,8 +94,8 @@ With a token, the panel posts the score at the end of each game
 (`POST /api/house/scores`, a kiosk token, `{ "game": "snake", "score": N }`)
 and shows the top 10 of all tablets on the game-over screen
 (`GET /api/house/scores?game=snake`, no token needed). The name on the board
-is the device name. With no token (trains only), the panel shows only its
-own best and posts nothing (REQ-HOUSE-023).
+is the device name. With no token (trains only), the panel shows the top
+10 too, and posts nothing (REQ-HOUSE-023).
 
 A frame draws only the cells that changed: the new head, the old head, the
 old tail and the food. A full draw comes only with a new phase or a new

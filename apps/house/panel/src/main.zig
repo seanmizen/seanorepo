@@ -741,12 +741,11 @@ fn postScore(client: *std.http.Client, src: *const Source, score: u32) void {
     std.debug.print("house-panel: snake: post {d}: {d}\n", .{ score, @backingInt(res.status) });
 }
 
-/// The top 10 of all tablets (GET /api/house/scores?game=snake). Null with
-/// no token: a tablet in trains-only mode shows only its own best
-/// (REQ-HOUSE-023).
+/// The top 10 of all tablets (GET /api/house/scores?game=snake). The read
+/// needs no token, so a tablet in trains-only mode shows the board too. It
+/// posts no score (REQ-HOUSE-023).
 fn fetchBoard(gpa: std.mem.Allocator, client: *std.http.Client, src: *const Source) ?snake.Board {
     const b = src.base orelse return null;
-    if (src.auth == null) return null;
     var ub: [320]u8 = undefined;
     const u = std.fmt.bufPrint(&ub, "{s}/api/house/scores?game=snake", .{b}) catch return null;
     var arena = std.heap.ArenaAllocator.init(gpa);
