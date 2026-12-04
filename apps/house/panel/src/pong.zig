@@ -56,9 +56,26 @@ const serve_pause_ms: i64 = 1000;
 /// A tap restarts a game that has a winner only after this time.
 const over_pause_ms: i64 = 1500;
 
-const speed_start: f32 = 360; // px/s
-const speed_max: f32 = 900;
-const speed_up: f32 = 1.06;
+// The game gets faster as the points go up (REQ-HOUSE-020). `p` is the
+// number of points played: both scores added, 0 to 20.
+const speed_start: f32 = 360; // px/s, the first serve
+const speed_max: f32 = 900; // px/s, at the start of a game
+const speed_up: f32 = 1.06; // for each paddle hit, at the start of a game
+
+/// The serve speed: 5 % more for each point played (720 px/s at 10-10).
+fn serveSpeed(p: u32) f32 {
+    return speed_start * (1 + 0.05 * @as(f32, @floatFromInt(p)));
+}
+
+/// The top speed: 20 px/s more for each point played (1300 px/s at 10-10).
+fn topSpeed(p: u32) f32 {
+    return speed_max + 20 * @as(f32, @floatFromInt(p));
+}
+
+/// The speed-up for each paddle hit: 0.2 % more for each point played.
+fn hitSpeedUp(p: u32) f32 {
+    return speed_up + 0.002 * @as(f32, @floatFromInt(p));
+}
 const paddle_speed: f32 = 2000; // a finger moves the paddle this fast at most
 const auto_speed: f32 = 300;
 
@@ -187,8 +204,14 @@ pub const Game = struct {
         g.rng ^= g.rng << 5;
         const a = (@as(f32, @floatFromInt(g.rng % 1000)) / 1000.0 - 0.5) * (std.math.pi / 3.0);
         const dir: f32 = if (g.serve_to == 0) -1 else 1;
-        g.vx = dir * speed_start * @cos(a);
-        g.vy = speed_start * @sin(a);
+        const v = serveSpeed(g.points());
+        g.vx = dir * v * @cos(a);
+        g.vy = v * @sin(a);
+    }
+
+    /// The points played in this game: both scores added.
+    fn points(g: *const Game) u32 {
+        return @as(u32, g.side[0].score) + g.side[1].score;
     }
 
     /// Move paddle `k` toward `target` (its top) at `speed` px/s at most.
@@ -211,8 +234,9 @@ pub const Game = struct {
         };
         g.last_ms = now_ms;
         if (g.phase != .play) return;
-        // Steps of 4 ms at most: at the top speed, the ball moves less than
-        // 4 px in one step, so it cannot jump over a paddle.
+        // Steps of 4 ms at most: at the highest top speed (1300 px/s), the
+        // ball moves less than 6 px in one step, less than the paddle width
+        // (14 px), so it cannot jump over a paddle.
         var left = total;
         while (left > 0) {
             const ms = @min(left, 4);
@@ -259,7 +283,8 @@ pub const Game = struct {
         const mid = g.side[k].y + paddle_hf / 2;
         const rel = std.math.clamp((g.by + ball_f / 2 - mid) / (paddle_hf / 2 + ball_f / 2), -1, 1);
         const a = rel * (std.math.pi / 3.0);
-        const speed = @min(@sqrt(g.vx * g.vx + g.vy * g.vy) * speed_up, speed_max);
+        const p = g.points();
+        const speed = @min(@sqrt(g.vx * g.vx + g.vy * g.vy) * hitSpeedUp(p), topSpeed(p));
         const dir: f32 = if (k == 0) 1 else -1;
         g.vx = dir * speed * @cos(a);
         g.vy = speed * @sin(a);
@@ -505,4 +530,12 @@ test "pong: a frame draws only the areas that changed" {
     var g2 = g;
     g2.drawAll(.{ .pixels = &full, .width = W, .height = H, .stride = W }, 16);
     try std.testing.expect(std.mem.eql(u32, &pixels, &full));
+}
+
+test "pong: the game gets faster as the points go up" {
+    try std.testing.expect(serveSpeed(10) > serveSpeed(0));
+    try std.testing.expect(topSpeed(20) > topSpeed(0));
+    try std.testing.expect(hitSpeedUp(20) > hitSpeedUp(0));
+    // At the highest top speed, one 4 ms step is less than the paddle width.
+    try std.testing.expect(topSpeed(2 * (win_score - 1)) * 0.004 < paddle_w);
 }

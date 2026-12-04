@@ -60,6 +60,11 @@ same time. A side with no finger for 3 s plays by itself. The first side
 to 11 wins. Close (top right, as on each panel screen) goes back to the panel, and so does 2
 minutes with no touch.
 
+The game gets faster as the points go up. For each point played (both
+scores added), the serve is 5 % faster, the top speed is 20 px/s higher
+(900 px/s at the start, 1300 px/s at 10-10), and each paddle hit adds
+0.2 % more speed.
+
 A frame draws only the areas that changed: the ball, the paddles, and the
 top bar when the score changes. `--bench` gives the time of a frame. On a
 PC, a frame takes about 1 us (about 1 000 px). A full frame takes about
