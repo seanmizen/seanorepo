@@ -30,10 +30,13 @@ for a in sh ash mount umount mkdir cat echo ls sleep grep sort tr setsid modprob
 done
 ln -sf ../bin/busybox $R/sbin/modprobe; ln -sf ../bin/busybox $R/sbin/insmod; ln -sf ../bin/busybox $R/sbin/udhcpc
 cp /n/initramfs/init $R/init && chmod +x $R/init
-for f in wifi-apply nt-install nt-nand nt-promote; do cp /n/initramfs/$f $R/bin/$f && chmod +x $R/bin/$f; done
+for f in wifi-apply nt-install nt-nand nt-promote nt-bootscr; do cp /n/initramfs/$f $R/bin/$f && chmod +x $R/bin/$f; done
 cp /n/initramfs/modules-load /n/initramfs/bootmap-times $R/etc/
 mkdir -p $R/usr/share/udhcpc && cp /n/initramfs/udhcpc.script $R/usr/share/udhcpc/default.script && chmod +x $R/usr/share/udhcpc/default.script
 cp /o/bin/house-panel /o/bin/bootmapd-nt $R/bin/ && chmod +x $R/bin/house-panel $R/bin/bootmapd-nt
+# The boot script of this image: nt-bootscr writes it to the NAND
+# (REQ-NETTHINGS-006).
+cp /o/uboot/boot.scr $R/etc/boot.scr
 # The panel's server. The settings (/cfg/panel-url) can change it.
 echo https://home.seanmizen.com > $R/etc/panel-url
 

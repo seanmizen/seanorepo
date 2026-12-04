@@ -1,0 +1,30 @@
+#!/bin/sh
+# nt-bootscr: write the boot script of this image (/etc/boot.scr) to the
+# NAND parts script-redund and script, when they hold a different script
+# (REQ-NETTHINGS-006). So an over-the-air update brings its boot script.
+#
+# init runs it only after a normal boot of kernel-a (nt.boot=nand): the
+# image is the known-good one. It writes script-redund first. A power cut
+# during the write of script leaves a bad CRC there, and nt_nandboot then
+# runs the copy in script-redund.
+. /bin/nt-nand
+log() { echo "[nt-bootscr] $*" > /dev/kmsg; echo "nt-bootscr: $*" >> /tmp/initlog; }
+
+new=/etc/boot.scr
+[ -s $new ] || { log "this image has no /etc/boot.scr: nothing to do"; exit 0; }
+n=$(stat -c %s $new)
+want=$(md5 $new)
+for p in script-redund script; do
+	nanddump -q -l "$n" -f /tmp/nt-scr "/dev/mtd$(mtdn $p)" 2>/dev/null || { log "FAIL: cannot read $p"; exit 1; }
+	if [ "$(md5 /tmp/nt-scr "$n")" = "$want" ]; then
+		continue
+	fi
+	if wr $p $new; then
+		log "$p: new boot script written and read back"
+	else
+		log "FAIL: $p: the write or the read-back failed"
+		exit 1
+	fi
+done
+rm -f /tmp/nt-scr
+sync

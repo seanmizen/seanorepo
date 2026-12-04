@@ -11,6 +11,7 @@
 #   sunxi-spl.bin              the SPL, for verify-boot0
 # and in /o/uboot/, the same for all chips:
 #   boot.scr, fel-*.scr        the boot scripts
+#   sd-rescue.scr              the SD rescue script (README.md)
 #   verify-boot0.armhf         the boot0 check, for the tablet
 #   mkimage                    for this PC (install.sh)
 set -euo pipefail
@@ -56,7 +57,7 @@ for c in $CHIPS; do
 done
 cp $B/tools/mkimage $O/
 # The scripts, without comment lines. U-Boot reads boot.scr as one page.
-for t in boot fel-install fel-nandtest fel-nandboot; do
+for t in boot fel-install fel-nandtest fel-nandboot sd-rescue; do
 	grep -vE '^[[:space:]]*#' /n/uboot/$t.cmd > /tmp/$t.cmd
 	$O/mkimage -A arm -T script -C none -n $t -d /tmp/$t.cmd $O/$t.scr >/dev/null
 done
