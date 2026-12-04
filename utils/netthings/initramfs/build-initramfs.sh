@@ -95,7 +95,9 @@ fi
 for f in etc/wpa.conf etc/dropbear/dropbear_ed25519_host_key cfg/panel-token; do
 	[ ! -e "$R/$f" ] || { echo "build-initramfs: the image must not hold $f"; exit 1; }
 done
-VERSION="netthings $(date -u +%Y-%m-%dT%H:%MZ) kernel $KV"
+# "netthings <semver> <build time> kernel <release>". The panel shows the
+# semver (REQ-NETTHINGS-007).
+VERSION="netthings ${NT_SEMVER:-v0.0.0+dev} $(date -u +%Y-%m-%dT%H:%MZ) kernel $KV"
 echo "$VERSION" > $R/etc/netthings-version
 
 # ---- the system image ---------------------------------------------------------

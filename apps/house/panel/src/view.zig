@@ -48,7 +48,33 @@ pub const State = struct {
     auto: bool = false,
     /// Seconds since the last good fetch; null before the first.
     data_age_s: ?i64 = null,
+    /// The image version (semver, for example "v0.1.0"), shown under the
+    /// status in the header. Empty: no version line (REQ-HOUSE-018).
+    version: []const u8 = "",
 };
+
+/// The version text for the header, from the first line of
+/// /etc/netthings-version ("netthings v0.1.0 <build time> kernel <release>").
+/// The second word when it is a semver ("v" and a digit), else "".
+pub fn versionFrom(file: []const u8) []const u8 {
+    var it = std.mem.tokenizeAny(u8, file, " \t\r\n");
+    _ = it.next() orelse return "";
+    const w = it.next() orelse return "";
+    if (w.len >= 2 and w[0] == 'v' and std.ascii.isDigit(w[1])) return w[0..@min(w.len, max_version)];
+    return "";
+}
+
+/// The version line has room for this many characters (t16, between the
+/// auto button and the cog).
+pub const max_version = 7;
+
+test "versionFrom" {
+    try std.testing.expectEqualStrings("v0.1.0", versionFrom("netthings v0.1.0 2026-12-04T18:00Z kernel 6.12.118-bootmap\n"));
+    try std.testing.expectEqualStrings("v0.10.0", versionFrom("netthings v0.10.0 x"));
+    try std.testing.expectEqualStrings("v0.2.0-", versionFrom("netthings v0.2.0-rc1 x"));
+    try std.testing.expectEqualStrings("", versionFrom("netthings 2026-12-04T18:00Z kernel 6.12.118-bootmap"));
+    try std.testing.expectEqualStrings("", versionFrom(""));
+}
 
 // How old each source can get before its section shows as stale (seconds).
 const stale_room: i64 = 15 * 60;
@@ -109,11 +135,20 @@ pub fn autoPages(d: *const model.Dashboard, step: usize, page: *[max_rooms]usize
 }
 
 const marker_x: i32 = 666;
+const button_w: i32 = 36;
+/// The cog: a 20 x 20 icon at the right end of the header.
+const cog_x: i32 = W - 28;
+const cog_y: i32 = 13;
 
 /// The auto button in the header. A tap on it turns auto mode on or off
 /// (REQ-HOUSE-013).
 pub fn hitAutoButton(x: i32, y: i32) bool {
-    return x >= marker_x - 10 and y < 46;
+    return x >= marker_x - 10 and y < 46 and !hitCog(x, y);
+}
+
+/// The cog (far top right). A tap on it opens the settings (REQ-HOUSE-018).
+pub fn hitCog(x: i32, y: i32) bool {
+    return x >= cog_x - 8 and y < 46;
 }
 
 /// The card rectangles, for touch hit tests.
@@ -177,22 +212,47 @@ fn header(c: Canvas, d: ?*const model.Dashboard, st: State) void {
         if (a < 90) .{ "live", GOOD } else .{ std.fmt.bufPrint(&b2, "stale {d}m", .{@divTrunc(a, 60)}) catch "stale", WARN }
     else
         .{ "offline", BAD };
-    // The auto button: a play mark and "auto" while the pages turn, pause
-    // bars and "pause" while they stay (REQ-HOUSE-013).
+    // The auto button, an icon only: a play mark while the pages turn, pause
+    // bars while they stay (REQ-HOUSE-013). The tap area (hitAutoButton) is
+    // larger than the drawing.
     if (st.auto) {
-        c.outline(marker_x, 9, 70, 28, GOOD);
+        c.outline(marker_x, 9, button_w, 28, GOOD);
         var r: i32 = 0;
-        while (r < 16) : (r += 1) c.fill(marker_x + 8, 15 + r, 1 + @min(r, 15 - r), 1, GOOD);
-        _ = c.text(fonts.t16, marker_x + 26, 15, "auto", 1, GOOD);
+        while (r < 16) : (r += 1) c.fill(marker_x + 14, 15 + r, 1 + @min(r, 15 - r), 1, GOOD);
     } else {
-        c.outline(marker_x, 9, 70, 28, EDGE);
-        c.fill(marker_x + 8, 15, 4, 16, DIM);
-        c.fill(marker_x + 15, 15, 4, 16, DIM);
-        _ = c.text(fonts.t16, marker_x + 26, 15, "pause", 1, DIM);
+        c.outline(marker_x, 9, button_w, 28, EDGE);
+        c.fill(marker_x + 12, 15, 4, 16, DIM);
+        c.fill(marker_x + 19, 15, 4, 16, DIM);
     }
+    // The status, and the image version under it, between the auto button
+    // and the cog (REQ-HOUSE-018).
+    const right = cog_x - 8;
     const sw = cv.textWidth(fonts.t16, status, 1);
-    c.fill(W - 10 - sw - 14, 18, 8, 8, col);
-    _ = c.text(fonts.t16, W - 10 - sw, 14, status, 1, DIM);
+    const sy: i32 = if (st.version.len > 0) 5 else 14;
+    c.fill(right - sw - 14, sy + 4, 8, 8, col);
+    _ = c.text(fonts.t16, right - sw, sy, status, 1, DIM);
+    if (st.version.len > 0) {
+        const v = st.version[0..@min(st.version.len, max_version)];
+        _ = c.text(fonts.t16, right - cv.textWidth(fonts.t16, v, 1), 24, v, 1, STALE);
+    }
+    cog(c, cog_x, cog_y, DIM);
+}
+
+/// A cog, 20 x 20: a ring with 8 teeth and a hole.
+fn cog(c: Canvas, x: i32, y: i32, color: u32) void {
+    var py: i32 = 0;
+    while (py < 20) : (py += 1) {
+        var px: i32 = 0;
+        while (px < 20) : (px += 1) {
+            const dx: f32 = @as(f32, @floatFromInt(px)) - 9.5;
+            const dy: f32 = @as(f32, @floatFromInt(py)) - 9.5;
+            const r = @sqrt(dx * dx + dy * dy);
+            const a = std.math.atan2(dy, dx) + std.math.pi; // 0 .. 2 pi
+            const sector = @mod(a, std.math.pi / 4.0) - std.math.pi / 8.0; // -pi/8 .. pi/8
+            const tooth = @abs(sector) < 0.2;
+            if ((r >= 3.2 and r <= 7.0) or (tooth and r > 7.0 and r <= 9.8)) c.fill(x + px, y + py, 1, 1, color);
+        }
+    }
 }
 
 /// The weather icon and its tint for a WMO weather code.

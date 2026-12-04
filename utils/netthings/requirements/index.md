@@ -9,6 +9,7 @@
 | [`REQ-NETTHINGS-002`](netthings.md#req-netthings-002--one-script-installs-a-tablet-and-checks-each-write) | One script installs a tablet, and checks each write | active | functional | P2 | sean |
 | [`REQ-NETTHINGS-003`](netthings.md#req-netthings-003--each-tablet-has-its-own-name-and-its-own-host-key) | Each tablet has its own name and its own host key | active | functional | P2 | sean |
 | [`REQ-NETTHINGS-004`](netthings.md#req-netthings-004--a-new-kernel-boots-as-a-trial-and-a-power-cut-never-stops-the-boot) | A new kernel boots as a trial, and a power cut never stops the boot | active | constraint | P1 | sean |
+| [`REQ-NETTHINGS-007`](netthings.md#req-netthings-007--the-image-version-is-a-semver-from-a-git-tag) | The image version is a semver from a git tag | active | constraint | P1 | sean |
 
 ## Dependency graph
 
