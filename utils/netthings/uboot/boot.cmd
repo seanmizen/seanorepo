@@ -13,6 +13,9 @@
 #   try      = kernel-b, trial boot
 #   fallback = kernel-b, because kernel-a did not load (do not erase b!)
 setenv nt_scr_done 1
+# The last step when nothing boots (REQ-NETTHINGS-010). U-Boot's default env
+# has it too. A saved env from an older U-Boot does not, so it is set here.
+setenv nt_fel 'echo "netthings: nothing to boot: go to FEL"; mw.l 0x01c20cb8 0; dcache off; icache off; go 0xffff0020'
 setenv nt_kernel_a 0x1000000
 setenv nt_kernel_b 0x3000000
 setenv nt_fit 0x44000000
@@ -67,3 +70,5 @@ if run nt_load; then
 	run nt_bootm
 fi
 echo "netthings: no kernel in NAND loaded"
+# No SD rescue here: a tablet with a rescue card boots it from its own SPL.
+run nt_fel

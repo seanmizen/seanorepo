@@ -129,3 +129,21 @@ settings on its NAND. One script installs a tablet from a PC.
 - **Verification:** Inspection — `utils/netthings/uboot/fel-install.cmd`,
   `utils/netthings/install.sh`
 - **Relations:** none
+
+## REQ-NETTHINGS-010 — A failed boot ends in FEL
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1320
+- **Type:** constraint
+- **Priority:** P1
+- **Statement:** When U-Boot finds no kernel to boot, the netthings tablet
+  shall go to FEL, and not stop at the U-Boot prompt.
+- **Rationale:** The tablets have no serial console and no keyboard. In
+  FEL, `install.sh` can load an image over USB with no physical action. At
+  the prompt, the tablet needs a person.
+- **Verification:** Inspection — `utils/netthings/uboot/boot.cmd`,
+  `utils/netthings/uboot/netthings-nand.env`. On a tablet: load U-Boot over
+  FEL with a script that runs the FEL step, and see the FEL device
+  (1f3a:efe8) on USB again.
+- **Relations:** none

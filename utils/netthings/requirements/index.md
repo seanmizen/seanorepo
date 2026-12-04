@@ -12,6 +12,7 @@
 | [`REQ-NETTHINGS-007`](netthings.md#req-netthings-007--the-image-version-is-a-semver-from-a-git-tag) | The image version is a semver from a git tag | active | constraint | P1 | sean |
 | [`REQ-NETTHINGS-008`](netthings.md#req-netthings-008--one-image-runs-on-each-known-nand-chip) | One image runs on each known NAND chip | active | constraint | P1 | sean |
 | [`REQ-NETTHINGS-009`](netthings.md#req-netthings-009--the-install-keeps-the-factory-bad-blocks) | The install keeps the factory bad blocks | active | constraint | P1 | sean |
+| [`REQ-NETTHINGS-010`](netthings.md#req-netthings-010--a-failed-boot-ends-in-fel) | A failed boot ends in FEL | active | constraint | P1 | sean |
 
 ## Dependency graph
 

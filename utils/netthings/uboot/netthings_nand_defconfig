@@ -46,4 +46,4 @@ CONFIG_ENV_OFFSET=0x400000
 CONFIG_ENV_OFFSET_REDUND=0x600000
 CONFIG_ENV_RANGE=0x200000
 CONFIG_ENV_SOURCE_FILE="netthings-nand"
-CONFIG_BOOTCOMMAND="run bootcmd_fel; run nt_nandboot; run distro_bootcmd"
+CONFIG_BOOTCOMMAND="run bootcmd_fel; run nt_nandboot; run distro_bootcmd; run nt_fel"
