@@ -5,17 +5,16 @@
 //! longer and adds one point. A hit on a wall or on the snake ends the
 //! game. The snake gets a little faster for each point.
 //!
-//! The top bar shows the score, the best score of this tablet, and the best
-//! score of all tablets when the server gives one. The game-over screen
-//! shows the top 10 of all tablets (REQ-HOUSE-023). Close (top right, as on
+//! The top bar shows the score and the best score of this tablet. The
+//! game-over screen shows the score and the best score of this tablet. The
+//! best score stays on the tablet (REQ-HOUSE-023). Close (top right, as on
 //! each panel screen, REQ-HOUSE-021) goes back to the panel. The game goes
 //! back by itself after 2 minutes with no touch.
 //!
-//! This file has no I/O: main.zig gives the fingers, the time, this
-//! tablet's best score and the score board. `update` returns `.over` once
-//! at the end of each game, so main.zig can keep the best score and post
-//! it. `drawChanged` draws only the cells that changed since the last draw,
-//! as Pong does.
+//! This file has no I/O: main.zig gives the fingers, the time and this
+//! tablet's best score. `update` returns `.over` once at the end of each
+//! game, so main.zig can keep the best score in a file. `drawChanged` draws
+//! only the cells that changed since the last draw, as Pong does.
 
 const std = @import("std");
 const cv = @import("canvas.zig");
@@ -39,7 +38,7 @@ const BODY: u32 = 0x4cd07a;
 const HEAD: u32 = 0xa8f0c0;
 const FOOD: u32 = 0xffb02e;
 
-/// The top bar holds the scores and Close. The grid is below it.
+/// The top bar holds the score, the best score and Close. The grid is below it.
 pub const bar_h: i32 = 72;
 pub const cell: i32 = 24;
 pub const cols = 32;
@@ -80,39 +79,13 @@ const Phase = enum { ready, play, over };
 pub const Dir = enum { up, down, left, right };
 const Kind = enum(u8) { empty, body, head, food };
 
-/// The score board of all tablets: the top 10 (REQ-HOUSE-023).
-pub const Board = struct {
-    pub const max = 10;
-    pub const name_max = 24;
-    n: usize = 0,
-    names: [max][name_max]u8 = undefined,
-    name_len: [max]usize = @splat(0),
-    scores: [max]u32 = @splat(0),
-
-    pub fn add(b: *Board, who: []const u8, score: u32) void {
-        if (b.n == max) return;
-        const l = @min(who.len, name_max);
-        @memcpy(b.names[b.n][0..l], who[0..l]);
-        b.name_len[b.n] = l;
-        b.scores[b.n] = score;
-        b.n += 1;
-    }
-
-    pub fn name(b: *const Board, k: usize) []const u8 {
-        return b.names[k][0..b.name_len[k]];
-    }
-};
-
 /// What the last draw showed, to find the cells that changed.
 const Shown = struct {
     grid: [ncells]Kind = @splat(.empty),
     score: u32 = 0,
     best: u32 = 0,
-    all_best: ?u32 = null,
     exit_down: bool = false,
     phase: Phase = .ready,
-    board_ver: u32 = 0,
-    has_board: bool = false,
 };
 
 pub const Game = struct {
@@ -135,10 +108,6 @@ pub const Game = struct {
 
     /// This tablet's best score. main.zig reads it from --best-file.
     best: u32 = 0,
-    /// The top 10 of all tablets, when the server gave it.
-    board: Board = .{},
-    has_board: bool = false,
-    board_ver: u32 = 0,
 
     /// The fingers of the last update, the finger that pressed Close, and
     /// the finger that steers (with the point where its swipe started).
@@ -156,20 +125,6 @@ pub const Game = struct {
         g.reset(now_ms);
         g.phase = .ready;
         return g;
-    }
-
-    /// Give the score board from the server (REQ-HOUSE-023).
-    pub fn setBoard(g: *Game, b: Board) void {
-        g.board = b;
-        g.has_board = true;
-        g.board_ver +%= 1;
-    }
-
-    /// The best score of all tablets, or null with no board.
-    pub fn allBest(g: *const Game) ?u32 {
-        if (!g.has_board) return null;
-        const top = if (g.board.n > 0) g.board.scores[0] else 0;
-        return @max(top, g.best);
     }
 
     /// A new snake of `start_len` cells in the middle, to the right.
@@ -370,11 +325,8 @@ pub const Game = struct {
             .grid = g.grid,
             .score = g.score,
             .best = @max(g.best, g.score),
-            .all_best = if (g.allBest()) |a| @max(a, g.score) else null,
             .exit_down = g.exit_id != null and g.exit_in,
             .phase = g.phase,
-            .board_ver = g.board_ver,
-            .has_board = g.has_board,
         };
     }
 
@@ -385,16 +337,16 @@ pub const Game = struct {
     }
 
     /// Draw the cells that changed since the last draw. Returns their
-    /// areas, for the copy to the framebuffer. A new phase or score board
-    /// draws the whole screen (one rectangle).
+    /// areas, for the copy to the framebuffer. A new phase draws the whole
+    /// screen (one rectangle).
     pub fn drawChanged(g: *Game, c: Canvas, out: *[16][4]i32) usize {
         const old = g.shown;
         const new = g.snapshot();
         g.shown = new;
         var n: usize = 0;
         full: {
-            if (old.phase != new.phase or old.board_ver != new.board_ver) break :full;
-            if (old.score != new.score or old.best != new.best or !std.meta.eql(old.all_best, new.all_best) or old.exit_down != new.exit_down) {
+            if (old.phase != new.phase) break :full;
+            if (old.score != new.score or old.best != new.best or old.exit_down != new.exit_down) {
                 out[n] = .{ 0, 0, W, bar_h };
                 n += 1;
             }
@@ -438,7 +390,14 @@ fn overlaps(c: Canvas, x: i32, y: i32, w: i32, h: i32) bool {
     return x < c.width and x + w > c.min_x and y < c.height and y + h > c.min_y;
 }
 
-const msg_box: [4]i32 = .{ 110, 96, W - 220, 360 };
+/// The message box: below the snake at the start, in the middle of the
+/// grid at the end of a game.
+const ready_box: [4]i32 = .{ 110, 316, W - 220, 132 };
+const over_box: [4]i32 = .{ 180, 176, W - 360, 192 };
+
+fn msgBox(p: Phase) [4]i32 {
+    return if (p == .ready) ready_box else over_box;
+}
 
 /// Draw the scene inside the clip of `c`. Each part draws only when it is
 /// in the clip, so one cell costs little.
@@ -458,8 +417,8 @@ fn scene(g: *const Game, c: Canvas) void {
         while (x < x1) : (x += 1) drawCell(c, at(x, y), s.grid[at(x, y)]);
     }
     if (s.phase != .play) {
-        const m = msg_box;
-        if (overlaps(c, m[0], m[1], m[2], m[3])) message(g, c);
+        const m = msgBox(s.phase);
+        if (overlaps(c, m[0], m[1], m[2], m[3])) message(s, c);
     }
 }
 
@@ -474,10 +433,10 @@ fn drawCell(c: Canvas, i: u16, k: Kind) void {
 }
 
 /// One number with its label above it, from `x`.
-fn stat(c: Canvas, x: i32, label: []const u8, v: ?u32, col: u32) void {
+fn stat(c: Canvas, x: i32, label: []const u8, v: u32, col: u32) void {
     _ = c.text(fonts.t16, x, 8, label, 1, DIM);
     var b: [12]u8 = undefined;
-    const t = if (v) |n| std.fmt.bufPrint(&b, "{d}", .{n}) catch "" else "-";
+    const t = std.fmt.bufPrint(&b, "{d}", .{v}) catch "";
     _ = c.text(fonts.t32, x, 28, t, 1, col);
 }
 
@@ -485,7 +444,6 @@ fn topBar(s: *const Shown, c: Canvas) void {
     c.fill(0, bar_h, W, 2, EDGE);
     stat(c, 24, "Score", s.score, TEXT);
     stat(c, 184, "Best here", s.best, BODY);
-    if (s.all_best) |a| stat(c, 344, "Best of all", a, FOOD);
     ui.button(c, exit_rect, "Close", TEXT, s.exit_down);
 }
 
@@ -493,51 +451,26 @@ fn centre(c: Canvas, font: fonts.Font, y: i32, t: []const u8, col: u32) void {
     _ = c.text(font, @divTrunc(W - cv.textWidth(font, t, 1), 2), y, t, 1, col);
 }
 
-fn message(g: *const Game, c: Canvas) void {
-    const m = msg_box;
-    const s = &g.shown;
-    if (s.phase == .ready) {
-        // A smaller box below the snake, so the snake shows.
-        c.fill(m[0], 316, m[2], 132, CARD);
-        c.outline(m[0], 316, m[2], 132, EDGE);
-        centre(c, fonts.t32, 328, "Snake", BODY);
-        centre(c, fonts.t24, 372, "Swipe up, down, left or right to steer.", DIM);
-        centre(c, fonts.t24, 406, "Touch the screen to start.", DIM);
-        return;
-    }
+fn message(s: *const Shown, c: Canvas) void {
+    const m = msgBox(s.phase);
     c.fill(m[0], m[1], m[2], m[3], CARD);
     c.outline(m[0], m[1], m[2], m[3], EDGE);
-    centre(c, fonts.t32, m[1] + 12, "Game over", TEXT);
-    var b: [64]u8 = undefined;
-    const line = std.fmt.bufPrint(&b, "Score {d}    Best here {d}", .{ s.score, s.best }) catch "";
-    centre(c, fonts.t24, m[1] + 52, line, DIM);
-    const bottom = m[1] + m[3] - 36;
-    if (s.has_board) {
-        // The top 10: two columns of 5 (REQ-HOUSE-023).
-        _ = c.text(fonts.t16, m[0] + 24, m[1] + 92, "Best of all tablets", 1, DIM);
-        const bd = &g.board;
-        if (bd.n == 0) _ = c.text(fonts.t24, m[0] + 24, m[1] + 116, "No scores yet.", 1, DIM);
-        for (0..bd.n) |k| {
-            const col: i32 = @intCast(k / 5);
-            const row: i32 = @intCast(k % 5);
-            const x = m[0] + 24 + col * 284;
-            const y = m[1] + 116 + row * 36;
-            var nb: [4]u8 = undefined;
-            const rank = std.fmt.bufPrint(&nb, "{d}.", .{k + 1}) catch "";
-            _ = c.text(fonts.t24, x + 36 - cv.textWidth(fonts.t24, rank, 1), y, rank, 1, DIM);
-            _ = ui.label(c, fonts.t24, x + 44, y, bd.name(k), 168, TEXT, false);
-            const sc = std.fmt.bufPrint(&nb, "{d}", .{bd.scores[k]}) catch "";
-            _ = c.text(fonts.t24, x + 260 - cv.textWidth(fonts.t24, sc, 1), y, sc, 1, if (k == 0) FOOD else TEXT);
-        }
-    } else {
-        const bl = std.fmt.bufPrint(&b, "The best score on this tablet is {d}.", .{s.best}) catch "";
-        centre(c, fonts.t24, m[1] + 160, bl, TEXT);
+    if (s.phase == .ready) {
+        // A smaller box below the snake, so the snake shows.
+        centre(c, fonts.t32, m[1] + 12, "Snake", BODY);
+        centre(c, fonts.t24, m[1] + 56, "Swipe up, down, left or right to steer.", DIM);
+        centre(c, fonts.t24, m[1] + 90, "Touch the screen to start.", DIM);
+        return;
     }
-    centre(c, fonts.t24, bottom, "Touch the screen to play again.", ACCENT);
+    // The best score of this tablet only (REQ-HOUSE-023).
+    centre(c, fonts.t32, m[1] + 16, "Game over", TEXT);
+    var b: [64]u8 = undefined;
+    centre(c, fonts.t24, m[1] + 68, std.fmt.bufPrint(&b, "Score {d}", .{s.score}) catch "", TEXT);
+    centre(c, fonts.t24, m[1] + 104, std.fmt.bufPrint(&b, "Best here {d}", .{s.best}) catch "", BODY);
+    centre(c, fonts.t24, m[1] + m[3] - 44, "Touch the screen to play again.", ACCENT);
 }
 
-/// A game in play, for --png: score 24, a long snake, the best scores 30
-/// and 54.
+/// A game in play, for --png: score 24, a long snake, the best score 30.
 pub fn demo(now_ms: i64) Game {
     var g = Game.init(now_ms, 30);
     g.reset(now_ms);
@@ -560,21 +493,13 @@ pub fn demo(now_ms: i64) Game {
     g.score = @intCast(g.len - start_len);
     g.food = at(20, 10);
     g.grid[g.food] = .food;
-    var bd: Board = .{};
-    bd.add("Hall tablet", 54);
-    g.setBoard(bd);
     return g;
 }
 
-/// The game-over screen, for --png: the top 10 of all tablets.
+/// The game-over screen, for --png: score 24, the best score 30.
 pub fn demoOver(now_ms: i64) Game {
     var g = demo(now_ms);
     g.phase = .over;
-    const names = [_][]const u8{ "Hall tablet", "Flat 3 kitchen", "Lounge", "Nan's tablet", "Hall tablet 2", "Office", "Flat 1", "Landing", "Garage", "Spare room" };
-    const scores = [_]u32{ 54, 41, 37, 30, 26, 19, 15, 12, 8, 3 };
-    var bd: Board = .{};
-    for (names, scores) |n, s| bd.add(n, s);
-    g.setBoard(bd);
     return g;
 }
 
@@ -739,13 +664,16 @@ test "snake: the auto player eats and stays alive for a while" {
     try std.testing.expect(g.score >= 10);
 }
 
-test "snake: the best of all comes from the board, and the score board keeps 10" {
-    var g = Game.init(0, 7);
-    try std.testing.expectEqual(@as(?u32, null), g.allBest());
-    var bd: Board = .{};
-    for (0..12) |k| bd.add("a tablet with a very long name indeed", @intCast(40 - k));
-    try std.testing.expectEqual(@as(usize, Board.max), bd.n);
-    try std.testing.expectEqual(@as(usize, Board.name_max), bd.name(0).len);
-    g.setBoard(bd);
-    try std.testing.expectEqual(@as(?u32, 40), g.allBest());
+test "snake: a lower score does not change the best score (REQ-HOUSE-023)" {
+    var g = Game.init(0, 9);
+    g.reset(0);
+    g.score = 4;
+    var t: i64 = 0;
+    var a: Action = .none;
+    while (a == .none and t < 60_000) {
+        t += 16;
+        a = g.update(&.{}, t);
+    }
+    try std.testing.expectEqual(Action.over, a);
+    try std.testing.expectEqual(@as(u32, 9), g.best);
 }

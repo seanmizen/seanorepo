@@ -12,7 +12,6 @@ import {
 import { type Device, type DeviceStore, isRole, type Role } from './devices';
 import { createRateLimiter } from './rate-limit';
 import type { ReadingStore } from './readings';
-import { GAMES, isGame, type ScoreStore } from './scores';
 
 type LogLevel = 'error' | 'warn' | 'info' | 'debug';
 
@@ -20,7 +19,6 @@ type AppOptions = {
   config: Config;
   readings: ReadingStore;
   devices: DeviceStore;
-  scores: ScoreStore;
   mock?: ReadingStore | null;
   sources?: DashboardDeps['sources'];
   /**
@@ -65,7 +63,6 @@ const buildApp = ({
   config,
   readings,
   devices,
-  scores,
   mock = null,
   sources = null,
   access = null,
@@ -215,49 +212,6 @@ const buildApp = ({
       request.log.info(`device ${device.id} (${device.name}) is at ${ip}`);
     }
     return { ok: true };
-  });
-
-  // The best score of each tablet. The tablet name is the device name. A
-  // kiosk token posts, so a score comes from a tablet of this house
-  // (REQ-HOUSE-023).
-  app.post('/api/house/scores', async (request, reply) => {
-    const device = requireDevice(request, reply, 'kiosk');
-    if (!device) return reply;
-    const { game, score } = (request.body ?? {}) as Record<string, unknown>;
-    if (!isGame(game)) {
-      return reply
-        .code(400)
-        .send({ error: `game must be: ${Object.keys(GAMES).join(', ')}.` });
-    }
-    if (
-      typeof score !== 'number' ||
-      !Number.isInteger(score) ||
-      score < 0 ||
-      score > GAMES[game]
-    ) {
-      return reply
-        .code(400)
-        .send({ error: `score must be a whole number, 0 to ${GAMES[game]}.` });
-    }
-    const best = scores.add(
-      { house, game, deviceId: device.id, name: device.name },
-      score,
-      now(),
-    );
-    request.log.debug(`device ${device.id} scored ${score} at ${game}`);
-    return reply.code(201).send({ ok: true, best });
-  });
-
-  // The top 10 of a game: the names and scores only, so no token. A tablet
-  // with no token can show it too (REQ-HOUSE-023).
-  app.get('/api/house/scores', async (request, reply) => {
-    const { game } = request.query as { game?: string };
-    if (!isGame(game)) {
-      return reply
-        .code(400)
-        .send({ error: `game must be: ${Object.keys(GAMES).join(', ')}.` });
-    }
-    return { game, scores: scores.top(house, game) };
   });
 
   // A new device exchanges its one-time code for its token (REQ-HOUSE-006).

@@ -30,9 +30,8 @@
 //! REQ-HOUSE-022) and About. Wi-Fi setup also opens by itself when
 //! /tmp/wifi-state is not "ok" (init writes it).
 //!
-//! Snake keeps this tablet's best score in --best-file. With a token, the
-//! panel posts each score at the end of a game and shows the top 10 of all
-//! tablets (REQ-HOUSE-023).
+//! Snake keeps this tablet's best score in --best-file. No score goes to a
+//! server (REQ-HOUSE-023).
 
 const std = @import("std");
 const linux = std.os.linux;
@@ -694,7 +693,7 @@ fn blit(fb: Fb, back: []const u32) void {
     for (0..rows) |y| @memcpy(fb.mem[y * @as(usize, @intCast(fb.stride)) ..][0..cols], back[y * view.W ..][0..cols]);
 }
 
-// ---- Snake: the best score and the score board ---------------------------------
+// ---- Snake: the best score of this tablet -------------------------------------
 
 /// This tablet's best Snake score, from `path`. 0 when there is no file.
 fn readBest(path: [:0]const u8) u32 {
@@ -715,54 +714,6 @@ fn writeBest(path: [:0]const u8, v: u32) void {
         return;
     }
     if (linux.errno(linux.rename(tmp, path)) != .SUCCESS) std.debug.print("house-panel: snake: cannot rename {s}\n", .{tmp});
-}
-
-/// Post a score to the server (REQ-HOUSE-023). Only with a token: the
-/// route needs a kiosk token.
-fn postScore(client: *std.http.Client, src: *const Source, score: u32) void {
-    const b = src.base orelse return;
-    const auth = src.auth orelse return;
-    var ub: [320]u8 = undefined;
-    const u = std.fmt.bufPrint(&ub, "{s}/api/house/scores", .{b}) catch return;
-    var pb: [64]u8 = undefined;
-    const body = std.fmt.bufPrint(&pb, "{{\"game\":\"snake\",\"score\":{d}}}", .{score}) catch return;
-    var sink: [256]u8 = undefined;
-    var w: std.Io.Writer = .fixed(&sink);
-    const res = client.fetch(.{
-        .location = .{ .url = u },
-        .method = .POST,
-        .payload = body,
-        .response_writer = &w,
-        .headers = .{ .authorization = .{ .override = auth }, .content_type = .{ .override = "application/json" } },
-    }) catch |err| {
-        std.debug.print("house-panel: snake: post failed: {s}\n", .{@errorName(err)});
-        return;
-    };
-    std.debug.print("house-panel: snake: post {d}: {d}\n", .{ score, @backingInt(res.status) });
-}
-
-/// The top 10 of all tablets (GET /api/house/scores?game=snake). The read
-/// needs no token, so a tablet in trains-only mode shows the board too. It
-/// posts no score (REQ-HOUSE-023).
-fn fetchBoard(gpa: std.mem.Allocator, client: *std.http.Client, src: *const Source) ?snake.Board {
-    const b = src.base orelse return null;
-    var ub: [320]u8 = undefined;
-    const u = std.fmt.bufPrint(&ub, "{s}/api/house/scores?game=snake", .{b}) catch return null;
-    var arena = std.heap.ArenaAllocator.init(gpa);
-    defer arena.deinit();
-    const a = arena.allocator();
-    var aw: std.Io.Writer.Allocating = .init(a);
-    const res = client.fetch(.{ .location = .{ .url = u }, .response_writer = &aw.writer }) catch |err| {
-        std.debug.print("house-panel: snake: board failed: {s}\n", .{@errorName(err)});
-        return null;
-    };
-    if (res.status != .ok) return null;
-    const Row = struct { name: []const u8, score: u32 };
-    const Reply = struct { scores: []const Row };
-    const r = std.json.parseFromSliceLeaky(Reply, a, aw.written(), .{ .ignore_unknown_fields = true }) catch return null;
-    var bd: snake.Board = .{};
-    for (r.scores) |row| bd.add(row.name, row.score);
-    return bd;
 }
 
 fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_path: [:0]const u8, version: []const u8, best_file: [:0]const u8) !void {
@@ -806,9 +757,6 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
     var mn: ?menu.Menu = null;
     var game: ?pong.Game = null;
     var sn: ?snake.Game = null;
-    // Snake does its network calls after a frame is on the screen.
-    var post_score: ?u32 = null;
-    var want_board = false;
     var su_from_menu = false;
 
     while (true) {
@@ -856,24 +804,14 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
                 },
                 .over => {
                     std.debug.print("house-panel: snake: over, score {d}\n", .{g.score});
+                    // The best score stays on the tablet (REQ-HOUSE-023).
                     if (g.best > best) writeBest(best_file, g.best);
-                    if (src.auth != null) post_score = g.score;
                 },
                 .none => {},
             }
             var rects: [16][4]i32 = undefined;
             const k = g.drawChanged(c, &rects);
             for (rects[0..k]) |r| blitRect(fb, back, r);
-            // The game-over screen is on the screen: now post and fetch.
-            if (post_score) |sc| {
-                post_score = null;
-                postScore(client, src, sc);
-                want_board = true;
-            }
-            if (want_board) {
-                want_board = false;
-                if (fetchBoard(gpa, client, src)) |bd| g.setBoard(bd);
-            }
             sleepMs(@intCast(std.math.clamp(frame_ms - (nowMs() - ms), 1, frame_ms)));
             continue;
         }
@@ -986,7 +924,6 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
                         sn = snake.Game.init(ms, readBest(best_file));
                         sn.?.drawAll(c);
                         blit(fb, back);
-                        want_board = src.auth != null;
                         std.debug.print("house-panel: snake\n", .{});
                         break;
                     },

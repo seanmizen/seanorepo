@@ -438,24 +438,21 @@ the same for each house in the area, so they do not.
   - Demonstration — `house-panel --bench`, and a PNG with `--screen snake` and `--screen snake-over`
 - **Relations:** amends REQ-HOUSE-019
 
-## REQ-HOUSE-023 — A Snake score board for all tablets
+## REQ-HOUSE-023 — The Snake best score stays on the tablet
 
 - **Status:** active
 - **Source:** sean
-- **Origin:** #1330
+- **Origin:** #1333
 - **Type:** functional
 - **Priority:** P3
-- **Statement:** The house backend shall keep the best Snake score of each
-  kiosk device, and give the top 10 (name and score) with no token.
-- **Rationale:** Sean wants a high score that neighbours can brag about. A
-  kiosk token posts the score (`POST /api/house/scores`), so each score
-  comes from a paired tablet, and the name is the device name. The board
-  has names and scores only, so the read needs no token. A score over 1000
-  is not from a real game (the grid has 512 cells), so the answer is 400. The
-  panel posts at the end of each game when it has a token, and shows the
-  top 10 on the game-over screen. A tablet with no token shows only its
-  own best.
+- **Statement:** The house panel shall keep the Snake best score on the
+  tablet only, and send no score to a server.
+- **Rationale:** Sean does not want device names or scores on a server, or
+  readable by other persons. The tablet keeps its best score in
+  `--best-file` (`/cfg/snake-best`). A tablet with no `/cfg` (a tablet
+  that starts from SD) forgets its best score when it restarts.
 - **Verification:**
-  - Test — `apps/house/house-be/src/house.test.ts` › "the score board (REQ-HOUSE-023)"
+  - Inspection — `apps/house/panel/src/main.zig` and `apps/house/panel/src/snake.zig`: Snake makes no HTTP call
+  - Test — `apps/house/panel/src/snake.zig` › "snake: a lower score does not change the best score (REQ-HOUSE-023)"
   - Demonstration — a PNG with `--screen snake-over`
 - **Relations:** depends-on REQ-HOUSE-022
