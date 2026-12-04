@@ -37,8 +37,13 @@ t() { ssh -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=no -o U
 
 say "$HOST: $(t 'hostname; cat /etc/netthings-version' | tr '\n' ' ')" || die "cannot SSH to root@$HOST"
 t '. /bin/nt-nand; layout_ok' || die "$HOST has a different NAND layout: install it with install.sh"
+# A trial boot that nt-promote has made kernel-a is the known-good image:
+# an update can go on. A trial boot with no promote yet must finish first.
 case $(t 'cat /proc/cmdline') in
-*nt.boot=try*) die "$HOST is in a trial boot now: wait for the promote, then try again" ;;
+*nt.boot=try*)
+	t 'grep -q "is now kernel-a" /tmp/initlog' ||
+		die "$HOST is in a trial boot now: wait for the promote, then try again"
+	;;
 esac
 
 say "copy $(basename "$IMAGE") ($(stat -c %s "$IMAGE") bytes)"
