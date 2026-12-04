@@ -22,6 +22,7 @@
 | [`REQ-HOUSE-015`](house.md#req-house-015--the-web-dashboard-shows-the-readings-of-each-room) | The web dashboard shows the readings of each room | active | functional | P2 | sean |
 | [`REQ-HOUSE-016`](house.md#req-house-016--the-panel-view-opens-as-a-popup-of-800x480) | The panel view opens as a popup of 800x480 | active | functional | P3 | sean |
 | [`REQ-HOUSE-017`](house.md#req-house-017--compact-y-axes-with-round-steps) | Compact y axes with round steps | active | constraint | P3 | sean |
+| [`REQ-HOUSE-018`](house.md#req-house-018--the-panel-header-shows-the-image-version-and-a-settings-cog) | The panel header shows the image version and a settings cog | active | functional | P1 | sean |
 
 ## Dependency graph
 
@@ -44,6 +45,7 @@ graph TD
   REQ_HOUSE_015["REQ-HOUSE-015<br/>The web dashboard shows the readings of each room"]
   REQ_HOUSE_016["REQ-HOUSE-016<br/>The panel view opens as a popup of 800x480"]
   REQ_HOUSE_017["REQ-HOUSE-017<br/>Compact y axes with round steps"]
+  REQ_HOUSE_018["REQ-HOUSE-018<br/>The panel header shows the image version and a settings cog"]
   REQ_HOUSE_003 -->|depends-on| REQ_HOUSE_002
   REQ_HOUSE_006 -->|depends-on| REQ_HOUSE_004
   REQ_HOUSE_011 -->|amended-by| REQ_HOUSE_013
@@ -51,8 +53,10 @@ graph TD
   REQ_HOUSE_012 -->|amended-by| REQ_HOUSE_013
   REQ_HOUSE_013 -->|amends| REQ_HOUSE_011
   REQ_HOUSE_013 -->|amends| REQ_HOUSE_012
+  REQ_HOUSE_013 -->|amended-by| REQ_HOUSE_018
   REQ_HOUSE_015 -->|depends-on| REQ_HOUSE_007
   REQ_HOUSE_016 -->|depends-on| REQ_HOUSE_010
+  REQ_HOUSE_018 -->|amends| REQ_HOUSE_013
 ```
 
 ## Derived reverse links

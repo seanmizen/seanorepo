@@ -71,3 +71,20 @@ settings on its NAND. One script installs a tablet from a PC.
   power cut at any time leaves a kernel that boots.
 - **Verification:** Inspection — `utils/netthings/initramfs/nt-promote`
 - **Relations:** none
+
+## REQ-NETTHINGS-007 — The image version is a semver from a git tag
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1317
+- **Type:** constraint
+- **Priority:** P1
+- **Statement:** The netthings image shall carry a semver version from the
+  newest `netthings-v*` git tag in `/etc/netthings-version`.
+- **Rationale:** Sean wants semver. A tag marks a tablet release, so pushes
+  that do not concern the tablets make no new version. A build after the
+  tag shows the count of commits after it (`v0.1.0+3`), and a build with
+  local changes shows `+dirty`.
+- **Verification:** Inspection — `utils/netthings/build.sh`,
+  `utils/netthings/initramfs/build-initramfs.sh`
+- **Relations:** none

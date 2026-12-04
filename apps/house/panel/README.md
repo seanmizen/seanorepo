@@ -27,7 +27,12 @@ zig build -Dtarget=arm-linux-musleabihf -Dcpu=cortex_a7 -Doptimize=small   # the
 zig build wasm -Doptimize=small            # zig-out/web/house-panel.wasm
 zig-out/bin/house-panel --png out.png --url http://127.0.0.1:4131/api/house/public
 zig-out/bin/house-panel --png out.png --auto --page 2 --url ...  # the auto button on, the third metric
+zig-out/bin/house-panel --png out.png --version v0.1.0 --url ...  # the version line under the status
 ```
+
+On a tablet the panel reads the version from `/etc/netthings-version`
+(REQ-HOUSE-018). The WASM view shows no version line. The cog at the right
+end of the header opens the settings (Wi-Fi setup today) on the tablet.
 
 `yarn workspace house wasm` builds the WebAssembly and copies it to
 `../public/`. The Docker build makes its own copy.

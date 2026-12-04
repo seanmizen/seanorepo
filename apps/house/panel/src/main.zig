@@ -6,7 +6,7 @@
 //!                                               kiosk token, the dashboard;
 //!                                               with none, the public view
 //!   house-panel --png out.png [--url URL]       draw one frame to a PNG
-//!               [--page N] [--district N] [--auto]
+//!               [--page N] [--district N] [--auto] [--version v0.1.0]
 //!
 //!   house-panel --png out.png --setup list|entry|other|connecting|ok|fail [--scroll N]
 //!                                               draw a Wi-Fi setup screen
@@ -18,7 +18,8 @@
 //! (REQ-HOUSE-012). Auto mode is off at the start (REQ-HOUSE-013).
 //!
 //! Wi-Fi setup (setup.zig) opens by itself when /tmp/wifi-state is not "ok"
-//! (init writes it), or with a long press (2 s) on the status corner.
+//! (init writes it), with a tap on the cog (top right), or with a long press
+//! (2 s) on the status corner.
 
 const std = @import("std");
 const linux = std.os.linux;
@@ -93,6 +94,10 @@ pub fn main(init: std.process.Init) !void {
     var png_auto = false;
     var setup_demo: ?[]const u8 = null;
     var demo_scroll: i32 = 0;
+    // The image version, for the header (REQ-HOUSE-018). --version overrides
+    // /etc/netthings-version (for a PC run or a PNG check).
+    var ver_buf: [256]u8 = undefined;
+    var version: []const u8 = view.versionFrom(readSmall("/etc/netthings-version", &ver_buf) orelse "");
     var i: usize = 1;
     while (i < args.len) : (i += 1) {
         const a = args[i];
@@ -117,6 +122,9 @@ pub fn main(init: std.process.Init) !void {
         } else if (i + 1 < args.len and std.mem.eql(u8, a, "--district")) {
             i += 1;
             png_district = std.fmt.parseInt(usize, args[i], 10) catch 0;
+        } else if (i + 1 < args.len and std.mem.eql(u8, a, "--version")) {
+            i += 1;
+            version = args[i];
         } else if (std.mem.eql(u8, a, "--auto")) {
             png_auto = true;
         } else if (i + 1 < args.len and std.mem.eql(u8, a, "--setup")) {
@@ -151,7 +159,7 @@ pub fn main(init: std.process.Init) !void {
         var pixels: [view.W * view.H]u32 = undefined;
         const c: cv.Canvas = .{ .pixels = &pixels, .width = view.W, .height = view.H, .stride = view.W };
         const local = data.dash.now + @as(i64, data.dash.tz_offset_min) * 60;
-        view.draw(c, &data.dash, .{ .local_s = local, .server_now = data.dash.now, .data_age_s = 0, .page = .{ png_page, png_page, png_page }, .district = png_district, .auto = png_auto });
+        view.draw(c, &data.dash, .{ .local_s = local, .server_now = data.dash.now, .data_age_s = 0, .page = .{ png_page, png_page, png_page }, .district = png_district, .auto = png_auto, .version = version });
         var aw: std.Io.Writer.Allocating = .init(gpa);
         defer aw.deinit();
         try png.write(&aw.writer, &pixels, view.W, view.H, view.W);
@@ -159,7 +167,7 @@ pub fn main(init: std.process.Init) !void {
         return;
     }
 
-    try runPanel(gpa, &client, &src, fb_path);
+    try runPanel(gpa, &client, &src, fb_path, version);
 }
 
 fn fetch(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source) !Data {
@@ -459,7 +467,7 @@ fn blit(fb: Fb, back: []const u32) void {
     for (0..rows) |y| @memcpy(fb.mem[y * @as(usize, @intCast(fb.stride)) ..][0..cols], back[y * view.W ..][0..cols]);
 }
 
-fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_path: [:0]const u8) !void {
+fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_path: [:0]const u8, version: []const u8) !void {
     const fb = try openFb(fb_path);
     const back = try gpa.alloc(u32, @intCast(view.W * view.H));
     const c: cv.Canvas = .{ .pixels = back, .width = view.W, .height = view.H, .stride = view.W };
@@ -594,6 +602,13 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
             press_ms = null;
             std.debug.print("house-panel: tap {d},{d}\n", .{ t[0], t[1] });
             dirty = true;
+            if (view.hitCog(t[0], t[1])) {
+                // The cog opens the settings: Wi-Fi setup for now
+                // (REQ-HOUSE-018).
+                su = openSetup();
+                std.debug.print("house-panel: cog: setup\n", .{});
+                continue;
+            }
             if (view.hitAutoButton(t[0], t[1])) {
                 auto = !auto;
                 step = 0;
@@ -619,7 +634,7 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
 
         if (dirty or now != last_drawn) {
             last_drawn = now;
-            var st: view.State = .{ .local_s = 0, .page = page, .district = district, .auto = auto };
+            var st: view.State = .{ .local_s = 0, .page = page, .district = district, .auto = auto, .version = version };
             var dp: ?*const model.Dashboard = null;
             if (data) |*d| {
                 st.local_s = d.dash.now + (now - d.at) + @as(i64, d.dash.tz_offset_min) * 60;

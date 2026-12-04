@@ -30,8 +30,14 @@ rm -f "$O/image-authorized_keys"
 
 say() { echo "== build.sh: $* ($(date +%T))"; }
 # indocker SCRIPT: run SCRIPT in debian:trixie, then give the files back to us.
+# The image version, semver from the newest netthings-v* tag
+# (REQ-NETTHINGS-007): "v0.1.0" on the tag, "v0.1.0+3" three commits after
+# it, "v0.0.0+dev" with no tag. "+dirty" when the tree has changes.
+NT_SEMVER=$(git -C "$N" describe --tags --match 'netthings-v*' --dirty=+dirty 2>/dev/null || echo netthings-v0.0.0+dev)
+NT_SEMVER=${NT_SEMVER#netthings-}
+NT_SEMVER=$(echo "$NT_SEMVER" | sed -E 's/^(v[0-9]+\.[0-9]+\.[0-9]+)-([0-9]+)-g[0-9a-f]+/\1+\2/')
 indocker() {
-	docker run --rm -v "$N":/n:ro -v "$C":/c -v "$O":/o debian:trixie \
+	docker run --rm -e NT_SEMVER="$NT_SEMVER" -v "$N":/n:ro -v "$C":/c -v "$O":/o debian:trixie \
 		bash -c "/n/$1; rc=\$?; chown -R $(id -u):$(id -g) /c /o; exit \$rc"
 }
 

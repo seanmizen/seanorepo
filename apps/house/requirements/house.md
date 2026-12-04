@@ -230,12 +230,13 @@ the same for each house in the area, so they do not.
 - **Rationale:** Sean wants the screen to stay where he leaves it. Before,
   the pages turned by themselves, and a tap stopped them for 60 s only. Now
   only the auto button starts auto mode. The button or a tap on a box
-  stops it. The button shows a play mark and "auto", or
-  pause bars and "pause". The tablet and the WASM view use the same rules.
+  stops it. The button shows a play mark (auto) or
+  pause bars (pause), with no word (REQ-HOUSE-018). The tablet and the WASM view use the same rules.
 - **Verification:** Inspection — `apps/house/panel/src/main.zig` (`runPanel`), `apps/house/panel/src/view.zig` (`header`), `apps/house/src/PanelView.tsx`
 - **Relations:**
   - amends REQ-HOUSE-011
   - amends REQ-HOUSE-012
+  - amended-by REQ-HOUSE-018
 
 ## REQ-HOUSE-014 — The metrics of the Sensirion SEN6x
 
@@ -321,3 +322,22 @@ the same for each house in the area, so they do not.
   steps, so the top and bottom lines have labels.
 - **Verification:** Inspection — `apps/house/panel/src/view.zig` (`Axis`, `graph`), `apps/house/src/RoomPage.tsx` (`yAxisWidth`)
 - **Relations:** none
+
+## REQ-HOUSE-018 — The panel header shows the image version and a settings cog
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1317
+- **Type:** functional
+- **Priority:** P1
+- **Statement:** The house panel shall show the image version (semver) under
+  the status in the top-right corner, and a cog at the right end of the
+  header that opens the settings.
+- **Rationale:** Sean must see which version each tablet runs, to check an
+  update from across the room. There is room for 7 characters between the
+  auto button (now an icon only) and the cog. The cog replaces the hidden
+  long press as the way to the settings (Wi-Fi setup until the settings
+  menu exists). A PC run shows the version only with `--version`.
+- **Verification:** Test — the versionFrom test in
+  `apps/house/panel/src/view.zig`, and a PNG with `--version v0.1.0`
+- **Relations:** amends REQ-HOUSE-013
