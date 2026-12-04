@@ -10,6 +10,10 @@
 //!
 //!   house-panel --png out.png --setup list|entry|other|connecting|ok|fail [--scroll N]
 //!                                               draw a Wi-Fi setup screen
+//!   house-panel --png out.png --screen menu|about|pong|pong-start [--version v0.1.0]
+//!                                               draw the settings menu, the
+//!                                               About screen or a Pong frame
+//!   house-panel --bench                         time the Pong frames
 //!
 //! A tap on a room card shows that card's next metric, and a tap on the
 //! District box shows its next page (REQ-HOUSE-011). The auto button (top
@@ -17,9 +21,10 @@
 //! District box turn to their next page every `rotate_s` seconds
 //! (REQ-HOUSE-012). Auto mode is off at the start (REQ-HOUSE-013).
 //!
-//! Wi-Fi setup (setup.zig) opens by itself when /tmp/wifi-state is not "ok"
-//! (init writes it), with a tap on the cog (top right), or with a long press
-//! (2 s) on the status corner.
+//! A tap on the cog (top right), or a long press (2 s) on the status corner,
+//! opens the settings menu (menu.zig, REQ-HOUSE-019). From the menu: Wi-Fi
+//! setup (setup.zig), Pong (pong.zig, REQ-HOUSE-020) and About. Wi-Fi setup
+//! also opens by itself when /tmp/wifi-state is not "ok" (init writes it).
 
 const std = @import("std");
 const linux = std.os.linux;
@@ -28,11 +33,16 @@ const model = @import("model.zig");
 const view = @import("view.zig");
 const png = @import("png.zig");
 const setup = @import("setup.zig");
+const menu = @import("menu.zig");
+const pong = @import("pong.zig");
 
 const fetch_every_s = 30;
 const rotate_s = 12;
 const long_press_ms = 2000;
-/// The status corner (top right): a long press there opens Wi-Fi setup.
+/// Pong draws a frame every 16 ms (60 per second) when a frame costs
+/// less than that (REQ-HOUSE-020).
+const frame_ms = 16;
+/// The status corner (top right): a long press there opens the settings menu.
 const status_corner = [4]i32{ 690, 0, 110, 48 };
 
 /// Where the panel gets its JSON. With `base`, the URL comes from the token:
@@ -94,6 +104,8 @@ pub fn main(init: std.process.Init) !void {
     var png_auto = false;
     var setup_demo: ?[]const u8 = null;
     var demo_scroll: i32 = 0;
+    var screen_demo: ?[]const u8 = null;
+    var bench = false;
     // The image version, for the header (REQ-HOUSE-018). --version overrides
     // /etc/netthings-version (for a PC run or a PNG check).
     var ver_buf: [256]u8 = undefined;
@@ -130,6 +142,11 @@ pub fn main(init: std.process.Init) !void {
         } else if (i + 1 < args.len and std.mem.eql(u8, a, "--setup")) {
             i += 1;
             setup_demo = args[i];
+        } else if (i + 1 < args.len and std.mem.eql(u8, a, "--screen")) {
+            i += 1;
+            screen_demo = args[i];
+        } else if (std.mem.eql(u8, a, "--bench")) {
+            bench = true;
         } else if (i + 1 < args.len and std.mem.eql(u8, a, "--scroll")) {
             i += 1;
             demo_scroll = std.fmt.parseInt(i32, args[i], 10) catch 0;
@@ -140,6 +157,35 @@ pub fn main(init: std.process.Init) !void {
     defer client.deinit();
     var src: Source = .{ .url = url };
     if (base) |b| src.init(b, token_file.ptr);
+
+    if (bench) return benchPong(gpa);
+
+    if (png_out) |out| if (screen_demo) |which| {
+        var pixels: [view.W * view.H]u32 = undefined;
+        const c: cv.Canvas = .{ .pixels = &pixels, .width = view.W, .height = view.H, .stride = view.W };
+        if (std.mem.eql(u8, which, "pong")) {
+            var g = pong.demo(0);
+            g.drawAll(c, 0);
+        } else if (std.mem.eql(u8, which, "pong-start")) {
+            var g = pong.Game.init(0);
+            g.drawAll(c, 0);
+        } else {
+            var info: menu.Info = .{};
+            info.name.set("netthings-1");
+            info.version.set(version);
+            info.image.set("netthings v0.1.1 2026-12-04T18:00Z kernel 6.12.118-bootmap");
+            info.ip.set("10.9.8.154");
+            info.ssid.set("mojodojo");
+            var m = menu.Menu.open(info, 0);
+            if (std.mem.eql(u8, which, "about")) m.screen = .about;
+            menu.draw(&m, c);
+        }
+        var aw: std.Io.Writer.Allocating = .init(gpa);
+        defer aw.deinit();
+        try png.write(&aw.writer, &pixels, view.W, view.H, view.W);
+        try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = out, .data = aw.written() });
+        return;
+    };
 
     if (png_out) |out| if (setup_demo) |which| {
         var pixels: [view.W * view.H]u32 = undefined;
@@ -168,6 +214,46 @@ pub fn main(init: std.process.Init) !void {
     }
 
     try runPanel(gpa, &client, &src, fb_path, version);
+}
+
+/// Time Pong frames on this machine: a full draw, and the areas that change
+/// (the tablet's way). Both sides play by themselves. The copy to the
+/// framebuffer is a memcpy to a second buffer here.
+fn benchPong(gpa: std.mem.Allocator) !void {
+    const back = try gpa.alloc(u32, view.W * view.H);
+    defer gpa.free(back);
+    const front = try gpa.alloc(u32, view.W * view.H);
+    defer gpa.free(front);
+    const c: cv.Canvas = .{ .pixels = back, .width = view.W, .height = view.H, .stride = view.W };
+    const fb: Fb = .{ .mem = front, .width = view.W, .height = view.H, .stride = view.W };
+    const frames = 2000;
+    var g = pong.Game.init(0);
+    _ = g.update(&.{.{ .id = 1, .x = 10, .y = 200 }}, 0);
+    g.drawAll(c, 0);
+    var t0 = nowNs();
+    var px: u64 = 0;
+    var k: i64 = 1;
+    while (k <= frames) : (k += 1) {
+        const t = 4000 + k * 16;
+        _ = g.update(&.{}, t);
+        var rects: [8][4]i32 = undefined;
+        const n = g.drawChanged(c, t, &rects);
+        for (rects[0..n]) |r| {
+            blitRect(fb, back, r);
+            px += @intCast(r[2] * r[3]);
+        }
+    }
+    const changed = nowNs() - t0;
+    t0 = nowNs();
+    k = 1;
+    while (k <= frames) : (k += 1) {
+        const t = 4000 + (frames + k) * 16;
+        _ = g.update(&.{}, t);
+        g.drawAll(c, t);
+        blit(fb, back);
+    }
+    const full = nowNs() - t0;
+    std.debug.print("pong: {d} frames. changed areas: {d} us/frame, {d} px/frame. full frame: {d} us/frame.\n", .{ frames, @divTrunc(changed, frames * 1000), px / frames, @divTrunc(full, frames * 1000) });
 }
 
 fn fetch(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source) !Data {
@@ -254,6 +340,12 @@ fn nowMs() i64 {
     return @as(i64, @intCast(ts.sec)) * 1000 + @divTrunc(@as(i64, @intCast(ts.nsec)), 1_000_000);
 }
 
+fn nowNs() i64 {
+    var ts: linux.timespec = undefined;
+    _ = linux.clock_gettime(.MONOTONIC, &ts);
+    return @as(i64, @intCast(ts.sec)) * 1_000_000_000 + @as(i64, @intCast(ts.nsec));
+}
+
 fn nowS() i64 {
     var ts: linux.timespec = undefined;
     _ = linux.clock_gettime(.MONOTONIC, &ts);
@@ -332,7 +424,17 @@ const Pointer = struct {
     /// The finger is on the screen (BTN_TOUCH), now and at the last report.
     btn: bool = false,
     was: bool = false,
+    /// Multi-touch (protocol B): one slot for each finger. The silead
+    /// driver (gsl1680) gives up to 5. `id` is -1 when the slot is empty.
+    slot: usize = 0,
+    slots: [pong.max_contacts]Slot = @splat(.{}),
+    /// The device sent ABS_MT_TRACKING_ID: the slots are good.
+    mt: bool = false,
+    /// With no multi-touch: a new id for each press.
+    press_id: i32 = 0,
 };
+
+const Slot = struct { id: i32 = -1, pos: [2]i32 = .{ 0, 0 } };
 
 /// What one read of a pointer saw, in screen pixels. A quick tap can give
 /// a down and an up in the same read: the down comes first.
@@ -381,12 +483,24 @@ fn pollTouch(p: *Pointer, w: i32, h: i32) Touch {
             if (e.type == 3 and (e.code == 0 or e.code == 0x35)) p.pos[0] = e.value;
             if (e.type == 3 and (e.code == 1 or e.code == 0x36)) p.pos[1] = e.value;
             if (e.type == 1 and (e.code == 0x14a or e.code == 0x110)) p.btn = e.value != 0;
+            // ABS_MT_SLOT, ABS_MT_TRACKING_ID and the position of the slot.
+            if (e.type == 3 and e.code == 0x2f) p.slot = @intCast(std.math.clamp(e.value, 0, pong.max_contacts));
+            if (e.type == 3 and p.slot < pong.max_contacts) switch (e.code) {
+                0x39 => {
+                    p.slots[p.slot].id = e.value;
+                    p.mt = true;
+                },
+                0x35 => p.slots[p.slot].pos[0] = e.value,
+                0x36 => p.slots[p.slot].pos[1] = e.value,
+                else => {},
+            };
             if (e.type == 0 and e.code == 0) {
                 const at: [2]i32 = .{
                     @divTrunc((p.pos[0] - p.min[0]) * w, p.max[0] - p.min[0] + 1),
                     @divTrunc((p.pos[1] - p.min[1]) * h, p.max[1] - p.min[1] + 1),
                 };
                 if (p.btn and !p.was) {
+                    p.press_id +%= 1;
                     t.down = at;
                 } else if (!p.btn and p.was) {
                     t.up = at;
@@ -396,6 +510,28 @@ fn pollTouch(p: *Pointer, w: i32, h: i32) Touch {
         }
     }
     return t;
+}
+
+/// The fingers on the screen now, in screen pixels. Without multi-touch,
+/// the one pointer.
+fn contacts(p: *const Pointer, w: i32, h: i32, out: []pong.Contact) usize {
+    var n: usize = 0;
+    if (!p.mt) {
+        if (!p.btn or out.len == 0) return 0;
+        out[0] = .{ .id = p.press_id, .x = scale(p, 0, p.pos[0], w), .y = scale(p, 1, p.pos[1], h) };
+        return 1;
+    }
+    for (p.slots, 0..) |sl, k| {
+        if (sl.id < 0 or n == out.len) continue;
+        // The slot number keeps the ids of two pointers apart.
+        out[n] = .{ .id = sl.id * 8 + @as(i32, @intCast(k)), .x = scale(p, 0, sl.pos[0], w), .y = scale(p, 1, sl.pos[1], h) };
+        n += 1;
+    }
+    return n;
+}
+
+fn scale(p: *const Pointer, ax: usize, v: i32, size: i32) i32 {
+    return @divTrunc((v - p.min[ax]) * size, p.max[ax] - p.min[ax] + 1);
 }
 
 // ---- Wi-Fi setup: the processes and files -----------------------------------------
@@ -461,6 +597,29 @@ fn openSetup() setup.Setup {
 // ---- main loop ----------------------------------------------------------------
 
 /// Copy to the framebuffer, row by row (its stride may differ).
+fn blitRect(fb: Fb, back: []const u32, r: [4]i32) void {
+    const x0: usize = @intCast(std.math.clamp(r[0], 0, @min(fb.width, view.W)));
+    const x1: usize = @intCast(std.math.clamp(r[0] + r[2], 0, @min(fb.width, view.W)));
+    const y0: usize = @intCast(std.math.clamp(r[1], 0, @min(fb.height, view.H)));
+    const y1: usize = @intCast(std.math.clamp(r[1] + r[3], 0, @min(fb.height, view.H)));
+    if (x0 >= x1) return;
+    for (y0..y1) |y| @memcpy(fb.mem[y * @as(usize, @intCast(fb.stride)) + x0 ..][0 .. x1 - x0], back[y * view.W + x0 ..][0 .. x1 - x0]);
+}
+
+/// The settings menu, with what its rows and About show now.
+fn openMenu(src: *const Source, version: []const u8, now_ms: i64) menu.Menu {
+    var info: menu.Info = .{};
+    var un: linux.utsname = undefined;
+    if (linux.errno(linux.uname(&un)) == .SUCCESS) info.name.set(std.mem.sliceTo(&un.nodename, 0));
+    info.version.set(version);
+    var b: [256]u8 = undefined;
+    if (readSmall("/etc/netthings-version", &b)) |v| info.image.set(v[0 .. std.mem.indexOfScalar(u8, v, '\n') orelse v.len]);
+    if (readSmall("/tmp/wifi-ip", &b)) |v| info.ip.set(v);
+    if (readSmall("/tmp/wifi-ssid", &b)) |v| info.ssid.set(v);
+    info.trains_only = src.auth == null;
+    return menu.Menu.open(info, now_ms);
+}
+
 fn blit(fb: Fb, back: []const u32) void {
     const rows: usize = @intCast(@min(fb.height, view.H));
     const cols: usize = @intCast(@min(fb.width, view.W));
@@ -503,8 +662,37 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
         };
     }
     var press_ms: ?i64 = null;
+    // The settings menu, and Pong. Wi-Fi setup goes back to the menu when
+    // the menu opened it.
+    var mn: ?menu.Menu = null;
+    var game: ?pong.Game = null;
+    var su_from_menu = false;
 
     while (true) {
+        // Pong first: it skips the fetch, which can stop the loop for
+        // seconds. The panel fetches when the game ends.
+        if (game) |*g| {
+            const ms = nowMs();
+            var cs: [pong.max_contacts]pong.Contact = undefined;
+            var n: usize = 0;
+            for (ptrs[0..nptr]) |*p| {
+                _ = pollTouch(p, view.W, view.H);
+                n += contacts(p, view.W, view.H, cs[n..]);
+            }
+            if (g.update(cs[0..n], ms) == .exit) {
+                game = null;
+                last_try = -1000;
+                last_drawn = -1;
+                std.debug.print("house-panel: pong: exit\n", .{});
+                continue;
+            }
+            var rects: [8][4]i32 = undefined;
+            const k = g.drawChanged(c, ms, &rects);
+            for (rects[0..k]) |r| blitRect(fb, back, r);
+            sleepMs(@intCast(std.math.clamp(frame_ms - (nowMs() - ms), 1, frame_ms)));
+            continue;
+        }
+
         const now = nowS();
         var dirty = false;
 
@@ -558,6 +746,8 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
                     .close => {
                         su = null;
                         last_try = -1000; // fetch now: the network may be new
+                        if (su_from_menu) mn = openMenu(src, version, ms);
+                        su_from_menu = false;
                         break;
                     },
                     .rescan => startScan(x),
@@ -581,10 +771,51 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
             dirty = true;
         }
 
+        if (mn) |*m| {
+            for (ptrs[0..nptr]) |*p| {
+                const t = pollTouch(p, view.W, view.H);
+                if (t.down) |d| m.press(d[0], d[1], ms);
+                if (t.move) |mv| m.move(mv[0], mv[1], ms);
+                if (t.up) |u| switch (m.release(u[0], u[1], ms)) {
+                    .none => {},
+                    .close => {
+                        mn = null;
+                        break;
+                    },
+                    .wifi => {
+                        mn = null;
+                        su = openSetup();
+                        su_from_menu = true;
+                        break;
+                    },
+                    .pong => {
+                        mn = null;
+                        game = pong.Game.init(ms);
+                        game.?.drawAll(c, ms);
+                        blit(fb, back);
+                        std.debug.print("house-panel: pong\n", .{});
+                        break;
+                    },
+                };
+            }
+            if (mn) |*m2| {
+                if (m2.idle(ms)) {
+                    mn = null;
+                } else {
+                    menu.draw(m2, c);
+                    blit(fb, back);
+                    sleepMs(50);
+                    continue;
+                }
+            }
+            if (su != null or game != null) continue;
+            dirty = true;
+        }
+
         if (press_ms) |p0| if (ms - p0 >= long_press_ms) {
             press_ms = null;
-            su = openSetup();
-            std.debug.print("house-panel: long press: setup\n", .{});
+            mn = openMenu(src, version, ms);
+            std.debug.print("house-panel: long press: menu\n", .{});
             continue;
         };
 
@@ -603,10 +834,10 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
             std.debug.print("house-panel: tap {d},{d}\n", .{ t[0], t[1] });
             dirty = true;
             if (view.hitCog(t[0], t[1])) {
-                // The cog opens the settings: Wi-Fi setup for now
-                // (REQ-HOUSE-018).
-                su = openSetup();
-                std.debug.print("house-panel: cog: setup\n", .{});
+                // The cog opens the settings menu (REQ-HOUSE-018,
+                // REQ-HOUSE-019).
+                mn = openMenu(src, version, ms);
+                std.debug.print("house-panel: cog: menu\n", .{});
                 continue;
             }
             if (view.hitAutoButton(t[0], t[1])) {

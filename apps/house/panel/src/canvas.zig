@@ -11,14 +11,29 @@ pub const Canvas = struct {
     width: i32,
     height: i32,
     stride: i32,
+    /// The top left corner of the clip. `width` and `height` are its right
+    /// and bottom edges. Nothing draws outside it.
+    min_x: i32 = 0,
+    min_y: i32 = 0,
+
+    /// The same pixels, clipped to the rectangle (x, y, w, h). The
+    /// coordinates do not change. A redraw of a small area uses it.
+    pub fn clipped(c: Canvas, x: i32, y: i32, w: i32, h: i32) Canvas {
+        var o = c;
+        o.min_x = @max(c.min_x, x);
+        o.min_y = @max(c.min_y, y);
+        o.width = @min(c.width, x + w);
+        o.height = @min(c.height, y + h);
+        return o;
+    }
 
     pub fn clear(c: Canvas, color: u32) void {
-        c.fill(0, 0, c.width, c.height, color);
+        c.fill(c.min_x, c.min_y, c.width - c.min_x, c.height - c.min_y, color);
     }
 
     pub fn fill(c: Canvas, x0: i32, y0: i32, w: i32, h: i32, color: u32) void {
-        const xa = @max(x0, 0);
-        const ya = @max(y0, 0);
+        const xa = @max(x0, c.min_x);
+        const ya = @max(y0, c.min_y);
         const xb = @min(x0 + w, c.width);
         const yb = @min(y0 + h, c.height);
         if (xa >= xb or ya >= yb) return;
@@ -30,7 +45,7 @@ pub const Canvas = struct {
     }
 
     pub fn put(c: Canvas, x: i32, y: i32, color: u32) void {
-        if (x < 0 or y < 0 or x >= c.width or y >= c.height) return;
+        if (x < c.min_x or y < c.min_y or x >= c.width or y >= c.height) return;
         c.pixels[@intCast(y * c.stride + x)] = color;
     }
 
@@ -88,7 +103,7 @@ pub const Canvas = struct {
                 if (t == 0) continue;
                 const px = x0 + x;
                 const py = y0 + y;
-                if (px < 0 or py < 0 or px >= c.width or py >= c.height) continue;
+                if (px < c.min_x or py < c.min_y or px >= c.width or py >= c.height) continue;
                 const idx: usize = @intCast(py * c.stride + px);
                 c.pixels[idx] = mix(c.pixels[idx], color, if (t == 255) 256 else t);
             }

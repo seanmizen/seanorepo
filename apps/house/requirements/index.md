@@ -23,6 +23,8 @@
 | [`REQ-HOUSE-016`](house.md#req-house-016--the-panel-view-opens-as-a-popup-of-800x480) | The panel view opens as a popup of 800x480 | active | functional | P3 | sean |
 | [`REQ-HOUSE-017`](house.md#req-house-017--compact-y-axes-with-round-steps) | Compact y axes with round steps | active | constraint | P3 | sean |
 | [`REQ-HOUSE-018`](house.md#req-house-018--the-panel-header-shows-the-image-version-and-a-settings-cog) | The panel header shows the image version and a settings cog | active | functional | P1 | sean |
+| [`REQ-HOUSE-019`](house.md#req-house-019--the-cog-opens-a-settings-menu) | The cog opens a settings menu | active | functional | P2 | sean |
+| [`REQ-HOUSE-020`](house.md#req-house-020--two-player-pong-on-the-panel) | Two-player Pong on the panel | active | functional | P3 | sean |
 
 ## Dependency graph
 
@@ -46,6 +48,8 @@ graph TD
   REQ_HOUSE_016["REQ-HOUSE-016<br/>The panel view opens as a popup of 800x480"]
   REQ_HOUSE_017["REQ-HOUSE-017<br/>Compact y axes with round steps"]
   REQ_HOUSE_018["REQ-HOUSE-018<br/>The panel header shows the image version and a settings cog"]
+  REQ_HOUSE_019["REQ-HOUSE-019<br/>The cog opens a settings menu"]
+  REQ_HOUSE_020["REQ-HOUSE-020<br/>Two-player Pong on the panel"]
   REQ_HOUSE_003 -->|depends-on| REQ_HOUSE_002
   REQ_HOUSE_006 -->|depends-on| REQ_HOUSE_004
   REQ_HOUSE_011 -->|amended-by| REQ_HOUSE_013
@@ -57,6 +61,9 @@ graph TD
   REQ_HOUSE_015 -->|depends-on| REQ_HOUSE_007
   REQ_HOUSE_016 -->|depends-on| REQ_HOUSE_010
   REQ_HOUSE_018 -->|amends| REQ_HOUSE_013
+  REQ_HOUSE_018 -->|amended-by| REQ_HOUSE_019
+  REQ_HOUSE_019 -->|amends| REQ_HOUSE_018
+  REQ_HOUSE_020 -->|depends-on| REQ_HOUSE_019
 ```
 
 ## Derived reverse links
@@ -66,3 +73,4 @@ graph TD
 - `REQ-HOUSE-007` — required-by REQ-HOUSE-015
 - `REQ-HOUSE-010` — required-by REQ-HOUSE-016
 - `REQ-HOUSE-011` — required-by REQ-HOUSE-012
+- `REQ-HOUSE-019` — required-by REQ-HOUSE-020
