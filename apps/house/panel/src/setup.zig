@@ -54,30 +54,30 @@ const Field = enum { ssid, psk };
 
 pub const Action = enum { none, close, rescan, connect };
 
-const Rect = struct {
+pub const Rect = struct {
     x: i32,
     y: i32,
     w: i32,
     h: i32,
 
-    fn has(r: Rect, p: [2]i32) bool {
+    pub fn has(r: Rect, p: [2]i32) bool {
         return p[0] >= r.x and p[0] < r.x + r.w and p[1] >= r.y and p[1] < r.y + r.h;
     }
 };
 
 // Layout.
-const header_h = 52;
+pub const header_h = 52;
 const list_y = 56;
 const row_h = 60;
 const list_h = H - list_y;
-const btn_close: Rect = .{ .x = 688, .y = 8, .w = 104, .h = 38 };
+pub const btn_close: Rect = .{ .x = 688, .y = 8, .w = 104, .h = 38 };
 const btn_rescan: Rect = .{ .x = 568, .y = 8, .w = 112, .h = 38 };
-const btn_back: Rect = .{ .x = 8, .y = 8, .w = 112, .h = 38 };
+pub const btn_back: Rect = .{ .x = 8, .y = 8, .w = 112, .h = 38 };
 const btn_connect: Rect = .{ .x = 632, .y = 8, .w = 160, .h = 38 };
 const kb_y = 228;
 const key_pitch = 50;
 /// A finger that moves more than this is a drag, not a tap.
-const drag_px = 12;
+pub const drag_px = 12;
 
 pub const Setup = struct {
     screen: Screen = .list,
@@ -471,7 +471,7 @@ fn resultButtons(s: *const Setup) ResultButtons {
 
 /// Text with bytes outside ASCII shown as '?', clipped to `max` pixels. The
 /// end shows when `tail` (so the last letters typed stay visible).
-fn label(c: Canvas, font: fonts.Font, x: i32, y: i32, s: []const u8, max: i32, color: u32, tail: bool) i32 {
+pub fn label(c: Canvas, font: fonts.Font, x: i32, y: i32, s: []const u8, max: i32, color: u32, tail: bool) i32 {
     var buf: [96]u8 = undefined;
     const fit: usize = @intCast(@max(@divTrunc(max, font.w), 1));
     var src = s;
@@ -480,7 +480,7 @@ fn label(c: Canvas, font: fonts.Font, x: i32, y: i32, s: []const u8, max: i32, c
     return c.text(font, x, y, buf[0..src.len], 1, color);
 }
 
-fn button(c: Canvas, r: Rect, text: []const u8, color: u32, pressed: bool) void {
+pub fn button(c: Canvas, r: Rect, text: []const u8, color: u32, pressed: bool) void {
     c.fill(r.x, r.y, r.w, r.h, if (pressed) KEY_DOWN else CARD);
     c.outline(r.x, r.y, r.w, r.h, color);
     const tw = cv.textWidth(fonts.t24, text, 1);
@@ -517,7 +517,7 @@ pub fn draw(s: *const Setup, c: Canvas, now_ms: i64) void {
     }
 }
 
-fn header(c: Canvas, title: []const u8) void {
+pub fn header(c: Canvas, title: []const u8) void {
     c.fill(0, 0, W, header_h, CARD);
     c.fill(0, header_h, W, 1, EDGE);
     _ = c.text(fonts.t32, 16, 10, title, 1, TEXT);

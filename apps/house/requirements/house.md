@@ -340,4 +340,55 @@ the same for each house in the area, so they do not.
   menu exists). A PC run shows the version only with `--version`.
 - **Verification:** Test — the versionFrom test in
   `apps/house/panel/src/view.zig`, and a PNG with `--version v0.1.0`
-- **Relations:** amends REQ-HOUSE-013
+- **Relations:**
+  - amends REQ-HOUSE-013
+  - amended-by REQ-HOUSE-019
+
+## REQ-HOUSE-019 — The cog opens a settings menu
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1318
+- **Type:** functional
+- **Priority:** P2
+- **Statement:** When a person taps the cog, or presses the status corner
+  for 2 s, the house panel shall show a settings menu with one row of at
+  least 80 px in height for each item: Wi-Fi, Pong and About.
+- **Rationale:** Sean wants the settings to hold more than Wi-Fi. Device
+  pairing and "Add smart meter" (in trains-only mode) come later, so a new
+  item is one entry in `entries` (`menu.zig`) and one action in
+  `runPanel`. About shows the name, the version and the address, so a
+  person can identify a tablet without SSH. The rows are large for a
+  finger. With no touch for 2 minutes, the menu goes back to the panel.
+- **Verification:**
+  - Test — `apps/house/panel/src/menu.zig` › "menu: each row opens its item, Close closes"
+  - Test — `apps/house/panel/src/menu.zig` › "menu: the rows fit on the screen"
+  - Demonstration — a PNG with `--screen menu` and `--screen about`
+- **Relations:** amends REQ-HOUSE-018
+
+## REQ-HOUSE-020 — Two-player Pong on the panel
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1319
+- **Type:** functional
+- **Priority:** P3
+- **Statement:** While Pong is open, the house panel shall move the left
+  paddle with a finger on the left half and the right paddle with a finger
+  on the right half, draw at least 30 frames per second, and go back to
+  the panel after Exit or after 2 minutes with no touch.
+- **Rationale:** Sean wants neighbours to play with guests, one at each
+  side of the screen. The silead driver (gsl1680) reports up to 5 fingers
+  (multi-touch protocol B), so two players can play at the same time. If a
+  device gives one pointer only, a side with no finger for 3 s plays by
+  itself, so one person can play alone. The A23 has no GPU in use. So a
+  frame draws only the areas that changed (about 1 000 px, not 384 000),
+  and the game skips the dashboard fetch, which can stop the loop for
+  seconds. The game is original: plain shapes, no art or name of a
+  commercial game.
+- **Verification:**
+  - Test — `apps/house/panel/src/pong.zig` › "pong: a frame draws only the areas that changed"
+  - Test — `apps/house/panel/src/pong.zig` › "pong: exit after 2 minutes with no touch"
+  - Test — `apps/house/panel/src/pong.zig` › "pong: Exit is a tap on the button, a drag off it does nothing"
+  - Demonstration — `house-panel --bench`, and a PNG with `--screen pong`
+- **Relations:** depends-on REQ-HOUSE-019

@@ -12,6 +12,9 @@ same `view.zig` as WebAssembly, so both show the same pixels.
 | `src/fonts.zig` | Terminus Bold, made by `tools/psf2zig.py` from `fonts/`. Do not edit. |
 | `src/icons.zig` | Weather Icons, made by `tools/icons2zig.py` from `icons/wi/`. Do not edit. |
 | `src/png.zig` | A small PNG writer, for `--png`. |
+| `src/setup.zig` | The Wi-Fi setup screens. |
+| `src/menu.zig` | The settings menu and the About screen. |
+| `src/pong.zig` | Pong for two players. |
 | `src/main.zig` | The tablet: fetch, framebuffer, touch, the main loop. |
 | `src/wasm.zig` | The web page: the view as WebAssembly exports. |
 
@@ -25,14 +28,43 @@ Zig 0.17.0 (`build.zig.zon`).
 zig build                                  # zig-out/bin/house-panel (this machine)
 zig build -Dtarget=arm-linux-musleabihf -Dcpu=cortex_a7 -Doptimize=small   # the tablet
 zig build wasm -Doptimize=small            # zig-out/web/house-panel.wasm
+zig build test                             # the tests of view, setup, menu and pong
 zig-out/bin/house-panel --png out.png --url http://127.0.0.1:4131/api/house/public
 zig-out/bin/house-panel --png out.png --auto --page 2 --url ...  # the auto button on, the third metric
 zig-out/bin/house-panel --png out.png --version v0.1.0 --url ...  # the version line under the status
+zig-out/bin/house-panel --png out.png --screen menu       # the settings menu
+zig-out/bin/house-panel --png out.png --screen about --version v0.1.0  # About
+zig-out/bin/house-panel --png out.png --screen pong       # a Pong frame, in play
+zig-out/bin/house-panel --png out.png --screen pong-start # Pong before the first touch
+zig-out/bin/house-panel --png out.png --setup list        # a Wi-Fi setup screen
+zig-out/bin/house-panel --bench                           # the time of a Pong frame
 ```
 
 On a tablet the panel reads the version from `/etc/netthings-version`
 (REQ-HOUSE-018). The WASM view shows no version line. The cog at the right
-end of the header opens the settings (Wi-Fi setup today) on the tablet.
+end of the header opens the settings menu on the tablet (REQ-HOUSE-019).
+A long press (2 s) on the status corner opens it too.
+
+## Settings menu
+
+The menu has one row for each item: Wi-Fi, Pong and About. To add an item,
+see the comment at the top of `src/menu.zig`. The menu goes back to the
+panel after 2 minutes with no touch. The WASM view has no menu.
+
+## Pong
+
+Two players, one at each side (REQ-HOUSE-020). A finger on the left half
+moves the left paddle. A finger on the right half moves the right paddle.
+The silead driver gives up to 5 fingers, so two players can play at the
+same time. A side with no finger for 3 s plays by itself. The first side
+to 11 wins. Exit (top centre) goes back to the panel, and so does 2
+minutes with no touch.
+
+A frame draws only the areas that changed: the ball, the paddles, and the
+top bar when the score changes. `--bench` gives the time of a frame. On a
+PC, a frame takes about 1 us (about 1 000 px). A full frame takes about
+0.1 ms. Under `qemu-arm` (the tablet build), a frame takes about 24 us and
+a full frame about 5.6 ms. The game draws a frame every 16 ms.
 
 `yarn workspace house wasm` builds the WebAssembly and copies it to
 `../public/`. The Docker build makes its own copy.
