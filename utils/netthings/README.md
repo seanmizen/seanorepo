@@ -194,7 +194,14 @@ setup. The setup also opens by itself when the tablet has no network.
 ## Updates: kernel-a and kernel-b
 
 A new image goes to kernel-b. The env must be erased too, so that the trial
-count starts at 0. #1286 adds the update role. `boot.cmd` boots kernel-b as
+count starts at 0. `update.sh HOST` does this over SSH, then waits for the
+trial boot and shows the promote:
+
+```bash
+./update.sh netthings-065d.local     # or the address
+```
+
+#1286 adds updates that the tablet pulls by itself. `boot.cmd` boots kernel-b as
 a trial, at most 2 times, with the watchdog on (REQ-NETTHINGS-004). When the
 panel's server answers, `nt-promote` copies kernel-b to kernel-a. With no
 answer in 3 minutes, the tablet restarts. After 2 failed trials it boots
@@ -251,6 +258,7 @@ with no FEL:
 |---|---|
 | `build.sh` | Builds everything into `~/.cache/netthings/out` |
 | `install.sh` | Installs one tablet |
+| `update.sh` | Puts a new image on a running tablet over SSH (a trial boot) |
 | `kernel/` | Linux 6.12.118: Debian's armmp config, the bootmap boot screen, the patches |
 | `uboot/` | U-Boot v2026.04 for the NAND boot, `boot.cmd`, `fel-install.cmd`, the boot0 tools |
 | `dts/` | The device tree: `netthings.dts` (the board) and `nand.dtsi` (the NAND) |
