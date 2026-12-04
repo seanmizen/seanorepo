@@ -69,7 +69,10 @@ settings on its NAND. One script installs a tablet from a PC.
   a power cut must not make a tablet that only a PC with FEL can repair.
   `nt-promote` erases kernel-b only after kernel-a holds its copy, so a
   power cut at any time leaves a kernel that boots.
-- **Verification:** Inspection — `utils/netthings/initramfs/nt-promote`
+- **Verification:** Test — write a kernel-b that cannot reach the server
+  (the panel-url setting points to a closed port), restart, and see two trial boots
+  and then a kernel-a boot with no person. Inspection —
+  `utils/netthings/initramfs/nt-promote`, `utils/netthings/uboot/boot.cmd`
 - **Relations:** none
 
 ## REQ-NETTHINGS-007 — The image version is a semver from a git tag
@@ -147,3 +150,21 @@ settings on its NAND. One script installs a tablet from a PC.
   FEL with a script that runs the FEL step, and see the FEL device
   (1f3a:efe8) on USB again.
 - **Relations:** none
+
+## REQ-NETTHINGS-006 — An update brings its boot script
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1314
+- **Type:** functional
+- **Priority:** P1
+- **Statement:** After a normal boot of kernel-a, the netthings image shall
+  write its own boot script to the NAND parts `script-redund` and `script`
+  when they hold a different script.
+- **Rationale:** The tablets are on walls in other houses. A fix to the boot
+  script must get to them with the over-the-air update of the image. The
+  image is known-good only after its trial boot, so the write waits for a
+  normal boot.
+- **Verification:** Test — update a tablet that has an old boot script, and
+  see the nt-bootscr lines in the tablet init log after the promote. File: `utils/netthings/initramfs/nt-bootscr`
+- **Relations:** refines REQ-NETTHINGS-004

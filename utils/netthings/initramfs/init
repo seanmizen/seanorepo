@@ -197,6 +197,11 @@ case $CMDLINE in
 		fi
 	) &
 	;;
+*" nt.boot=nand "*)
+	# The known-good image: bring the NAND boot scripts to the version of
+	# this image (REQ-NETTHINGS-006).
+	/bin/nt-bootscr &
+	;;
 *" nt.boot=fallback "*)
 	# kernel-a did not load, and kernel-b did: keep kernel-b.
 	log "fallback boot: kernel-a did not load"

@@ -13,7 +13,24 @@
 | [`REQ-NETTHINGS-008`](netthings.md#req-netthings-008--one-image-runs-on-each-known-nand-chip) | One image runs on each known NAND chip | active | constraint | P1 | sean |
 | [`REQ-NETTHINGS-009`](netthings.md#req-netthings-009--the-install-keeps-the-factory-bad-blocks) | The install keeps the factory bad blocks | active | constraint | P1 | sean |
 | [`REQ-NETTHINGS-010`](netthings.md#req-netthings-010--a-failed-boot-ends-in-fel) | A failed boot ends in FEL | active | constraint | P1 | sean |
+| [`REQ-NETTHINGS-006`](netthings.md#req-netthings-006--an-update-brings-its-boot-script) | An update brings its boot script | active | functional | P1 | sean |
 
 ## Dependency graph
 
-No relations declared yet.
+```mermaid
+graph TD
+  REQ_NETTHINGS_001["REQ-NETTHINGS-001<br/>A generic image, with the settings on the NAND"]
+  REQ_NETTHINGS_002["REQ-NETTHINGS-002<br/>One script installs a tablet, and checks each write"]
+  REQ_NETTHINGS_003["REQ-NETTHINGS-003<br/>Each tablet has its own name and its own host key"]
+  REQ_NETTHINGS_004["REQ-NETTHINGS-004<br/>A new kernel boots as a trial, and a power cut never stops the boot"]
+  REQ_NETTHINGS_006["REQ-NETTHINGS-006<br/>An update brings its boot script"]
+  REQ_NETTHINGS_007["REQ-NETTHINGS-007<br/>The image version is a semver from a git tag"]
+  REQ_NETTHINGS_008["REQ-NETTHINGS-008<br/>One image runs on each known NAND chip"]
+  REQ_NETTHINGS_009["REQ-NETTHINGS-009<br/>The install keeps the factory bad blocks"]
+  REQ_NETTHINGS_010["REQ-NETTHINGS-010<br/>A failed boot ends in FEL"]
+  REQ_NETTHINGS_006 -->|refines| REQ_NETTHINGS_004
+```
+
+## Derived reverse links
+
+- `REQ-NETTHINGS-004` — refined-by REQ-NETTHINGS-006

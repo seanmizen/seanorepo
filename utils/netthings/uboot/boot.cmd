@@ -36,7 +36,12 @@ if nand read ${nt_fit} ${nt_kernel_b} 0x2000 && fdt addr -q ${nt_fit}; then
 	if test ${tries} -lt 2; then
 		setexpr tries ${tries} + 1
 		# No trial if the counter cannot be stored: it could never stop.
+		# saveenv stores every variable. nt_scr_done must not go into the
+		# env: with it, nt_nandboot does not run this script at the next
+		# boot, and the tablet stops at the U-Boot prompt (REQ-NETTHINGS-004).
+		setenv nt_scr_done
 		if saveenv; then
+			setenv nt_scr_done 1
 			setenv nt_slot ${nt_kernel_b}
 			setenv mode try
 			# A23 watchdog (0x01c20ca0): CFG = whole-system reset, MODE = 16 s + enable.
@@ -44,6 +49,7 @@ if nand read ${nt_fit} ${nt_kernel_b} 0x2000 && fdt addr -q ${nt_fit}; then
 			mw.l 0x01c20cb8 0xb1
 			echo "netthings: trial boot ${tries} of 2"
 		else
+			setenv nt_scr_done 1
 			echo "netthings: saveenv failed: no trial boot"
 		fi
 	fi

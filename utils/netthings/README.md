@@ -194,11 +194,38 @@ setup. The setup also opens by itself when the tablet has no network.
 ## Updates: kernel-a and kernel-b
 
 A new image goes to kernel-b. The env must be erased too, so that the trial
-count starts at 0. #1286 adds the update role. `boot.cmd` boots kernel-b as
+count starts at 0. `update.sh HOST` does this over SSH, then waits for the
+trial boot and shows the promote:
+
+```bash
+./update.sh netthings-065d.local     # or the address
+```
+
+#1286 adds updates that the tablet pulls by itself. `boot.cmd` boots kernel-b as
 a trial, at most 2 times, with the watchdog on (REQ-NETTHINGS-004). When the
 panel's server answers, `nt-promote` copies kernel-b to kernel-a. With no
 answer in 3 minutes, the tablet restarts. After 2 failed trials it boots
 kernel-a again.
+
+The boot script is part of each image (`/etc/boot.scr`). After a normal
+boot of kernel-a, `nt-bootscr` writes it to `script-redund` and then to
+`script` when they hold a different script (REQ-NETTHINGS-006). So test a
+change to `boot.cmd` over FEL (`uboot/fel-nandboot.cmd`) before it goes to
+a tablet: a bad boot script stops each later boot.
+
+### Rescue: the tablet stops at the U-Boot prompt
+
+The screen shows `No ethernet found` and `pxelinux.cfg` lines, then `=>`.
+U-Boot did not run the NAND boot script, or no kernel loaded. To repair it
+with no FEL:
+
+1. `build.sh` makes `~/.cache/netthings/out/uboot/sd-rescue.scr`. Copy it
+   as `boot.scr` to a microSD card with one FAT32 partition (a new card of
+   32 GB or less is FAT32).
+2. Put the card in the tablet and power it (or hold the power button 10 s,
+   then 3 s).
+3. The script erases `env`, `env-redund` and `kernel-b`, then restarts.
+   kernel-a boots. Take the card out.
 
 ## Known faults (read before you change the kernel or U-Boot)
 
@@ -219,6 +246,9 @@ kernel-a again.
   gadget. Change kernels with a restart, or over FEL.
 - **`sunxi-fel` must not get `/dev/null` as a file.** It refuses the file,
   and FEL then stays stuck until a power cycle.
+- **`saveenv` saves every U-Boot variable.** `boot.cmd` must clear
+  `nt_scr_done` before `saveenv`. With the flag in the env, the next boot
+  does not run the boot script and stops at the U-Boot prompt.
 - **The rtl8xxxu driver finds no networks after its first load.** `init`
   loads it again, with `dma_aggregation=1`.
 
@@ -228,10 +258,11 @@ kernel-a again.
 |---|---|
 | `build.sh` | Builds everything into `~/.cache/netthings/out` |
 | `install.sh` | Installs one tablet |
+| `update.sh` | Puts a new image on a running tablet over SSH (a trial boot) |
 | `kernel/` | Linux 6.12.118: Debian's armmp config, the bootmap boot screen, the patches |
 | `uboot/` | U-Boot v2026.04 for the NAND boot, `boot.cmd`, `fel-install.cmd`, the boot0 tools |
 | `dts/` | The device tree: `netthings.dts` (the board) and `nand.dtsi` (the NAND) |
-| `initramfs/` | `init`, the installer (`nt-install`), `nt-promote`, `wifi-apply` |
+| `initramfs/` | `init`, the installer (`nt-install`), `nt-promote`, `nt-bootscr`, `wifi-apply` |
 | `bootmapd-nt/` | The boot screen's step boxes (uses `utils/bootmap`) |
 | `tools/` | The touch firmware, the WSL USB catcher, the udev rules |
 | `requirements/` | REQ-NETTHINGS |
