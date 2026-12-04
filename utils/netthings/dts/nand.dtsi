@@ -1,6 +1,7 @@
 /*
- * NAND boot (tablet 2): the NAND node for Linux. Same ECC as U-Boot and its
- * SPL: HW BCH 40 bits / 1024 bytes. No "dmas": the external DMA path has the
+ * NAND boot: the NAND node for Linux. Same ECC as U-Boot: HW BCH 40 bits /
+ * 1024 bytes for the cbada chip. build-initramfs.sh makes a second device
+ * tree with 28 bits for the cbaca chip (REQ-NETTHINGS-008). No "dmas": the external DMA path has the
  * same silent read errors as the NFC internal DMA (off in the driver, patch
  * 0003). Layout = uboot-nand/README.md "Layout". No flash BBT.
  */

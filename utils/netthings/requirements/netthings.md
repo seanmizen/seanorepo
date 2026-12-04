@@ -88,3 +88,44 @@ settings on its NAND. One script installs a tablet from a PC.
 - **Verification:** Inspection — `utils/netthings/build.sh`,
   `utils/netthings/initramfs/build-initramfs.sh`
 - **Relations:** none
+
+## REQ-NETTHINGS-008 — One image runs on each known NAND chip
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1320
+- **Type:** constraint
+- **Priority:** P1
+- **Statement:** The netthings image shall boot and install on each NAND
+  chip that `uboot/build-uboot.sh` names in CHIPS, with the page geometry,
+  ECC and SLC page pairing of that chip.
+- **Rationale:** NetThings tablets have at least two Micron MLC chips:
+  MT29F32G08CBADA (8 KiB pages, 744 OOB bytes, 2 MiB blocks, BCH 40) and
+  MT29F32G08CBACA (4 KiB pages, 224 OOB bytes, 1 MiB blocks, BCH 28, the
+  most that fits its OOB). The SPL has the page geometry built in, so each
+  chip has its own U-Boot build. The kernel is the same: the FIT has one
+  device tree for each chip, and U-Boot's `nt_chip` selects it. SLC mode
+  writes only the lower page of each pair, so each chip needs its pairing
+  table (kernel patch 0002).
+- **Verification:** Inspection — `utils/netthings/uboot/build-uboot.sh`,
+  `utils/netthings/uboot/mkfit.sh`,
+  `utils/netthings/kernel/patches/0002-micron-mlc-pairing.patch`
+- **Relations:** none
+
+## REQ-NETTHINGS-009 — The install keeps the factory bad blocks
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1320
+- **Type:** constraint
+- **Priority:** P1
+- **Statement:** The netthings install shall keep the bad-block marker of
+  each factory bad block of the NAND.
+- **Rationale:** A factory bad block can lose data at any time, and the
+  only record of it is its marker. A full `nand scrub` erases the marker
+  for good. The install scrubs each block but those that Allwinner's
+  Android driver reports as factory bad. Without that report it erases with
+  `nand erase.chip`, which keeps all markers.
+- **Verification:** Inspection — `utils/netthings/uboot/fel-install.cmd`,
+  `utils/netthings/install.sh`
+- **Relations:** none

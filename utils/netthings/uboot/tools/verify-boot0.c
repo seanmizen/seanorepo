@@ -3,11 +3,12 @@
  * the way the A23 BROM is believed to read it, and check every copy.
  *
  * Format (verified against the factory boot0 of the NetThings tablet):
- * 8192+744 byte pages, one copy every 64 pages, 1024 payload bytes per page,
+ * page+OOB records (8192+744 by default; -p and -o give other sizes, for
+ * example -p 4096 -o 224), one copy every 64 pages, 1024 payload bytes per page,
  * per page: 1024 data + 4 user bytes + 112 BCH bytes (t=64, m=14,
  * poly 0x5803), the 1140 bytes scrambled with the fixed seed 0x4a80.
  *
- * Usage: verify-boot0 <raw-stream> [expected-spl.bin]
+ * Usage: verify-boot0 [-p PAGE] [-o OOB] <raw-stream> [expected-spl.bin]
  * Exit status 0 only if every copy that is present decodes, has a good
  * eGON checksum and (if given) matches expected-spl.bin byte for byte.
  */
@@ -17,9 +18,7 @@
 #include <stdint.h>
 #include <linux/bch.h>
 
-#define P 8192
-#define O 744
-#define PG (P + O)
+static long P = 8192, O = 744, PG = 8192 + 744;
 #define USABLE 1024
 #define ECCB 112
 #define COPY_STRIDE 64
@@ -95,8 +94,19 @@ int main(int argc, char **argv)
 	int fail = 0, ncopies = 0;
 	struct bch_control *b;
 
-	if (argc < 2) {
-		fprintf(stderr, "usage: %s raw-stream [expected-spl.bin]\n", argv[0]);
+	while (argc > 2 && argv[1][0] == '-' && (argv[1][1] == 'p' || argv[1][1] == 'o') && !argv[1][2]) {
+		long v = strtol(argv[2], NULL, 0);
+
+		if (argv[1][1] == 'p')
+			P = v;
+		else
+			O = v;
+		argv += 2;
+		argc -= 2;
+	}
+	PG = P + O;
+	if (argc < 2 || P < 2048 || O < 4 + ECCB) {
+		fprintf(stderr, "usage: %s [-p PAGE] [-o OOB] raw-stream [expected-spl.bin]\n", argv[0]);
 		return 2;
 	}
 	f = fopen(argv[1], "rb");
@@ -112,7 +122,7 @@ int main(int argc, char **argv)
 		return 2;
 	fclose(f);
 	if (n % PG) {
-		fprintf(stderr, "size %ld is not a multiple of %d\n", n, PG);
+		fprintf(stderr, "size %ld is not a multiple of %ld\n", n, PG);
 		return 2;
 	}
 	npages = n / PG;
