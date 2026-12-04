@@ -7,7 +7,7 @@
 //! A side with no finger for `auto_after_ms` plays by itself (a slow
 //! follow), so one person can play alone.
 //!
-//! The first side to `win_score` wins. Exit (top centre) goes back to the
+//! The first side to `win_score` wins. Close (top right) goes back to the
 //! panel. The game goes back by itself after 2 minutes with no touch.
 //!
 //! This file has no I/O: main.zig gives the fingers and the time. `drawAll`
@@ -33,7 +33,7 @@ const DIM: u32 = 0x87909a;
 const LEFT: u32 = 0x4fb3ff;
 const RIGHT: u32 = 0xffb02e;
 
-/// The top bar holds the scores and Exit. The ball stays below it.
+/// The top bar holds the scores and Close. The ball stays below it.
 pub const bar_h: i32 = 72;
 const field_top: f32 = bar_h + 2;
 const paddle_w: i32 = 14;
@@ -62,7 +62,10 @@ const speed_up: f32 = 1.06;
 const paddle_speed: f32 = 2000; // a finger moves the paddle this fast at most
 const auto_speed: f32 = 300;
 
-pub const exit_rect: [4]i32 = .{ W / 2 - 70, 10, 140, 52 };
+/// Close: the same button and tap area as on the other panel screens, at
+/// the top right (setup.btn_close, REQ-HOUSE-019).
+pub const exit_rect: [4]i32 = .{ 688, 8, 104, 38 };
+const exit_hit: [4]i32 = .{ 640, 0, 160, 56 };
 
 /// One finger, in screen pixels. `id` stays the same while the finger is
 /// down.
@@ -107,7 +110,7 @@ pub const Game = struct {
     last_ms: i64 = 0,
     last_touch_ms: i64 = 0,
 
-    /// The fingers of the last update, and the finger that pressed Exit.
+    /// The fingers of the last update, and the finger that pressed Close.
     prev: [max_contacts]i32 = @splat(-1),
     nprev: usize = 0,
     exit_id: ?i32 = null,
@@ -126,18 +129,18 @@ pub const Game = struct {
         for (contacts[0..n]) |t| {
             g.last_touch_ms = now_ms;
             const new = std.mem.indexOfScalar(i32, g.prev[0..g.nprev], t.id) == null;
-            if (new and inRect(exit_rect, t.x, t.y)) {
+            if (new and inRect(exit_hit, t.x, t.y)) {
                 g.exit_id = t.id;
             } else if (new) new_touch = true;
             if (g.exit_id == t.id) {
-                g.exit_in = inRect(exit_rect, t.x, t.y);
+                g.exit_in = inRect(exit_hit, t.x, t.y);
                 continue;
             }
             const k: usize = if (t.x < W / 2) 0 else 1;
             g.side[k].last_touch_ms = now_ms;
             g.follow(k, @floatFromInt(t.y - @divTrunc(paddle_h, 2)), paddle_speed, now_ms);
         }
-        // The Exit finger came up: exit when it is still on the button.
+        // The Close finger came up: exit when it is still on the button.
         if (g.exit_id) |id| {
             const still = for (contacts[0..n]) |t| {
                 if (t.id == id) break true;
@@ -371,13 +374,14 @@ fn topBar(s: *const Shown, c: Canvas) void {
     _ = c.text(fonts.t32, W / 4 - @divTrunc(cv.textWidth(fonts.t32, l, 2), 2), 4, l, 2, LEFT);
     const r = std.fmt.bufPrint(&b, "{d}", .{s.score[1]}) catch "";
     _ = c.text(fonts.t32, 3 * W / 4 - @divTrunc(cv.textWidth(fonts.t32, r, 2), 2), 4, r, 2, RIGHT);
-    if (s.auto[0]) _ = c.text(fonts.t16, 24, 28, "auto", 1, DIM);
-    if (s.auto[1]) _ = c.text(fonts.t16, W - 24 - 32, 28, "auto", 1, DIM);
+    if (s.auto[0]) _ = c.text(fonts.t16, W / 4 - 52 - 32, 28, "auto", 1, DIM);
+    // Close is at the top right, so each "auto" goes to the left of its score.
+    if (s.auto[1]) _ = c.text(fonts.t16, 3 * W / 4 - 52 - 32, 28, "auto", 1, DIM);
     const e = exit_rect;
     c.fill(e[0], e[1], e[2], e[3], if (s.exit_down) KEY_DOWN else CARD);
     c.outline(e[0], e[1], e[2], e[3], TEXT);
-    const tw = cv.textWidth(fonts.t24, "Exit", 1);
-    _ = c.text(fonts.t24, e[0] + @divTrunc(e[2] - tw, 2), e[1] + @divTrunc(e[3] - 24, 2), "Exit", 1, TEXT);
+    const tw = cv.textWidth(fonts.t24, "Close", 1);
+    _ = c.text(fonts.t24, e[0] + @divTrunc(e[2] - tw, 2), e[1] + @divTrunc(e[3] - 24, 2), "Close", 1, TEXT);
 }
 
 fn message(s: *const Shown, c: Canvas) void {
@@ -468,7 +472,7 @@ test "pong: a miss scores for the other side, and 11 wins" {
     try std.testing.expect(g.phase == .over);
 }
 
-test "pong: Exit is a tap on the button, a drag off it does nothing" {
+test "pong: Close is a tap on the button, a drag off it does nothing" {
     var g = Game.init(0);
     const ex = exit_rect[0] + 10;
     _ = g.update(&.{.{ .id = 4, .x = ex, .y = 30 }}, 10);

@@ -57,7 +57,7 @@ Two players, one at each side (REQ-HOUSE-020). A finger on the left half
 moves the left paddle. A finger on the right half moves the right paddle.
 The silead driver gives up to 5 fingers, so two players can play at the
 same time. A side with no finger for 3 s plays by itself. The first side
-to 11 wins. Exit (top centre) goes back to the panel, and so does 2
+to 11 wins. Close (top right, as on each panel screen) goes back to the panel, and so does 2
 minutes with no touch.
 
 A frame draws only the areas that changed: the ball, the paddles, and the

@@ -59,9 +59,9 @@ pub const idle_ms: i64 = 2 * 60 * 1000;
 
 const list_y = 60;
 const row_h = 80;
-/// The tap areas of Close and Back are larger than the buttons.
+/// The tap area of Close is larger than the button. Each screen has Close
+/// at the same place, at the top right (REQ-HOUSE-019).
 const hit_close: Rect = .{ .x = 640, .y = 0, .w = 160, .h = 56 };
-const hit_back: Rect = .{ .x = 0, .y = 0, .w = 160, .h = 56 };
 
 /// A short text in a fixed buffer.
 pub const Text = struct {
@@ -142,7 +142,7 @@ pub const Menu = struct {
                 };
             },
             .about => {
-                if (hit_back.has(d) and hit_back.has(up)) m.screen = .list;
+                if (hit_close.has(d) and hit_close.has(up)) m.screen = .list;
                 return .none;
             },
         }
@@ -209,10 +209,8 @@ fn chevron(c: Canvas, x: i32, y: i32, color: u32) void {
 }
 
 fn drawAbout(m: *const Menu, c: Canvas) void {
-    c.fill(0, 0, W, ui.header_h, CARD);
-    c.fill(0, ui.header_h, W, 1, EDGE);
-    ui.button(c, ui.btn_back, "\u{2190} Back", TEXT, m.isDown(hit_back));
-    _ = c.text(fonts.t32, 136, 10, "About", 1, TEXT);
+    ui.header(c, "About");
+    ui.button(c, ui.btn_close, "Close", TEXT, m.isDown(hit_close));
 
     const i = &m.info;
     const Line = struct { []const u8, []const u8 };
@@ -246,7 +244,10 @@ test "menu: each row opens its item, Close closes" {
     try std.testing.expectEqual(Action.pong, tap(&m, 300, list_y + row_h + 40));
     try std.testing.expectEqual(Action.none, tap(&m, 300, list_y + 2 * row_h + 40));
     try std.testing.expect(m.screen == .about);
+    // About's Close is at the same place as the menu's: back to the list.
     try std.testing.expectEqual(Action.none, tap(&m, 40, 20));
+    try std.testing.expect(m.screen == .about);
+    try std.testing.expectEqual(Action.none, tap(&m, 760, 20));
     try std.testing.expect(m.screen == .list);
     try std.testing.expectEqual(Action.close, tap(&m, 760, 20));
 }
