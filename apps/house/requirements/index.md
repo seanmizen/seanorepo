@@ -28,6 +28,7 @@
 | [`REQ-HOUSE-021`](house.md#req-house-021--close-is-at-the-top-right-on-each-panel-screen) | Close is at the top right on each panel screen | active | constraint | P1 | sean |
 | [`REQ-HOUSE-022`](house.md#req-house-022--snake-on-the-panel) | Snake on the panel | active | functional | P3 | sean |
 | [`REQ-HOUSE-023`](house.md#req-house-023--the-snake-best-score-stays-on-the-tablet) | The Snake best score stays on the tablet | active | functional | P3 | sean |
+| [`REQ-HOUSE-024`](house.md#req-house-024--the-panel-can-forget-the-saved-wi-fi-network) | The panel can forget the saved Wi-Fi network | active | functional | P1 | sean |
 
 ## Dependency graph
 
@@ -56,6 +57,8 @@ graph TD
   REQ_HOUSE_021["REQ-HOUSE-021<br/>Close is at the top right on each panel screen"]
   REQ_HOUSE_022["REQ-HOUSE-022<br/>Snake on the panel"]
   REQ_HOUSE_023["REQ-HOUSE-023<br/>The Snake best score stays on the tablet"]
+  REQ_HOUSE_024["REQ-HOUSE-024<br/>The panel can forget the saved Wi-Fi network"]
+  REQ_NETTHINGS_012["REQ-NETTHINGS-012<br/>The tablet can forget its Wi-Fi network"]
   REQ_HOUSE_003 -->|depends-on| REQ_HOUSE_002
   REQ_HOUSE_006 -->|depends-on| REQ_HOUSE_004
   REQ_HOUSE_011 -->|amended-by| REQ_HOUSE_013
@@ -73,6 +76,7 @@ graph TD
   REQ_HOUSE_020 -->|depends-on| REQ_HOUSE_019
   REQ_HOUSE_022 -->|amends| REQ_HOUSE_019
   REQ_HOUSE_023 -->|depends-on| REQ_HOUSE_022
+  REQ_HOUSE_024 -->|depends-on| REQ_NETTHINGS_012
 ```
 
 ## Derived reverse links

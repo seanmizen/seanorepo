@@ -182,7 +182,7 @@ check, so on that tablet only the first U-Boot copy can start.
 
 | File | Content | Written by |
 |---|---|---|
-| `wifi.conf`, `wifi.ssid` | The Wi-Fi network (wpa_supplicant) | The Wi-Fi setup screen (`wifi-apply`) |
+| `wifi.conf`, `wifi.ssid` | The Wi-Fi network (wpa_supplicant) | The Wi-Fi setup screen (`wifi-apply` writes them, `wifi-forget` removes them) |
 | `panel-url` | The panel's server. Default: https://home.seanmizen.com | SSH |
 | `panel-token` | The kiosk token. With no token, the panel shows the public view. | SSH |
 | `ssh/authorized_keys` | The SSH keys for root | `install.sh`, SSH |
@@ -190,6 +190,13 @@ check, so on that tablet only the first U-Boot copy can start.
 
 A long press (2 s) on the status corner of the panel opens the Wi-Fi
 setup. The setup also opens by itself when the tablet has no network.
+
+To forget the saved network, open the Wi-Fi setup and tap Forget on the
+first row. Then tap Forget again to confirm. The panel runs `wifi-forget`
+(REQ-NETTHINGS-012). The script stops Wi-Fi and removes `/cfg/wifi.conf`,
+`/cfg/wifi.ssid` and `/etc/wpa.conf`. It writes `none` to
+`/tmp/wifi-state` and its result to `/tmp/wifi-forget.result`. At the next
+start, the tablet has no network, so the setup opens by itself.
 
 ## Updates: kernel-a and kernel-b
 
@@ -279,7 +286,7 @@ To see the values on a tablet: `cat /sys/class/power_supply/axp20x-battery/volta
 | `kernel/` | Linux 6.12.118: Debian's armmp config, the bootmap boot screen, the patches |
 | `uboot/` | U-Boot v2026.04 for the NAND boot, `boot.cmd`, `fel-install.cmd`, the boot0 tools |
 | `dts/` | The device tree: `netthings.dts` (the board) and `nand.dtsi` (the NAND) |
-| `initramfs/` | `init`, the installer (`nt-install`), `nt-promote`, `nt-bootscr`, `wifi-apply` |
+| `initramfs/` | `init`, the installer (`nt-install`), `nt-promote`, `nt-bootscr`, `wifi-apply`, `wifi-forget` |
 | `bootmapd-nt/` | The boot screen's step boxes (uses `utils/bootmap`) |
 | `tools/` | The touch firmware, the WSL USB catcher, the udev rules |
 | `requirements/` | REQ-NETTHINGS |

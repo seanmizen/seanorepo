@@ -189,3 +189,25 @@ settings on its NAND. One script installs a tablet from a PC.
   charger out turns off. Connect the power again: the tablet starts. Inspection — `utils/netthings/dts/netthings.dts` (the battery node)
 - **Relations:** none
 
+## REQ-NETTHINGS-012 — The tablet can forget its Wi-Fi network
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1335
+- **Type:** functional
+- **Priority:** P1
+- **Statement:** When the panel runs `wifi-forget`, the netthings image
+  shall stop Wi-Fi and remove the saved Wi-Fi settings from `/cfg` and
+  `/etc`.
+- **Rationale:** Sean: "I'd like a device to be able to forget a wifi
+  network, please." The script stops wpa_supplicant and udhcpc. It removes
+  `/cfg/wifi.conf`, `/cfg/wifi.ssid` and `/etc/wpa.conf`, and clears
+  `/tmp/wifi-ip` and `/tmp/wifi-ssid`. It writes `none` to
+  `/tmp/wifi-state`, syncs, and writes `ok` or `fail <reason>` to
+  `/tmp/wifi-forget.result`, as `wifi-apply` does. With no saved network,
+  init writes `none` at the next boot, and the panel opens Wi-Fi setup by
+  itself.
+- **Verification:** Inspection — `utils/netthings/initramfs/wifi-forget`,
+  `utils/netthings/initramfs/build-initramfs.sh`. On a tablet: tap Forget,
+  restart, and see Wi-Fi setup open by itself.
+- **Relations:** refines REQ-NETTHINGS-001

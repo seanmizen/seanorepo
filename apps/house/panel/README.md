@@ -41,6 +41,8 @@ zig-out/bin/house-panel --png out.png --screen snake      # a Snake frame, in pl
 zig-out/bin/house-panel --png out.png --screen snake-start # Snake before the first touch
 zig-out/bin/house-panel --png out.png --screen snake-over # the game-over screen, with the top 10
 zig-out/bin/house-panel --png out.png --setup list        # a Wi-Fi setup screen
+zig-out/bin/house-panel --png out.png --setup forget      # "Forget mojodojo?"
+zig-out/bin/house-panel --png out.png --setup list-away   # the saved network is not in range
 zig-out/bin/house-panel --bench                           # the time of a Pong frame and a Snake frame
 ```
 
@@ -54,6 +56,18 @@ A long press (2 s) on the status corner opens it too.
 The menu has one row for each item: Wi-Fi, Pong, Snake and About. To add an item,
 see the comment at the top of `src/menu.zig`. The menu goes back to the
 panel after 2 minutes with no touch. The WASM view has no menu.
+
+## Wi-Fi setup
+
+The list shows the networks of the last scan, strongest first. The saved
+network is always the first row, with its state ("connected", "saved" or
+"not in range") and a Forget button (REQ-HOUSE-024). Forget asks
+`Forget <name>?`, with Cancel and Forget. Forget runs `/bin/wifi-forget`
+(`utils/netthings/initramfs/`). The script stops Wi-Fi and removes the
+saved network from the tablet. After it, the list shows no network in use,
+and the next start opens Wi-Fi setup by itself. Close stays at the top
+right (REQ-HOUSE-021). Other `--setup` screens: `entry`, `other`,
+`connecting`, `ok`, `fail`, `forgetting`, `forget-fail` and `forgotten`.
 
 ## Pong
 
