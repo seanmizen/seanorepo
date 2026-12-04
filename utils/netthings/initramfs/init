@@ -259,6 +259,11 @@ if grep -q " /cfg " /proc/mounts; then
 fi
 [ -s $KEY ] || dropbearkey -t ed25519 -f $KEY >/dev/null 2>&1
 if dropbear -r $KEY -s -p 22; then log "ssh: dropbear on port 22"; step end ssh; else step fail ssh; fi
+# mDNS: <name>.local and _ssh._tcp (REQ-NETTHINGS-005). The responder waits
+# for an address by itself, so it starts also with no Wi-Fi set. If an
+# other device has the name, it uses <name>-2 and writes it to /tmp/mdns-name.
+(while true; do mdnsd-nt -s _ssh._tcp=22 >>/tmp/mdns.log 2>&1; sleep 5; done) &
+log "mdns: $(hostname).local"
 # The server: udhcpc.script checks it, and makes /tmp/hello-ok on an answer.
 step start api
 i=0; while [ $i -lt 50 ] && [ ! -f /tmp/hello-ok ]; do sleep 0.2; i=$((i+1)); done
