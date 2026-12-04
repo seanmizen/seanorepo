@@ -74,9 +74,16 @@ The tablet has no volume button, so a button cannot select FEL.
 ## What install.sh does
 
 1. It loads U-Boot, the kernel and the install initramfs into RAM over FEL.
-2. U-Boot (`uboot/fel-install.cmd`) erases all of the NAND, with
-   `nand scrub`. The data of the Android NAND driver fails mainline ECC, so
-   a normal erase skips those blocks as bad.
+2. U-Boot (`uboot/fel-install.cmd`) erases all of the NAND. From Android,
+   it uses `nand scrub` on each block but the factory bad blocks
+   (REQ-NETTHINGS-009): the data of the Android NAND driver fails mainline
+   ECC, so a normal erase skips those blocks as bad. `install.sh` reads the
+   factory bad blocks from Android's log. Android writes those lines only
+   when it starts, and the log keeps only its newest lines. If the lines
+   are gone, `install.sh` stops: restart Android (`adb reboot`), or give
+   `--chip` and `--bad-blocks "N ..."` (an empty string means none). A
+   tablet that runs this image gets `nand erase.chip`, which keeps every
+   bad-block marker.
 3. The install Linux (`initramfs/nt-install`) does these steps:
    - It writes kernel-a, the boot scripts and U-Boot, and reads each one
      back.
@@ -88,6 +95,65 @@ The tablet has no volume button, so a button cannot select FEL.
 
 If a step fails, the tablet stops and shows a red box. The SPL is last, so
 the tablet still goes to FEL at power-on, and `install.sh` can run again.
+
+## NAND chips
+
+NetThings tablets have different NAND chips. One image runs on each chip in
+this table (REQ-NETTHINGS-008). `install.sh` finds the chip from Android's
+log ("Nand flash chip id is: ..."), or from the image over SSH. From FEL
+only, give `--chip`.
+
+| Name | Part | ID | Page + OOB | Block | ECC (bits / 1024 B) | Tablets |
+|---|---|---|---|---|---|---|
+| cbada | Micron MT29F32G08CBADA, 20 nm | 2c 44 44 4b a9 | 8192 + 744 | 2 MiB | 40 | tablet 2 (netthings-065d) |
+| cbaca | Micron MT29F32G08CBACA, 25 nm | 2c 68 04 4a a9 | 4096 + 224 | 1 MiB | 28 | the neighbour's tablet (netthings-8dc7) |
+
+Each chip has its own SPL and U-Boot (`out/uboot/<chip>/`). The SPL has
+the page geometry built in. U-Boot proper has the ECC in its device tree,
+and `nt_chip` in its default env. All chips use the same kernel image. Its
+FIT has one configuration `conf-<chip>`, with a device tree, for each chip.
+`boot.cmd` boots `conf-${nt_chip}`. The ECC is the most
+that fits the OOB: steps x (strength x 14 / 8 + 4) <= OOB.
+
+SLC mode (UBI) writes only the lower page of each MLC page pair. Kernel
+patch 0002 has the pairing table for each chip. The two chips pair their
+pages differently:
+
+- cbada: lower 0,1 with upper 6,7. Lower 4m,4m+1 with upper 4m+6,4m+7.
+- cbaca: lower 0,1 with upper 4,5. Lower 2,3 with upper 8,9. Lower
+  4m+2,4m+3 with upper 4m+8,4m+9. A program-time test on the chip agrees:
+  each lower page takes 1.3 ms or less, and each upper page 1.85 ms or
+  more. The safe group is the same set as the
+  Allwinner BSP's Micron LSB-page function (`micron_0x40_is_lsb_page`).
+
+### Add a NAND chip
+
+1. Read the chip ID from Android (`adb shell dmesg | grep "chip id"`), and
+   its geometry from the Allwinner BSP table (`rawnand_ids.c` in an
+   Allwinner kernel tree) or from the datasheet.
+2. Add a line to `CHIPS` in `uboot/build-uboot.sh`. Use the largest ECC
+   strength that fits the OOB.
+3. Add the ID to `install.sh` and to `nand_chip` in `initramfs/nt-nand`,
+   and a device tree to `initramfs/build-initramfs.sh` and `mkfit.sh`.
+4. Add the pairing table to kernel patch 0002, and check it on the chip.
+5. Test in RAM over FEL before the install: `nand info` in U-Boot, and
+   `/proc/mtd` in Linux.
+
+### Tablets that still run Android: resets
+
+Allwinner's boot1 (Android's bootloader) checks the battery at each start.
+With a gauge under 1 % and a battery under 3.5 V, it turns the tablet off,
+even on USB power. Then only a cable replug starts it again. If the PMIC
+register 0x0F does not hold 0x0e ("the system ran before"), boot1 stops at
+the charging screen. Android's own `adb reboot` sets 0x0F. A reset from FEL
+or from U-Boot does not.
+
+So, while Android is on the NAND, do not reset the tablet from FEL or
+U-Boot unless 0x0F = 0x0e and the battery has charge. Do not turn off
+Android's screen (`input keyevent 26`): its USB stops in suspend. With the
+screen at full brightness, the PC's USB port (500 mA) does not give
+enough current to charge the battery. After the install erases boot0, each reset goes to FEL, and the
+battery check is gone.
 
 ## NAND layout
 
@@ -104,9 +170,13 @@ the tablet still goes to FEL at power-on, and `install.sh` can run again.
 | 0x3000000 | 32 MiB | kernel-b | A trial kernel, or erased |
 | 0x5000000 | 2008 MiB | ubi | UBI, SLC mode. The volume `cfg` (32 MiB) holds the settings. |
 
-All parts but the SPL use the hardware BCH ECC, 40 bits for each 1024 bytes,
-with no randomizer. The SPL finds this ECC by itself. The device tree
-(`dts/nand.dtsi`) gives Linux the same partitions.
+All parts but the SPL use the hardware BCH ECC of the chip (see NAND
+chips), with no randomizer. The SPL finds this ECC by itself. The device
+tree (`dts/nand.dtsi`) gives Linux the same partitions. The offsets are
+the same for each chip. On cbaca, block 12 (0xC00000, in uboot-redund) is a
+factory bad block. `nandwrite` skips it, so that U-Boot copy goes to the
+next block. The SPL reads the second copy at 0xC00000 with no bad-block
+check, so on that tablet only the first U-Boot copy can start.
 
 ## The settings (/cfg)
 
@@ -140,8 +210,8 @@ kernel-a again.
   with no ECC error. `kernel/patches/0003-sunxi-nand-no-mdma.patch` turns it
   off (PIO reads, about 4.3 MB/s). The NAND node in the device tree must
   have no `dmas` property.
-- **SLC mode needs the Micron pairing scheme**
-  (`kernel/patches/0002-micron-20nm-pairing.patch`). MLC pages in pairs lose
+- **SLC mode needs the Micron pairing scheme of the chip**
+  (`kernel/patches/0002-micron-mlc-pairing.patch`). MLC pages in pairs lose
   data at a power cut, so UBI uses only the safe page of each pair.
 - **UBIFS needs the `zstd` and `deflate` modules.** `modprobe` does not find
   them from the symbols, so `build-initramfs.sh` names them.

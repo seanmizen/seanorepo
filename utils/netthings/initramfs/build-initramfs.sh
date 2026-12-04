@@ -105,14 +105,25 @@ pack() { (cd "$1" && find . | sort | cpio -H newc -o --quiet -R 0:0 | gzip -9n) 
 pack $R /tmp/initrd.cpio.gz
 mkimage -A arm -O linux -T ramdisk -C gzip -n initrd -d /tmp/initrd.cpio.gz /o/initrd.uimg >/dev/null
 cp /c/kout/zImage /o/zImage
+# One device tree per NAND chip (REQ-NETTHINGS-008): board.dtb for cbada
+# (BCH 40), board-cbaca.dtb (BCH 28). The same values as build-uboot.sh CHIPS.
 cat /n/dts/netthings.dts /n/dts/nand.dtsi > /tmp/board.dts
 dtc -q -I dts -O dtb -o /o/board.dtb /tmp/board.dts
-MKIMAGE=mkimage /n/uboot/mkfit.sh /o/zImage /o/board.dtb /o/initrd.uimg /o/kernel.itb
+sed 's/nand-ecc-strength = <40>;/nand-ecc-strength = <28>;/' /tmp/board.dts > /tmp/board-cbaca.dts
+grep -q 'nand-ecc-strength = <28>;' /tmp/board-cbaca.dts
+dtc -q -I dts -O dtb -o /o/board-cbaca.dtb /tmp/board-cbaca.dts
+MKIMAGE=mkimage /n/uboot/mkfit.sh /o/zImage /o/board.dtb /o/initrd.uimg /o/kernel.itb cbaca=/o/board-cbaca.dtb
 
 # ---- the install image: the system plus /install (nt-install) ---------------
 mkdir -p $R/install
 cp /o/kernel.itb $R/install/
-cp /o/uboot/{boot.scr,u-boot.img,spl-boot0-blocks0-1.raw,sunxi-spl.bin,verify-boot0.armhf} $R/install/
+cp /o/uboot/{boot.scr,verify-boot0.armhf} $R/install/
+# U-Boot and the SPL for each NAND chip (REQ-NETTHINGS-008): nt-install
+# picks the directory for the chip that Linux finds.
+for d in /o/uboot/*/; do
+	c=$(basename "$d"); mkdir -p $R/install/$c
+	cp "$d"{u-boot.img,spl-boot0-blocks0-1.raw,sunxi-spl.bin} $R/install/$c/
+done
 chmod +x $R/install/verify-boot0.armhf
 echo "$VERSION" > $R/install/version
 pack $R /tmp/initrd-install.cpio.gz

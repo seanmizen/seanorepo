@@ -15,6 +15,17 @@ layout_ok() {
 	done
 }
 
+# nand_chip: the name of the NAND chip (REQ-NETTHINGS-008), from the page
+# size that Linux finds: cbada (MT29F32G08CBADA, 8 KiB pages) or cbaca
+# (MT29F32G08CBACA, 4 KiB pages). The names are the same as in
+# uboot/build-uboot.sh. Empty for an unknown chip.
+nand_chip() {
+	case $(cat /sys/class/mtd/mtd0/writesize 2>/dev/null) in
+	8192) echo cbada ;;
+	4096) echo cbaca ;;
+	esac
+}
+
 # md5 FILE [BYTES]: the MD5 of FILE, or of its first BYTES bytes.
 md5() { if [ -n "${2:-}" ]; then head -c "$2" "$1"; else cat "$1"; fi | md5sum | cut -d' ' -f1; }
 

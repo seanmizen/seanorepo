@@ -88,3 +88,62 @@ settings on its NAND. One script installs a tablet from a PC.
 - **Verification:** Inspection — `utils/netthings/build.sh`,
   `utils/netthings/initramfs/build-initramfs.sh`
 - **Relations:** none
+
+## REQ-NETTHINGS-008 — One image runs on each known NAND chip
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1320
+- **Type:** constraint
+- **Priority:** P1
+- **Statement:** The netthings image shall boot and install on each NAND
+  chip that `uboot/build-uboot.sh` names in CHIPS, with the page geometry,
+  ECC and SLC page pairing of that chip.
+- **Rationale:** NetThings tablets have at least two Micron MLC chips:
+  MT29F32G08CBADA (8 KiB pages, 744 OOB bytes, 2 MiB blocks, BCH 40) and
+  MT29F32G08CBACA (4 KiB pages, 224 OOB bytes, 1 MiB blocks, BCH 28, the
+  most that fits its OOB). The SPL has the page geometry built in, so each
+  chip has its own U-Boot build. The kernel is the same: the FIT has one
+  device tree for each chip, and U-Boot's `nt_chip` selects it. SLC mode
+  writes only the lower page of each pair, so each chip needs its pairing
+  table (kernel patch 0002).
+- **Verification:** Inspection — `utils/netthings/uboot/build-uboot.sh`,
+  `utils/netthings/uboot/mkfit.sh`,
+  `utils/netthings/kernel/patches/0002-micron-mlc-pairing.patch`
+- **Relations:** none
+
+## REQ-NETTHINGS-009 — The install keeps the factory bad blocks
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1320
+- **Type:** constraint
+- **Priority:** P1
+- **Statement:** The netthings install shall keep the bad-block marker of
+  each factory bad block of the NAND.
+- **Rationale:** A factory bad block can lose data at any time, and the
+  only record of it is its marker. A full `nand scrub` erases the marker
+  for good. The install scrubs each block but those that Allwinner's
+  Android driver reports as factory bad. Without that report it erases with
+  `nand erase.chip`, which keeps all markers.
+- **Verification:** Inspection — `utils/netthings/uboot/fel-install.cmd`,
+  `utils/netthings/install.sh`
+- **Relations:** none
+
+## REQ-NETTHINGS-010 — A failed boot ends in FEL
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1320
+- **Type:** constraint
+- **Priority:** P1
+- **Statement:** When U-Boot finds no kernel to boot, the netthings tablet
+  shall go to FEL, and not stop at the U-Boot prompt.
+- **Rationale:** The tablets have no serial console and no keyboard. In
+  FEL, `install.sh` can load an image over USB with no physical action. At
+  the prompt, the tablet needs a person.
+- **Verification:** Inspection — `utils/netthings/uboot/boot.cmd`,
+  `utils/netthings/uboot/netthings-nand.env`. On a tablet: load U-Boot over
+  FEL with a script that runs the FEL step, and see the FEL device
+  (1f3a:efe8) on USB again.
+- **Relations:** none

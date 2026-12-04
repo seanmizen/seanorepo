@@ -13,9 +13,18 @@
 #   try      = kernel-b, trial boot
 #   fallback = kernel-b, because kernel-a did not load (do not erase b!)
 setenv nt_scr_done 1
+# The last step when nothing boots (REQ-NETTHINGS-010). U-Boot's default env
+# has it too. A saved env from an older U-Boot does not, so it is set here.
+setenv nt_fel 'echo "netthings: nothing to boot: go to FEL"; mw.l 0x01c20cb8 0; dcache off; icache off; go 0xffff0020'
 setenv nt_kernel_a 0x1000000
 setenv nt_kernel_b 0x3000000
 setenv nt_fit 0x44000000
+# The FIT has one configuration per NAND chip (mkfit.sh, REQ-NETTHINGS-008).
+# nt_chip is in U-Boot's default env (build-uboot.sh). A U-Boot without it is
+# a cbada build. An older FIT has only its default configuration: then the
+# second bootm boots that.
+if test -z "${nt_chip}"; then setenv nt_chip cbada; fi
+setenv nt_bootm 'bootm ${nt_fit}#conf-${nt_chip}; bootm ${nt_fit}'
 setenv nt_args console=tty0 loglevel=4 vt.global_cursor_default=0 rdinit=/init clk_ignore_unused regulator_ignore_unused nt.gadget=serial
 # Read the first page, take the FIT size from its header, read the rest,
 # check all hashes. Fails on an erased slot or a corrupt image.
@@ -41,7 +50,7 @@ if nand read ${nt_fit} ${nt_kernel_b} 0x2000 && fdt addr -q ${nt_fit}; then
 fi
 if run nt_load; then
 	setenv bootargs ${nt_args} nt.boot=${mode}
-	bootm ${nt_fit}
+	run nt_bootm
 fi
 if test "${mode}" = try; then
 	# Trial image did not load: disarm the watchdog, boot kernel-a.
@@ -51,13 +60,15 @@ if test "${mode}" = try; then
 	setenv mode nand
 	if run nt_load; then
 		setenv bootargs ${nt_args} nt.boot=${mode}
-		bootm ${nt_fit}
+		run nt_bootm
 	fi
 fi
 echo "netthings: kernel-a did not load: try kernel-b"
 setenv nt_slot ${nt_kernel_b}
 if run nt_load; then
 	setenv bootargs ${nt_args} nt.boot=fallback
-	bootm ${nt_fit}
+	run nt_bootm
 fi
 echo "netthings: no kernel in NAND loaded"
+# No SD rescue here: a tablet with a rescue card boots it from its own SPL.
+run nt_fel

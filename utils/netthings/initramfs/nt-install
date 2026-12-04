@@ -42,7 +42,8 @@ install_run() {
 
 	step start nand
 	case $CMDLINE in
-	*" nt.scrub=info:ok,scrub:ok "*) say "U-Boot erased the NAND" ;;
+	*" nt.scrub=info:ok,"*FAIL*) fail nand "U-Boot did not erase the NAND ($(echo "$CMDLINE" | grep -o 'nt.scrub=[^ ]*'))" ;;
+	*" nt.scrub=info:ok,"*:ok" "*) say "U-Boot erased the NAND ($(echo "$CMDLINE" | grep -o 'nt.scrub=[^ ]*'))" ;;
 	*) fail nand "U-Boot did not erase the NAND ($(echo "$CMDLINE" | grep -o 'nt.scrub=[^ ]*'))" ;;
 	esac
 	for m in sunxi_nand ubi zlib_deflate deflate zstd ubifs; do
@@ -50,6 +51,13 @@ install_run() {
 	done
 	i=0; while [ $i -lt 10 ] && [ -z "$(mtdn ubi)" ]; do sleep 1; i=$((i+1)); done
 	why=$(layout_ok) || fail nand "$why"
+	chip=$(nand_chip)
+	[ -n "$chip" ] && [ -d "$P/$chip" ] || fail nand "no U-Boot for this NAND chip (page size $(cat /sys/class/mtd/mtd0/writesize 2>/dev/null))"
+	C=$P/$chip
+	say "NAND chip: $chip ($(cat /sys/class/mtd/mtd0/writesize)+$(cat /sys/class/mtd/mtd0/oobsize) byte pages)"
+	for m in /sys/class/mtd/mtd*; do
+		[ -f "$m/bad_blocks" ] && [ "$(cat "$m/bad_blocks")" != 0 ] && say "bad blocks in $(cat "$m/name"): $(cat "$m/bad_blocks")"
+	done
 	step end nand
 
 	step start kernel-a
@@ -67,7 +75,7 @@ install_run() {
 
 	step start u-boot
 	for p in uboot uboot-redund; do
-		wr $p $P/u-boot.img || fail u-boot "$p: the write or the read-back failed"
+		wr $p $C/u-boot.img || fail u-boot "$p: the write or the read-back failed"
 	done
 	# An empty env: U-Boot uses its default env.
 	erase env && erase env-redund || fail u-boot "cannot erase the env"
@@ -95,9 +103,9 @@ install_run() {
 	# so a failed install before this step changes nothing for the next try.
 	step start spl
 	erase spl || fail spl "cannot erase the SPL partition"
-	nandwrite -q -n -o "/dev/mtd$(mtdn spl)" $P/spl-boot0-blocks0-1.raw || fail spl "the raw write failed"
+	nandwrite -q -n -o "/dev/mtd$(mtdn spl)" $C/spl-boot0-blocks0-1.raw || fail spl "the raw write failed"
 	nanddump -q -n -o -l 0x400000 -f /tmp/b01.raw "/dev/mtd$(mtdn spl)" 2>/dev/null || fail spl "the read-back failed"
-	out=$($P/verify-boot0.armhf /tmp/b01.raw $P/sunxi-spl.bin 2>&1)
+	out=$($P/verify-boot0.armhf -p "$(cat /sys/class/mtd/mtd0/writesize)" -o "$(cat /sys/class/mtd/mtd0/oobsize)" /tmp/b01.raw $C/sunxi-spl.bin 2>&1)
 	echo "$out" | grep -q PASS || fail spl "verify-boot0: $(echo "$out" | tail -n 1)"
 	say "SPL: verify-boot0 PASS"
 	step end spl
