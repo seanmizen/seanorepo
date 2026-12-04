@@ -15,7 +15,7 @@ same `view.zig` as WebAssembly, so both show the same pixels.
 | `src/setup.zig` | The Wi-Fi setup screens. |
 | `src/menu.zig` | The settings menu and the About screen. |
 | `src/pong.zig` | Pong for two players. |
-| `src/snake.zig` | Snake for one player, with a high score board. |
+| `src/snake.zig` | Snake for one player, with the best score of the tablet. |
 | `src/main.zig` | The tablet: fetch, framebuffer, touch, the main loop. |
 | `src/wasm.zig` | The web page: the view as WebAssembly exports. |
 
@@ -85,21 +85,17 @@ hit on a wall or on the snake ends the game. A step takes 160 ms at the
 start, and 3 ms less for each point (70 ms at the least). Close (top right)
 goes back to the panel, and so does 2 minutes with no touch.
 
-The top bar shows the score, the best score of this tablet ("Best here"),
-and the best score of all tablets ("Best of all") when the server gives
-one. The tablet keeps its best score in the file of `--best-file`
-(default `/cfg/snake-best`). It writes a temp file and renames it.
+The top bar shows the score and the best score of this tablet ("Best
+here"). The game-over screen shows the score, the best score of this
+tablet, and "Touch the screen to play again."
 
-With a token, the panel posts the score at the end of each game
-(`POST /api/house/scores`, a kiosk token, `{ "game": "snake", "score": N }`)
-and shows the top 10 of all tablets on the game-over screen
-(`GET /api/house/scores?game=snake`, no token needed). The name on the board
-is the device name. With no token (trains only), the panel shows the top
-10 too, and posts nothing (REQ-HOUSE-023).
+The best score stays on the tablet (REQ-HOUSE-023). The tablet keeps it in
+the file of `--best-file` (default `/cfg/snake-best`). It writes a temp
+file and renames it. No score goes to a server. A tablet with no `/cfg`
+(a tablet that starts from SD) forgets its best score when it restarts.
 
 A frame draws only the cells that changed: the new head, the old head, the
-old tail and the food. A full draw comes only with a new phase or a new
-score board. On a PC, a frame takes about 0.6 us (about 550 px). A full
+old tail and the food. A full draw comes only with a new phase. On a PC, a frame takes about 0.6 us (about 550 px). A full
 frame takes about 0.1 ms. Under `qemu-arm` (the tablet build), a frame
 takes about 16 us and a full frame about 5.3 ms.
 

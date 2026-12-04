@@ -17,7 +17,6 @@ import {
   KEEP_MS,
   RAW_KEEP_MS,
 } from './readings';
-import { createScoreStore } from './scores';
 
 const MIN = 60_000;
 const DAY = 24 * 60 * MIN;
@@ -29,17 +28,15 @@ const setup = (opts: { mock?: boolean; now?: () => number } = {}) => {
   const devices = createDeviceStore(db);
   const mock = opts.mock ? createReadingStore(openDatabase(':memory:')) : null;
   const now = opts.now ?? (() => T0);
-  const scores = createScoreStore(db);
   const app = buildApp({
     config,
     readings,
     devices,
-    scores,
     mock,
     devAdmin: true,
     now,
   });
-  return { app, readings, devices, scores, mock };
+  return { app, readings, devices, mock };
 };
 
 /** Pairs a device through the HTTP routes and returns its token. */
@@ -195,7 +192,6 @@ describe('token scope (REQ-HOUSE-005)', () => {
     const app = buildApp({
       config,
       readings: createReadingStore(db),
-      scores: createScoreStore(db),
       devices,
       now: () => T0,
     });
@@ -285,7 +281,6 @@ describe('admin routes (REQ-HOUSE-007)', () => {
     const app = buildApp({
       config,
       readings: createReadingStore(db),
-      scores: createScoreStore(db),
       devices: createDeviceStore(db),
     });
     const res = await app.inject({ url: '/api/house/admin/devices' });
@@ -347,7 +342,6 @@ describe('admin routes (REQ-HOUSE-007)', () => {
     const app = buildApp({
       config,
       readings: createReadingStore(db),
-      scores: createScoreStore(db),
       devices: createDeviceStore(db),
       access,
       now: () => T0,
@@ -647,7 +641,6 @@ describe('web dashboard readings (REQ-HOUSE-015)', () => {
     const app = buildApp({
       config,
       readings: createReadingStore(db),
-      scores: createScoreStore(db),
       devices: createDeviceStore(db),
     });
     for (const url of [
@@ -656,95 +649,5 @@ describe('web dashboard readings (REQ-HOUSE-015)', () => {
     ]) {
       expect((await app.inject({ url })).statusCode).toBe(503);
     }
-  });
-});
-
-describe('the score board (REQ-HOUSE-023)', () => {
-  const post = (
-    app: ReturnType<typeof setup>['app'],
-    token: string | null,
-    payload: Record<string, unknown>,
-  ) =>
-    app.inject({
-      method: 'POST',
-      url: '/api/house/scores',
-      headers: token ? auth(token) : {},
-      payload,
-    });
-
-  test('a kiosk posts, the board keeps the best of each device', async () => {
-    const { app } = setup();
-    const hall = await pair(app, { role: 'kiosk', name: 'Hall tablet' });
-    const flat = await pair(app, { role: 'kiosk', name: 'Flat 3' });
-    expect(
-      (await post(app, hall.token, { game: 'snake', score: 12 })).statusCode,
-    ).toBe(201);
-    const lower = await post(app, hall.token, { game: 'snake', score: 5 });
-    expect(lower.statusCode).toBe(201);
-    expect(lower.json().best).toBe(12);
-    await post(app, flat.token, { game: 'snake', score: 30 });
-
-    // No token needed to read it.
-    const res = await app.inject({ url: '/api/house/scores?game=snake' });
-    expect(res.statusCode).toBe(200);
-    expect(res.json().scores).toEqual([
-      { name: 'Flat 3', score: 30 },
-      { name: 'Hall tablet', score: 12 },
-    ]);
-  });
-
-  test('the board shows the top 10 only', async () => {
-    // The store directly: pairing allows 10 codes in each minute.
-    const { app, scores } = setup();
-    for (let i = 0; i < 12; i++) {
-      scores.add(
-        { house: 'home', game: 'snake', deviceId: i + 1, name: `Tablet ${i}` },
-        i,
-        T0,
-      );
-    }
-    const res = await app.inject({ url: '/api/house/scores?game=snake' });
-    const board = res.json().scores as { score: number }[];
-    expect(board).toHaveLength(10);
-    expect(board[0].score).toBe(11);
-    expect(board[9].score).toBe(2);
-  });
-
-  test('a post needs a kiosk token', async () => {
-    const { app } = setup();
-    expect(
-      (await post(app, null, { game: 'snake', score: 3 })).statusCode,
-    ).toBe(401);
-    const sensor = await pair(app, {
-      role: 'sensor',
-      name: 'Lounge sensor',
-      room: 'lounge',
-    });
-    expect(
-      (await post(app, sensor.token, { game: 'snake', score: 3 })).statusCode,
-    ).toBe(403);
-  });
-
-  test('a score over the limit, or a bad game, gets 400', async () => {
-    const { app } = setup();
-    const k = await pair(app, { role: 'kiosk', name: 'Hall tablet' });
-    for (const body of [
-      { game: 'snake', score: 1001 },
-      { game: 'snake', score: -1 },
-      { game: 'snake', score: 2.5 },
-      { game: 'snake', score: '7' },
-      { game: 'chess', score: 3 },
-      {},
-    ]) {
-      expect((await post(app, k.token, body)).statusCode).toBe(400);
-    }
-    expect(
-      (await app.inject({ url: '/api/house/scores?game=chess' })).statusCode,
-    ).toBe(400);
-    expect((await app.inject({ url: '/api/house/scores' })).statusCode).toBe(
-      400,
-    );
-    const res = await app.inject({ url: '/api/house/scores?game=snake' });
-    expect(res.json().scores).toEqual([]);
   });
 });

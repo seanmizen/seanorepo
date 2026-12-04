@@ -6,7 +6,6 @@ import { createDeviceStore } from './devices';
 import { readEnv } from './env';
 import { createMock, MOCK_TICK_MS } from './mock';
 import { createReadingStore } from './readings';
-import { createScoreStore } from './scores';
 import { createSources } from './sources';
 
 const env = readEnv();
@@ -14,7 +13,6 @@ const env = readEnv();
 const db = openDatabase(env.dbPath);
 const readings = createReadingStore(db);
 const devices = createDeviceStore(db);
-const scores = createScoreStore(db);
 
 // The mock data is in memory only, so it never mixes with real readings.
 let mock: ReturnType<typeof createReadingStore> | null = null;
@@ -35,7 +33,6 @@ const app = buildApp({
   config,
   readings,
   devices,
-  scores,
   mock,
   sources,
   access,

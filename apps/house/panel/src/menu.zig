@@ -46,7 +46,7 @@ const Entry = struct { item: Item, title: []const u8, hint: []const u8 };
 pub const entries = [_]Entry{
     .{ .item = .wifi, .title = "Wi-Fi", .hint = "" },
     .{ .item = .pong, .title = "Pong", .hint = "Two players, one at each side" },
-    .{ .item = .snake, .title = "Snake", .hint = "One player, with a high score board" },
+    .{ .item = .snake, .title = "Snake", .hint = "One player, with a best score" },
     .{ .item = .about, .title = "About", .hint = "Name, version and address" },
     // The next items go here: device pairing, and "Add smart meter" in
     // trains-only mode (Info.trains_only).

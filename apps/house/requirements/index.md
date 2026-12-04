@@ -27,7 +27,7 @@
 | [`REQ-HOUSE-020`](house.md#req-house-020--two-player-pong-on-the-panel) | Two-player Pong on the panel | active | functional | P3 | sean |
 | [`REQ-HOUSE-021`](house.md#req-house-021--close-is-at-the-top-right-on-each-panel-screen) | Close is at the top right on each panel screen | active | constraint | P1 | sean |
 | [`REQ-HOUSE-022`](house.md#req-house-022--snake-on-the-panel) | Snake on the panel | active | functional | P3 | sean |
-| [`REQ-HOUSE-023`](house.md#req-house-023--a-snake-score-board-for-all-tablets) | A Snake score board for all tablets | active | functional | P3 | sean |
+| [`REQ-HOUSE-023`](house.md#req-house-023--the-snake-best-score-stays-on-the-tablet) | The Snake best score stays on the tablet | active | functional | P3 | sean |
 
 ## Dependency graph
 
@@ -55,7 +55,7 @@ graph TD
   REQ_HOUSE_020["REQ-HOUSE-020<br/>Two-player Pong on the panel"]
   REQ_HOUSE_021["REQ-HOUSE-021<br/>Close is at the top right on each panel screen"]
   REQ_HOUSE_022["REQ-HOUSE-022<br/>Snake on the panel"]
-  REQ_HOUSE_023["REQ-HOUSE-023<br/>A Snake score board for all tablets"]
+  REQ_HOUSE_023["REQ-HOUSE-023<br/>The Snake best score stays on the tablet"]
   REQ_HOUSE_003 -->|depends-on| REQ_HOUSE_002
   REQ_HOUSE_006 -->|depends-on| REQ_HOUSE_004
   REQ_HOUSE_011 -->|amended-by| REQ_HOUSE_013
