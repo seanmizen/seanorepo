@@ -19,14 +19,17 @@ if iminfo 0x43180000; then source 0x43180000; fi
 # If U-Boot cannot read the NAND, erase nothing and go back to FEL. While
 # Android's boot0 is on the NAND, a plain reset goes through Allwinner's
 # boot1, which turns the tablet off at a battery gauge under 1 % (README.md,
-# "Tablets that still run Android: resets"). So: wait for a gauge of 20 %
-# or more (PMIC register 0xB9), set PMIC register 0x0F = 0x0e (as Allwinner's
+# "Tablets that still run Android: resets"). So: wait until the gauge
+# (PMIC register 0xB9) is 5 % or more, or the battery is 3.7 V or more
+# (register 0x78 = the high 8 bits of 12, 1.1 mV per step: 0xd2 = 3.7 V).
+# Then set PMIC register 0x0F = 0x0e (as Allwinner's
 # restart does), set the RTC FEL flag, then reset. The PMIC (AXP223) is on
 # the RSB bus at 0x01f03400, runtime address 0x2d.
 setenv pmicgo 'setexpr.l c *0x01f03400 \| 0x80; mw.l 0x01f03400 ${c}; sleep 0.05'
 setenv pmicrd 'mw.l 0x01f0340c 0xffffffff; mw.l 0x01f03430 0x002d0000; mw.l 0x01f03410 ${pr}; mw.l 0x01f0342c 0x8b; run pmicgo; setexpr.l pv *0x01f0341c \& 0xff'
 setenv pmicwr 'mw.l 0x01f0340c 0xffffffff; mw.l 0x01f03430 0x002d0000; mw.l 0x01f03410 ${pr}; mw.l 0x01f0341c ${pw}; mw.l 0x01f0342c 0x4e; run pmicgo'
-setenv nt_to_fel 'setenv pr 0xb9; run pmicrd; setexpr pp ${pv} \& 0x7f; while itest ${pp} -lt 0x14; do echo "netthings: battery 0x${pp} %: wait 60 s"; sleep 60; run pmicrd; setexpr pp ${pv} \& 0x7f; done; setenv pr 0x0f; setenv pw 0x0e; run pmicwr; mw.l 0x01f00108 0x5aa5a55a; sleep 1; reset'
+setenv nt_batok 'setenv pr 0xb9; run pmicrd; setexpr pp ${pv} \& 0x7f; setenv pr 0x78; run pmicrd; setenv bok 0; if itest ${pp} -ge 5; then setenv bok 1; fi; if itest ${pv} -ge 0xd2; then setenv bok 1; fi'
+setenv nt_to_fel 'run nt_batok; while itest ${bok} -eq 0; do echo "netthings: battery 0x${pp} %, 0x${pv}: wait 60 s"; sleep 60; run nt_batok; done; setenv pr 0x0f; setenv pw 0x0e; run pmicwr; mw.l 0x01f00108 0x5aa5a55a; sleep 1; reset'
 setenv r info
 if nand info; then setenv r ${r}:ok; else
 	echo "netthings: U-Boot cannot read this NAND: nothing erased, back to FEL"

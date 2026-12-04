@@ -78,8 +78,12 @@ The tablet has no volume button, so a button cannot select FEL.
    it uses `nand scrub` on each block but the factory bad blocks
    (REQ-NETTHINGS-009): the data of the Android NAND driver fails mainline
    ECC, so a normal erase skips those blocks as bad. `install.sh` reads the
-   factory bad blocks from Android's log. A tablet that runs this image
-   gets `nand erase.chip`, which keeps every bad-block marker.
+   factory bad blocks from Android's log. Android writes those lines only
+   when it starts, and the log keeps only its newest lines. If the lines
+   are gone, `install.sh` stops: restart Android (`adb reboot`), or give
+   `--chip` and `--bad-blocks "N ..."` (an empty string means none). A
+   tablet that runs this image gets `nand erase.chip`, which keeps every
+   bad-block marker.
 3. The install Linux (`initramfs/nt-install`) does these steps:
    - It writes kernel-a, the boot scripts and U-Boot, and reads each one
      back.

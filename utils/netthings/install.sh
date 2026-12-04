@@ -19,19 +19,23 @@
 # --chip CHIP the NAND chip, cbada or cbaca (REQ-NETTHINGS-008). Without it,
 #             the script reads the chip ID from Android's log, or the chip
 #             name from the image (--from-ssh). From FEL only, give --chip.
+# --bad-blocks "N ..."  the factory bad blocks (block numbers), when
+#             Android's log no longer has them (it keeps only the newest
+#             lines). An empty string means none.
 # --yes       do not ask before the erase.
 # --watch     only wait for the result of an install that runs now (for
 #             example, when this script stopped after the FEL load).
 # The image is in $NT_OUT (default ~/.cache/netthings/out): run build.sh first.
 set -euo pipefail
 O=${NT_OUT:-${NT_CACHE:-$HOME/.cache/netthings}/out}
-FROM_SSH='' KEY='' NOKEY='' YES='' WATCH='' CHIP=''
+FROM_SSH='' KEY='' NOKEY='' YES='' WATCH='' CHIP='' BAD_SET='' BAD=''
 while [ $# -gt 0 ]; do
 	case $1 in
 	--from-ssh) FROM_SSH=$2; shift 2 ;;
 	--key) KEY=$2; shift 2 ;;
 	--no-key) NOKEY=1; shift ;;
 	--chip) CHIP=$2; shift 2 ;;
+	--bad-blocks) BAD=$2; BAD_SET=1; shift 2 ;;
 	--yes) YES=1; shift ;;
 	--watch) WATCH=1; shift ;;
 	*) echo "install.sh: unknown option $1"; exit 2 ;;
@@ -71,7 +75,6 @@ fi
 # Names and values are the same as uboot/build-uboot.sh CHIPS.
 # Android's NAND driver logs "Nand flash chip id is:0x2c 0x68 0x4 0x4a ..." and
 # "factory bad block:0,N" (chip 0, block N).
-BAD=''
 if [ -z "$CHIP" ] && [ -n "$FROM_SSH" ]; then
 	CHIP=$(ssh -o ConnectTimeout=10 -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
 		-o LogLevel=ERROR "root@$FROM_SSH" '. /bin/nt-nand; nand_chip' 2>/dev/null || true)
@@ -79,17 +82,26 @@ fi
 ANDROID=''
 if command -v adb >/dev/null && [ "$(adb get-state 2>/dev/null)" = device ]; then
 	ANDROID=1
-	alog=$(adb shell dmesg 2>/dev/null | tr -d '\r')
-	id=$(echo "$alog" | grep -o 'Nand flash chip id is:0x[0-9a-f]* 0x[0-9a-f]* 0x[0-9a-f]* 0x[0-9a-f]*' | head -n 1 | sed 's/.*is://')
+	alog=$(adb shell dmesg 2>/dev/null | tr -d '\r' || true)
+	id=$(echo "$alog" | grep -o 'Nand flash chip id is:0x[0-9a-f]* 0x[0-9a-f]* 0x[0-9a-f]* 0x[0-9a-f]*' | head -n 1 | sed 's/.*is://' || true)
+	c=''
 	case $id in
 	"0x2c 0x44 0x44 0x4b") c=cbada ;;
 	"0x2c 0x68 0x4 0x4a") c=cbaca ;;
-	"") die "Android's log has no NAND chip ID (it starts the log again after some time: restart Android)" ;;
+	"") ;;
 	*) die "NAND chip $id is not known: see README.md, \"Add a NAND chip\"" ;;
 	esac
-	[ -z "$CHIP" ] || [ "$CHIP" = "$c" ] || die "--chip $CHIP, but Android finds $c"
-	CHIP=$c
-	BAD=$(echo "$alog" | sed -n 's/.*factory bad block:0[ ,]\([0-9][0-9]*\).*/\1/p' | sort -un | tr '\n' ' ')
+	[ -z "$c" ] || [ -z "$CHIP" ] || [ "$CHIP" = "$c" ] || die "--chip $CHIP, but Android finds $c"
+	CHIP=${CHIP:-$c}
+	# The factory bad blocks (REQ-NETTHINGS-009). Android logs them once, at
+	# its start. Without that line in the log and without --bad-blocks, stop:
+	# an erase with an empty list would remove the markers.
+	if [ -z "$BAD_SET" ]; then
+		echo "$alog" | grep -q 'PartitionNO 0  FACTORY BAD BLOCK' ||
+			die "Android's log no longer has its NAND start lines: restart Android (adb reboot), or give --chip and --bad-blocks"
+		BAD=$(echo "$alog" | sed -n 's/.*factory bad block:0[ ,]\([0-9][0-9]*\).*/\1/p' | sort -un | tr '\n' ' ')
+	fi
+	[ -n "$CHIP" ] || die "Android's log no longer has the NAND chip ID: restart Android (adb reboot), or give --chip"
 fi
 case $CHIP in
 cbada) BLOCK=0x200000 ;;
