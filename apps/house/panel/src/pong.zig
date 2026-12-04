@@ -63,7 +63,7 @@ const paddle_speed: f32 = 2000; // a finger moves the paddle this fast at most
 const auto_speed: f32 = 300;
 
 /// Close: the same button and tap area as on the other panel screens, at
-/// the top right (setup.btn_close, REQ-HOUSE-019).
+/// the top right (setup.btn_close, REQ-HOUSE-021).
 pub const exit_rect: [4]i32 = .{ 688, 8, 104, 38 };
 const exit_hit: [4]i32 = .{ 640, 0, 160, 56 };
 

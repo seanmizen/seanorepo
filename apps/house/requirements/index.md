@@ -25,6 +25,7 @@
 | [`REQ-HOUSE-018`](house.md#req-house-018--the-panel-header-shows-the-image-version-and-a-settings-cog) | The panel header shows the image version and a settings cog | active | functional | P1 | sean |
 | [`REQ-HOUSE-019`](house.md#req-house-019--the-cog-opens-a-settings-menu) | The cog opens a settings menu | active | functional | P2 | sean |
 | [`REQ-HOUSE-020`](house.md#req-house-020--two-player-pong-on-the-panel) | Two-player Pong on the panel | active | functional | P3 | sean |
+| [`REQ-HOUSE-021`](house.md#req-house-021--close-is-at-the-top-right-on-each-panel-screen) | Close is at the top right on each panel screen | active | constraint | P1 | sean |
 
 ## Dependency graph
 
@@ -50,6 +51,7 @@ graph TD
   REQ_HOUSE_018["REQ-HOUSE-018<br/>The panel header shows the image version and a settings cog"]
   REQ_HOUSE_019["REQ-HOUSE-019<br/>The cog opens a settings menu"]
   REQ_HOUSE_020["REQ-HOUSE-020<br/>Two-player Pong on the panel"]
+  REQ_HOUSE_021["REQ-HOUSE-021<br/>Close is at the top right on each panel screen"]
   REQ_HOUSE_003 -->|depends-on| REQ_HOUSE_002
   REQ_HOUSE_006 -->|depends-on| REQ_HOUSE_004
   REQ_HOUSE_011 -->|amended-by| REQ_HOUSE_013

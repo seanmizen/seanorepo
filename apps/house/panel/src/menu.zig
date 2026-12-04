@@ -60,7 +60,7 @@ pub const idle_ms: i64 = 2 * 60 * 1000;
 const list_y = 60;
 const row_h = 80;
 /// The tap area of Close is larger than the button. Each screen has Close
-/// at the same place, at the top right (REQ-HOUSE-019).
+/// at the same place, at the top right (REQ-HOUSE-021).
 const hit_close: Rect = .{ .x = 640, .y = 0, .w = 160, .h = 56 };
 
 /// A short text in a fixed buffer.
