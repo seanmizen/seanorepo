@@ -353,8 +353,7 @@ the same for each house in the area, so they do not.
 - **Priority:** P2
 - **Statement:** When a person taps the cog, or presses the status corner
   for 2 s, the house panel shall show a settings menu with one row of at
-  least 80 px in height for each item: Wi-Fi, Pong and About. Each of these
-  screens shall have one Close button, at the same place at the top right.
+  least 80 px in height for each item: Wi-Fi, Pong and About.
 - **Rationale:** Sean wants the settings to hold more than Wi-Fi. Device
   pairing and "Add smart meter" (in trains-only mode) come later, so a new
   item is one entry in `entries` (`menu.zig`) and one action in
@@ -393,3 +392,18 @@ the same for each house in the area, so they do not.
   - Test — `apps/house/panel/src/pong.zig` › "pong: Exit is a tap on the button, a drag off it does nothing"
   - Demonstration — `house-panel --bench`, and a PNG with `--screen pong`
 - **Relations:** depends-on REQ-HOUSE-019
+
+## REQ-HOUSE-021 — Close is at the top right on each panel screen
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1325
+- **Type:** constraint
+- **Priority:** P1
+- **Statement:** Each house panel screen that a person opens from the menu
+  shall have one Close button, at the same place at the top right.
+- **Rationale:** Sean: the exit buttons of Pong, About and Wi-Fi must be at
+  the same place. One place is easy to learn and to find.
+- **Verification:** Test — `apps/house/panel/src/menu.zig` (About's Close),
+  `apps/house/panel/src/pong.zig` (Close is a tap on the button)
+- **Relations:** none
