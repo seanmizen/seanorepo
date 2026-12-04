@@ -108,20 +108,22 @@ only, give `--chip`.
 | cbada | Micron MT29F32G08CBADA, 20 nm | 2c 44 44 4b a9 | 8192 + 744 | 2 MiB | 40 | tablet 2 (netthings-065d) |
 | cbaca | Micron MT29F32G08CBACA, 25 nm | 2c 68 04 4a a9 | 4096 + 224 | 1 MiB | 28 | the neighbour's tablet (netthings-8dc7) |
 
-Each chip has its own SPL and U-Boot (`out/uboot/<chip>/`): the SPL has the
-page geometry built in, and U-Boot proper has the ECC in its device tree.
-U-Boot's default env has `nt_chip`. The kernel image is the same for all
-chips: its FIT has a configuration `conf-<chip>` with a device tree for
-each chip, and `boot.cmd` boots `conf-${nt_chip}`. The ECC is the most
+Each chip has its own SPL and U-Boot (`out/uboot/<chip>/`). The SPL has
+the page geometry built in. U-Boot proper has the ECC in its device tree,
+and `nt_chip` in its default env. All chips use the same kernel image. Its
+FIT has one configuration `conf-<chip>`, with a device tree, for each chip.
+`boot.cmd` boots `conf-${nt_chip}`. The ECC is the most
 that fits the OOB: steps x (strength x 14 / 8 + 4) <= OOB.
 
 SLC mode (UBI) writes only the lower page of each MLC page pair. Kernel
 patch 0002 has the pairing table for each chip. The two chips pair their
 pages differently:
 
-- cbada: lower 0,1 with upper 6,7; lower 4m,4m+1 with upper 4m+6,4m+7.
-- cbaca: lower 0,1 with upper 4,5; lower 2,3 with upper 8,9; lower
-  4m+2,4m+3 with upper 4m+8,4m+9. The safe group is the same set as the
+- cbada: lower 0,1 with upper 6,7. Lower 4m,4m+1 with upper 4m+6,4m+7.
+- cbaca: lower 0,1 with upper 4,5. Lower 2,3 with upper 8,9. Lower
+  4m+2,4m+3 with upper 4m+8,4m+9. A program-time test on the chip agrees:
+  each lower page takes 1.3 ms or less, and each upper page 1.85 ms or
+  more. The safe group is the same set as the
   Allwinner BSP's Micron LSB-page function (`micron_0x40_is_lsb_page`).
 
 ### Add a NAND chip
@@ -147,10 +149,10 @@ the charging screen. Android's own `adb reboot` sets 0x0F. A reset from FEL
 or from U-Boot does not.
 
 So, while Android is on the NAND, do not reset the tablet from FEL or
-U-Boot unless 0x0F = 0x0e and the battery is charged. Do not turn off
+U-Boot unless 0x0F = 0x0e and the battery has charge. Do not turn off
 Android's screen (`input keyevent 26`): its USB stops in suspend. With the
-screen at full brightness, the PC's USB port (500 mA) does not charge the
-battery. After the install erases boot0, each reset goes to FEL, and the
+screen at full brightness, the PC's USB port (500 mA) does not give
+enough current to charge the battery. After the install erases boot0, each reset goes to FEL, and the
 battery check is gone.
 
 ## NAND layout
