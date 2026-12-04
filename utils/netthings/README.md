@@ -227,6 +227,23 @@ with no FEL:
 3. The script erases `env`, `env-redund` and `kernel-b`, then restarts.
    kernel-a boots. Take the card out.
 
+## Power: after a power cut
+
+The AXP223 power chip starts the tablet when wall or USB power comes on,
+but only when the chip is off (REQ-NETTHINGS-011). The device tree sets
+two battery values:
+
+- Voff 3.3 V (register 0x31), as Android had it. On battery only, the chip
+  turns the tablet off at 3.3 V. Then power that comes back starts it. With
+  the chip default (2.9 V), the battery can sag until the SoC stops while
+  the chip stays on. A plug-in then does not start the tablet, and only a
+  3 s press of the power button does.
+- Charge current 450 mA (register 0x33). A weak USB source can then still
+  charge the battery.
+
+To see the values on a tablet: `cat /sys/class/power_supply/axp20x-battery/voltage_min`
+(3300000) and `.../constant_charge_current` (450000).
+
 ## Known faults (read before you change the kernel or U-Boot)
 
 - **U-Boot needs `CONFIG_DM_MTD`.** Without it the sunxi_nand bind fails,

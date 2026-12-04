@@ -7,6 +7,23 @@
 	model = "Q8 A23 Tablet";
 	compatible = "allwinner,q8-a23", "allwinner,sun8i-a23";
 
+	/*
+	 * The battery (REQ-NETTHINGS-011). The AXP223 turns the tablet off at
+	 * voltage-min-design (register 0x31, Voff): 3.3 V, as Android had it
+	 * (pmu_pwroff_vol). With the chip default (2.9 V), a flat battery can
+	 * sag until the SoC stops, while the AXP stays on. Then a charger plugged
+	 * in later is not a power-on event, and the tablet needs a person. The
+	 * charge current is near Android's (pmu_runtime_chgcur, 500 mA): the
+	 * register has steps of 150 mA from 300 mA, so 450 mA. A weak USB source
+	 * can then still charge it.
+	 */
+	battery {
+		compatible = "simple-battery";
+		voltage-min-design-microvolt = <3300000>;
+		constant-charge-current-max-microamp = <450000>;
+		phandle = <0x40>;
+	};
+
 	chosen {
 		#address-cells = <0x01>;
 		#size-cells = <0x01>;
@@ -858,6 +875,8 @@
 
 				battery-power {
 					compatible = "x-powers,axp221-battery-power-supply";
+					/* The battery values below (REQ-NETTHINGS-011). */
+					monitored-battery = <0x40>;
 					status = "okay";
 				};
 
