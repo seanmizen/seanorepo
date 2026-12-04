@@ -353,7 +353,8 @@ the same for each house in the area, so they do not.
 - **Priority:** P2
 - **Statement:** When a person taps the cog, or presses the status corner
   for 2 s, the house panel shall show a settings menu with one row of at
-  least 80 px in height for each item: Wi-Fi, Pong and About.
+  least 80 px in height for each item: Wi-Fi, Pong and About. Each of these
+  screens shall have one Close button, at the same place at the top right.
 - **Rationale:** Sean wants the settings to hold more than Wi-Fi. Device
   pairing and "Add smart meter" (in trains-only mode) come later, so a new
   item is one entry in `entries` (`menu.zig`) and one action in
