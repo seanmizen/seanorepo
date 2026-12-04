@@ -15,6 +15,7 @@
 | [`REQ-NETTHINGS-010`](netthings.md#req-netthings-010--a-failed-boot-ends-in-fel) | A failed boot ends in FEL | active | constraint | P1 | sean |
 | [`REQ-NETTHINGS-006`](netthings.md#req-netthings-006--an-update-brings-its-boot-script) | An update brings its boot script | active | functional | P1 | sean |
 | [`REQ-NETTHINGS-011`](netthings.md#req-netthings-011--a-tablet-starts-again-when-its-power-comes-back) | A tablet starts again when its power comes back | active | constraint | P1 | sean |
+| [`REQ-NETTHINGS-012`](netthings.md#req-netthings-012--the-tablet-can-forget-its-wi-fi-network) | The tablet can forget its Wi-Fi network | active | functional | P1 | sean |
 
 ## Dependency graph
 
@@ -30,9 +31,13 @@ graph TD
   REQ_NETTHINGS_009["REQ-NETTHINGS-009<br/>The install keeps the factory bad blocks"]
   REQ_NETTHINGS_010["REQ-NETTHINGS-010<br/>A failed boot ends in FEL"]
   REQ_NETTHINGS_011["REQ-NETTHINGS-011<br/>A tablet starts again when its power comes back"]
+  REQ_NETTHINGS_012["REQ-NETTHINGS-012<br/>The tablet can forget its Wi-Fi network"]
   REQ_NETTHINGS_006 -->|refines| REQ_NETTHINGS_004
+  REQ_NETTHINGS_012 -->|refines| REQ_NETTHINGS_001
 ```
 
 ## Derived reverse links
 
+- `REQ-NETTHINGS-001` — refined-by REQ-NETTHINGS-012
 - `REQ-NETTHINGS-004` — refined-by REQ-NETTHINGS-006
+- `REQ-NETTHINGS-012` — required-by REQ-HOUSE-024

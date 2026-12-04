@@ -8,7 +8,7 @@
 //!   house-panel --png out.png [--url URL]       draw one frame to a PNG
 //!               [--page N] [--district N] [--auto] [--version v0.1.0]
 //!
-//!   house-panel --png out.png --setup list|entry|other|connecting|ok|fail [--scroll N]
+//!   house-panel --png out.png --setup list|list-away|entry|other|connecting|ok|fail|forget|forgetting|forget-fail|forgotten [--scroll N]
 //!                                               draw a Wi-Fi setup screen
 //!   house-panel --png out.png --screen menu|about|pong|pong-start|snake|snake-start|snake-over
 //!               [--version v0.1.0]              draw the settings menu, the
@@ -379,6 +379,28 @@ fn demoSetup(which: []const u8, scroll: i32) setup.Setup {
     su.setCurrent("mojodojo", "10.9.8.154");
     su.scrollTo(scroll);
     if (std.mem.eql(u8, which, "list")) return su;
+    // The forget screens (REQ-HOUSE-024).
+    if (std.mem.eql(u8, which, "list-away")) {
+        su.setCurrent("Grandmas House", "");
+        su.scrollTo(scroll);
+        return su;
+    }
+    if (std.mem.eql(u8, which, "forget")) {
+        su.screen = .forget;
+        return su;
+    }
+    if (std.mem.eql(u8, which, "forgetting")) {
+        su.screen = .forgetting;
+        return su;
+    }
+    if (std.mem.eql(u8, which, "forget-fail")) {
+        su.setForgotten(false, "Cannot remove the saved network from /cfg.");
+        return su;
+    }
+    if (std.mem.eql(u8, which, "forgotten")) {
+        su.setForgotten(true, "");
+        return su;
+    }
     // The entry screens: "BT-7XK2PQ" with a part of a password typed.
     @memcpy(su.ssid[0..9], "BT-7XK2PQ");
     su.ssid_len = 9;
@@ -644,6 +666,7 @@ fn writeSmall(path: [*:0]const u8, data: []const u8) bool {
 
 const scan_file = "/tmp/wifi-scan.txt";
 const result_file = "/tmp/wifi-apply.result";
+const forget_file = "/tmp/wifi-forget.result";
 
 fn startScan(su: *setup.Setup) void {
     su.scanning = true;
@@ -860,6 +883,15 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
                     std.debug.print("house-panel: wifi-apply: {s}\n", .{r});
                 }
             }
+            if (x.screen == .forgetting) {
+                var rb: [128]u8 = undefined;
+                if (readSmall(forget_file, &rb)) |r| {
+                    _ = linux.unlink(forget_file);
+                    const ok = std.mem.eql(u8, r, "ok");
+                    x.setForgotten(ok, std.mem.trim(u8, r[@min(r.len, 4)..], " "));
+                    std.debug.print("house-panel: wifi-forget: {s}\n", .{r});
+                }
+            }
             for (ptrs[0..nptr]) |*p| {
                 const t = pollTouch(p, view.W, view.H);
                 if (t.down) |d| x.press(d[0], d[1]);
@@ -882,6 +914,13 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
                             x.started_ms = ms;
                             spawnSh("/bin/wifi-apply /tmp/wifi-new.conf");
                         } else x.setResult(false, "Cannot write the settings.");
+                    },
+                    .forget => {
+                        // wifi-forget stops Wi-Fi and removes the saved
+                        // network (REQ-HOUSE-024, REQ-NETTHINGS-012).
+                        _ = linux.unlink(forget_file);
+                        x.started_ms = ms;
+                        spawnSh("/bin/wifi-forget");
                     },
                 };
             }

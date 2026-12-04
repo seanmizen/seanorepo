@@ -1,0 +1,29 @@
+#!/bin/sh
+# wifi-forget: forget the saved Wi-Fi network (REQ-NETTHINGS-012). The
+# panel's Wi-Fi setup runs it after Forget. It stops Wi-Fi and removes the
+# saved settings from /cfg and /etc. It writes one line to
+# /tmp/wifi-forget.result: "ok" or "fail <reason>".
+# With no saved network, init writes "none" to /tmp/wifi-state at the next
+# boot, and the panel opens Wi-Fi setup by itself.
+R=/tmp/wifi-forget.result
+rm -f $R
+log() { echo "[wifi-forget] $*" > /dev/kmsg; }
+result() { echo "$*" > $R.tmp && mv $R.tmp $R; log "$*"; }
+
+# Stop Wi-Fi. The link stays up, so a scan can find networks.
+kill $(pidof udhcpc) $(pidof wpa_supplicant) 2>/dev/null
+sleep 1
+ip addr flush dev wlan0 2>/dev/null
+ip link set wlan0 up 2>/dev/null
+
+# The saved network, and the files of a join that did not finish.
+rm -f /cfg/wifi.conf /cfg/wifi.ssid /cfg/wifi.conf.new /cfg/wifi.ssid.new /etc/wpa.conf
+rm -f /tmp/wifi-ip /tmp/wifi-ssid /tmp/wifi-new.conf /tmp/wifi-new.ssid
+echo none > /tmp/wifi-state
+sync
+
+if [ -e /cfg/wifi.conf ] || [ -e /cfg/wifi.ssid ]; then
+	result "fail Cannot remove the saved network from /cfg."
+else
+	result ok
+fi

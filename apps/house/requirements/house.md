@@ -456,3 +456,27 @@ the same for each house in the area, so they do not.
   - Test — `apps/house/panel/src/snake.zig` › "snake: a lower score does not change the best score (REQ-HOUSE-023)"
   - Demonstration — a PNG with `--screen snake-over`
 - **Relations:** depends-on REQ-HOUSE-022
+
+## REQ-HOUSE-024 — The panel can forget the saved Wi-Fi network
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1335
+- **Type:** functional
+- **Priority:** P1
+- **Statement:** When a person taps Forget on the saved Wi-Fi network and
+  then taps Forget to confirm, the house panel shall run `wifi-forget` and
+  then show no network in use.
+- **Rationale:** Sean: "I'd like a device to be able to forget a wifi
+  network, please." The saved network is the first row of the Wi-Fi setup
+  list, also when it is not in range, so Forget is always there. The
+  Forget button has a tap area of 44 px or more. The confirm step (`Forget
+  <name>?`, Cancel and Forget) stops an accidental tap. Close stays at the
+  top right (REQ-HOUSE-021). With no saved network, the next start opens
+  Wi-Fi setup by itself.
+- **Verification:**
+  - Test — `apps/house/panel/src/setup.zig` › "forget: the network in use is first, Forget asks to confirm, Cancel goes back (REQ-HOUSE-024)"
+  - Test — `apps/house/panel/src/setup.zig` › "forget: a saved network that is not in range has a row with Forget (REQ-HOUSE-024)"
+  - Test — `apps/house/panel/src/setup.zig` › "forget: after Forget, no network is in use and no row has Forget (REQ-HOUSE-024)"
+  - Demonstration — PNGs with `--setup list`, `--setup list-away` and `--setup forget`
+- **Relations:** depends-on REQ-NETTHINGS-012

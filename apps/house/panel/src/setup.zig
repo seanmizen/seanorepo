@@ -6,8 +6,13 @@
 //!    on-screen keyboard. Connect starts /bin/wifi-apply.
 //! 3. connecting: until wifi-apply writes its result.
 //! 4. result: connected (Done), or the reason it failed (Try again).
+//! 5. forget: "Forget <name>?" (Cancel, Forget). The saved network is the
+//!    first row of the list, with a Forget button (REQ-HOUSE-024). Forget
+//!    starts /bin/wifi-forget.
+//! 6. forgetting: until wifi-forget writes its result.
 //!
-//! This file has no I/O: main.zig runs the scan and wifi-apply, and gives
+//! This file has no I/O: main.zig runs the scan, wifi-apply and
+//! wifi-forget, and gives
 //! the touch events and the results to Setup. So --png can draw every
 //! screen.
 
@@ -42,17 +47,19 @@ pub const Net = struct {
     /// dBm.
     signal: i32 = -100,
     secure: bool = false,
+    /// False for the saved network when the scan did not find it.
+    in_range: bool = true,
 
     pub fn name(n: *const Net) []const u8 {
         return n.ssid[0..n.len];
     }
 };
 
-pub const Screen = enum { list, entry, connecting, result };
+pub const Screen = enum { list, entry, connecting, result, forget, forgetting };
 const Layer = enum { lower, upper, sym };
 const Field = enum { ssid, psk };
 
-pub const Action = enum { none, close, rescan, connect };
+pub const Action = enum { none, close, rescan, connect, forget };
 
 pub const Rect = struct {
     x: i32,
@@ -74,6 +81,9 @@ pub const btn_close: Rect = .{ .x = 688, .y = 8, .w = 104, .h = 38 };
 const btn_rescan: Rect = .{ .x = 568, .y = 8, .w = 112, .h = 38 };
 pub const btn_back: Rect = .{ .x = 8, .y = 8, .w = 112, .h = 38 };
 const btn_connect: Rect = .{ .x = 632, .y = 8, .w = 160, .h = 38 };
+/// The two buttons of the forget screen and of a failed result.
+const btn_left: Rect = .{ .x = 220, .y = 330, .w = 170, .h = 52 };
+const btn_right: Rect = .{ .x = 410, .y = 330, .w = 170, .h = 52 };
 const kb_y = 228;
 const key_pitch = 50;
 /// A finger that moves more than this is a drag, not a tap.
@@ -107,13 +117,16 @@ pub const Setup = struct {
     last_shift_ms: i64 = -10_000,
     show: bool = false,
 
-    /// The network now in use (from /tmp/wifi-ssid and /tmp/wifi-ip).
+    /// The saved network (/tmp/wifi-ssid), and its address when it is in
+    /// use (/tmp/wifi-ip).
     cur_ssid: [32]u8 = undefined,
     cur_ssid_len: usize = 0,
     cur_ip: [16]u8 = undefined,
     cur_ip_len: usize = 0,
 
     result_ok: bool = false,
+    /// The result is of wifi-forget, not of wifi-apply.
+    result_forget: bool = false,
     result: [96]u8 = undefined,
     result_len: usize = 0,
     started_ms: i64 = 0,
@@ -123,13 +136,75 @@ pub const Setup = struct {
         @memcpy(s.cur_ssid[0..s.cur_ssid_len], ssid[0..s.cur_ssid_len]);
         s.cur_ip_len = @min(ip.len, s.cur_ip.len);
         @memcpy(s.cur_ip[0..s.cur_ip_len], ip[0..s.cur_ip_len]);
+        s.pinSaved();
+    }
+
+    /// True when there is a saved network. Its row is the first row, with
+    /// Forget.
+    pub fn hasSaved(s: *const Setup) bool {
+        return s.cur_ssid_len > 0 and s.n > 0;
+    }
+
+    pub fn savedSsid(s: *const Setup) []const u8 {
+        return s.cur_ssid[0..s.cur_ssid_len];
     }
 
     pub fn setResult(s: *Setup, ok: bool, msg: []const u8) void {
         s.screen = .result;
         s.result_ok = ok;
+        s.result_forget = false;
         s.result_len = @min(msg.len, s.result.len);
         @memcpy(s.result[0..s.result_len], msg[0..s.result_len]);
+    }
+
+    /// The result of wifi-forget. After "ok" there is no saved network,
+    /// and the list shows no network in use (REQ-HOUSE-024).
+    pub fn setForgotten(s: *Setup, ok: bool, msg: []const u8) void {
+        if (ok) {
+            s.setCurrent("", "");
+            s.screen = .list;
+            s.scrollTo(0);
+            return;
+        }
+        s.setResult(false, msg);
+        s.result_forget = true;
+    }
+
+    /// Put the saved network first in the list. The other networks follow,
+    /// strongest first. When the scan did not find the saved network, it
+    /// gets a row that is not in range, so Forget is always there
+    /// (REQ-HOUSE-024).
+    fn pinSaved(s: *Setup) void {
+        // Remove the old row that is not in range, and sort again.
+        var k: usize = 0;
+        for (0..s.n) |i| if (s.nets[i].in_range) {
+            s.nets[k] = s.nets[i];
+            k += 1;
+        };
+        s.n = k;
+        var i: usize = 1;
+        while (i < s.n) : (i += 1) {
+            const v = s.nets[i];
+            var j = i;
+            while (j > 0 and s.nets[j - 1].signal < v.signal) : (j -= 1) s.nets[j] = s.nets[j - 1];
+            s.nets[j] = v;
+        }
+        if (s.cur_ssid_len > 0) {
+            const saved = s.savedSsid();
+            var at: ?usize = null;
+            for (s.nets[0..s.n], 0..) |*net, x| if (std.mem.eql(u8, net.name(), saved)) {
+                at = x;
+                break;
+            };
+            var pinned: Net = .{ .in_range = false, .len = @intCast(saved.len) };
+            if (at) |x| pinned = s.nets[x] else @memcpy(pinned.ssid[0..saved.len], saved);
+            // A full list loses its weakest network.
+            var j = at orelse @min(s.n, max_nets - 1);
+            if (at == null and s.n < max_nets) s.n += 1;
+            while (j > 0) : (j -= 1) s.nets[j] = s.nets[j - 1];
+            s.nets[0] = pinned;
+        }
+        s.scroll = std.math.clamp(s.scroll, 0, s.maxScroll());
     }
 
     fn rows(s: *const Setup) i32 {
@@ -171,8 +246,9 @@ pub const Setup = struct {
         return switch (s.screen) {
             .list => s.tapList(p),
             .entry => s.tapEntry(p, now_ms),
-            .connecting => .none,
+            .connecting, .forgetting => .none,
             .result => s.tapResult(p),
+            .forget => s.tapForget(p),
         };
     }
 
@@ -183,6 +259,13 @@ pub const Setup = struct {
         const row = @divTrunc(p[1] - list_y + s.scroll, row_h);
         if (row < 0 or row >= s.rows()) return .none;
         const r: usize = @intCast(row);
+        if (r == 0 and s.hasSaved()) {
+            if (forgetRect(list_y - s.scroll).has(p)) {
+                s.screen = .forget;
+                return .none;
+            }
+            if (!s.nets[0].in_range) return .none;
+        }
         s.psk_len = 0;
         s.layer = .lower;
         s.caps = false;
@@ -288,9 +371,27 @@ pub const Setup = struct {
         }
     }
 
+    fn tapForget(s: *Setup, p: [2]i32) Action {
+        if (btn_close.has(p)) return .close;
+        if (btn_left.has(p)) {
+            s.screen = .list;
+            return .none;
+        }
+        if (btn_right.has(p)) {
+            s.screen = .forgetting;
+            s.started_ms = 0; // main.zig sets it
+            return .forget;
+        }
+        return .none;
+    }
+
     fn tapResult(s: *Setup, p: [2]i32) Action {
         const b = resultButtons(s);
         if (b.primary.has(p)) {
+            if (s.result_forget) {
+                s.screen = .list;
+                return .none;
+            }
             if (s.result_ok) return .close;
             s.screen = .entry; // try again, with the same password
             if (!s.secure and !s.hidden) s.screen = .list;
@@ -332,16 +433,9 @@ pub const Setup = struct {
             }
         }
         if (have) s.add(cur);
-        // Strongest first.
-        var i: usize = 1;
-        while (i < s.n) : (i += 1) {
-            const v = s.nets[i];
-            var j = i;
-            while (j > 0 and s.nets[j - 1].signal < v.signal) : (j -= 1) s.nets[j] = s.nets[j - 1];
-            s.nets[j] = v;
-        }
+        // The saved network first, then the others, strongest first.
+        s.pinSaved();
         s.scanning = false;
-        s.scroll = std.math.clamp(s.scroll, 0, s.maxScroll());
     }
 
     fn add(s: *Setup, net: Net) void {
@@ -463,8 +557,14 @@ fn fieldRects(s: *const Setup) Fields {
 const ResultButtons = struct { primary: Rect, secondary: ?Rect };
 
 fn resultButtons(s: *const Setup) ResultButtons {
-    if (s.result_ok) return .{ .primary = .{ .x = 320, .y = 330, .w = 160, .h = 52 }, .secondary = null };
-    return .{ .primary = .{ .x = 220, .y = 330, .w = 170, .h = 52 }, .secondary = .{ .x = 410, .y = 330, .w = 170, .h = 52 } };
+    if (s.result_ok or s.result_forget) return .{ .primary = .{ .x = 320, .y = 330, .w = 160, .h = 52 }, .secondary = null };
+    return .{ .primary = btn_left, .secondary = btn_right };
+}
+
+/// The Forget button in the row of the saved network, for a row at `y`.
+/// The tap area is 44 px high or more (REQ-HOUSE-024).
+pub fn forgetRect(y: i32) Rect {
+    return .{ .x = 588, .y = y + 8, .w = 136, .h = 44 };
 }
 
 // ---- drawing ------------------------------------------------------------------
@@ -514,6 +614,12 @@ pub fn draw(s: *const Setup, c: Canvas, now_ms: i64) void {
         .entry => drawEntry(s, c, now_ms),
         .connecting => drawConnecting(s, c, now_ms),
         .result => drawResult(s, c),
+        .forget => drawForget(s, c),
+        .forgetting => {
+            var b: [96]u8 = undefined;
+            const t = std.fmt.bufPrint(&b, "Forgetting {s}", .{s.savedSsid()}) catch "Forgetting";
+            drawWait(s, c, now_ms, t, "This takes a few seconds.");
+        },
     }
 }
 
@@ -531,22 +637,34 @@ fn drawList(s: *const Setup, c: Canvas, now_ms: i64) void {
         const y = list_y + r * row_h - s.scroll;
         if (y >= H) break;
         const row: Rect = .{ .x = 0, .y = y, .w = W, .h = row_h };
-        if (isDown(s, row) and s.down.?[1] >= list_y) c.fill(0, y, W, row_h - 1, KEY);
+        const saved = r == 0 and s.hasSaved();
+        const fr = forgetRect(y);
+        const on_forget = saved and isDown(s, fr);
+        const tappable = !saved or s.nets[0].in_range;
+        if (tappable and !on_forget and isDown(s, row) and s.down.?[1] >= list_y) c.fill(0, y, W, row_h - 1, KEY);
         c.fill(16, y + row_h - 1, W - 32, 1, EDGE);
         if (r == rows - 1) {
             _ = c.text(fonts.t24, 64, y + 18, "Other network...", 1, ACCENT);
             continue;
         }
         const net = &s.nets[@intCast(r)];
-        bars(c, 20, y + 18, net.signal);
-        const current = s.cur_ssid_len > 0 and std.mem.eql(u8, net.name(), s.cur_ssid[0..s.cur_ssid_len]);
-        _ = label(c, fonts.t24, 64, y + 18, net.name(), 520, TEXT, false);
-        if (current) _ = c.text(fonts.t16, 600, y + 22, "connected", 1, GOOD);
-        if (net.secure) padlock(c, 748, y + 18, DIM) else _ = c.text(fonts.t16, 740, y + 22, "open", 1, DIM);
+        if (net.in_range) {
+            bars(c, 20, y + 18, net.signal);
+            if (net.secure) padlock(c, 748, y + 18, DIM) else _ = c.text(fonts.t16, 740, y + 22, "open", 1, DIM);
+        }
+        if (!saved) {
+            _ = label(c, fonts.t24, 64, y + 18, net.name(), 520, TEXT, false);
+            continue;
+        }
+        // The saved network: its state, and Forget (REQ-HOUSE-024).
+        _ = label(c, fonts.t24, 64, y + 18, net.name(), 392, if (net.in_range) TEXT else DIM, false);
+        const state: []const u8 = if (s.cur_ip_len > 0) "connected" else if (net.in_range or s.scanning) "saved" else "not in range";
+        _ = c.text(fonts.t16, 464, y + 22, state, 1, if (s.cur_ip_len > 0) GOOD else DIM);
+        button(c, fr, "Forget", BAD, on_forget);
     }
-    if (s.n == 0) {
+    if (s.n == 0 or (s.n == 1 and !s.nets[0].in_range)) {
         const msg = if (s.scanning) "Looking for networks..." else "No networks found. Tap Rescan.";
-        _ = c.text(fonts.t24, 64, list_y + row_h + 20, msg, 1, DIM);
+        _ = c.text(fonts.t24, 64, list_y + rows * row_h + 20 - s.scroll, msg, 1, DIM);
     }
     // Scrollbar, when the list is longer than the screen.
     const total = rows * row_h;
@@ -635,29 +753,52 @@ fn drawEntry(s: *const Setup, c: Canvas, now_ms: i64) void {
 }
 
 fn drawConnecting(s: *const Setup, c: Canvas, now_ms: i64) void {
-    header(c, "Wi-Fi");
     var b: [96]u8 = undefined;
     const t = std.fmt.bufPrint(&b, "Connecting to {s}", .{s.ssid[0..s.ssid_len]}) catch "Connecting";
+    drawWait(s, c, now_ms, t, "This takes up to 30 seconds.");
+}
+
+/// A screen that waits for a script: a text, and a bar that moves.
+fn drawWait(s: *const Setup, c: Canvas, now_ms: i64, t: []const u8, hint: []const u8) void {
+    header(c, "Wi-Fi");
     _ = label(c, fonts.t24, 64, 180, t, 680, TEXT, false);
     // A bar that moves while we wait.
     const elapsed = now_ms - s.started_ms;
     const x = 64 + @as(i32, @intCast(@mod(@divTrunc(elapsed, 8), 600)));
     c.fill(64, 230, 672, 6, CARD);
     c.fill(@min(x, 736 - 72), 230, 72, 6, ACCENT);
-    _ = c.text(fonts.t16, 64, 260, "This takes up to 30 seconds.", 1, DIM);
+    _ = c.text(fonts.t16, 64, 260, hint, 1, DIM);
+}
+
+/// "Forget <name>?", with Cancel and Forget. Close stays at the top
+/// right (REQ-HOUSE-021).
+fn drawForget(s: *const Setup, c: Canvas) void {
+    header(c, "Wi-Fi");
+    button(c, btn_close, "Close", TEXT, isDown(s, btn_close));
+    var b: [96]u8 = undefined;
+    const t = std.fmt.bufPrint(&b, "Forget {s}?", .{s.savedSsid()}) catch "Forget?";
+    _ = label(c, fonts.t32, 64, 140, t, 680, TEXT, false);
+    _ = c.text(fonts.t24, 64, 204, "The tablet stops using this network now.", 1, DIM);
+    _ = c.text(fonts.t24, 64, 238, "To use it again, type its password.", 1, DIM);
+    button(c, btn_left, "Cancel", TEXT, isDown(s, btn_left));
+    button(c, btn_right, "Forget", BAD, isDown(s, btn_right));
 }
 
 fn drawResult(s: *const Setup, c: Canvas) void {
     header(c, "Wi-Fi");
     var b: [96]u8 = undefined;
-    const t = if (s.result_ok)
+    const t = if (s.result_forget)
+        std.fmt.bufPrint(&b, "Could not forget {s}", .{s.savedSsid()}) catch "Could not forget"
+    else if (s.result_ok)
         std.fmt.bufPrint(&b, "Connected to {s}", .{s.ssid[0..s.ssid_len]}) catch "Connected"
     else
         std.fmt.bufPrint(&b, "Could not connect to {s}", .{s.ssid[0..s.ssid_len]}) catch "Could not connect";
-    _ = label(c, fonts.t24, 64, 170, t, 680, if (s.result_ok) GOOD else BAD, false);
+    _ = label(c, fonts.t24, 64, 170, t, 680, if (s.result_ok and !s.result_forget) GOOD else BAD, false);
     _ = label(c, fonts.t24, 64, 220, s.result[0..s.result_len], 680, TEXT, false);
     const bt = resultButtons(s);
-    if (s.result_ok) {
+    if (s.result_forget) {
+        button(c, bt.primary, "Networks", ACCENT, isDown(s, bt.primary));
+    } else if (s.result_ok) {
         button(c, bt.primary, "Done", GOOD, isDown(s, bt.primary));
     } else {
         button(c, bt.primary, "Try again", TEXT, isDown(s, bt.primary));
@@ -725,4 +866,79 @@ test "list: a drag scrolls and is not a tap" {
     s.press(400, 400);
     s.move(400, -2000);
     try std.testing.expectEqual(s.maxScroll(), s.scroll);
+}
+
+const test_scan = "BSS 00:00:00:00:00:01(on wlan0)\n\tsignal: -40.00 dBm\n\tSSID: strong\n\tRSN:\t * Version: 1\n" ++
+    "BSS 00:00:00:00:00:02(on wlan0)\n\tsignal: -70.00 dBm\n\tSSID: home\n\tRSN:\t * Version: 1\n";
+
+/// A tap at `p`: press and release at the same place.
+fn tap(s: *Setup, p: [2]i32) Action {
+    s.press(p[0], p[1]);
+    return s.release(p[0], p[1], 0);
+}
+
+fn centre(r: Rect) [2]i32 {
+    return .{ r.x + @divTrunc(r.w, 2), r.y + @divTrunc(r.h, 2) };
+}
+
+test "forget: the network in use is first, Forget asks to confirm, Cancel goes back (REQ-HOUSE-024)" {
+    var s: Setup = .{};
+    s.setCurrent("home", "10.9.8.154");
+    s.setScan(test_scan);
+    try std.testing.expectEqual(@as(usize, 2), s.n);
+    try std.testing.expectEqualStrings("home", s.nets[0].name());
+    try std.testing.expect(s.nets[0].in_range);
+    try std.testing.expectEqualStrings("strong", s.nets[1].name());
+    const f = forgetRect(list_y);
+    try std.testing.expect(f.h >= 44 and f.w >= 44);
+    try std.testing.expectEqual(Action.none, tap(&s, centre(f)));
+    try std.testing.expect(s.screen == .forget);
+    try std.testing.expectEqual(Action.none, tap(&s, centre(btn_left)));
+    try std.testing.expect(s.screen == .list);
+    _ = tap(&s, centre(f));
+    try std.testing.expectEqual(Action.close, tap(&s, centre(btn_close)));
+    s.screen = .forget;
+    try std.testing.expectEqual(Action.forget, tap(&s, centre(btn_right)));
+    try std.testing.expect(s.screen == .forgetting);
+}
+
+test "forget: a saved network that is not in range has a row with Forget (REQ-HOUSE-024)" {
+    var s: Setup = .{};
+    s.setCurrent("away", "");
+    s.setScan(test_scan);
+    try std.testing.expectEqual(@as(usize, 3), s.n);
+    try std.testing.expectEqualStrings("away", s.nets[0].name());
+    try std.testing.expect(!s.nets[0].in_range);
+    // A tap on the row, not on Forget, does nothing.
+    try std.testing.expectEqual(Action.none, tap(&s, .{ 200, list_y + 30 }));
+    try std.testing.expect(s.screen == .list);
+    _ = tap(&s, centre(forgetRect(list_y)));
+    try std.testing.expect(s.screen == .forget);
+    // A new scan keeps one row for it.
+    s.setScan(test_scan);
+    try std.testing.expectEqual(@as(usize, 3), s.n);
+}
+
+test "forget: after Forget, no network is in use and no row has Forget (REQ-HOUSE-024)" {
+    var s: Setup = .{};
+    s.setCurrent("away", "");
+    s.setScan(test_scan);
+    s.screen = .forgetting;
+    s.setForgotten(true, "");
+    try std.testing.expect(s.screen == .list);
+    try std.testing.expect(!s.hasSaved());
+    try std.testing.expectEqual(@as(usize, 2), s.n);
+    try std.testing.expectEqualStrings("strong", s.nets[0].name());
+    // The first row is a network to join again.
+    _ = tap(&s, centre(forgetRect(list_y)));
+    try std.testing.expect(s.screen == .entry);
+
+    var t: Setup = .{};
+    t.setCurrent("home", "10.9.8.154");
+    t.setScan(test_scan);
+    t.screen = .forgetting;
+    t.setForgotten(false, "Cannot remove the saved network from /cfg.");
+    try std.testing.expect(t.screen == .result and t.result_forget);
+    _ = tap(&t, centre(resultButtons(&t).primary));
+    try std.testing.expect(t.screen == .list and t.hasSaved());
 }
