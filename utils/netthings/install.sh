@@ -116,14 +116,16 @@ DTB=$O/board.dtb; [ "$CHIP" = cbada ] || DTB=$O/board-$CHIP.dtb
 {
 	echo "setenv nt_block $BLOCK"
 	echo "setenv nt_end 0x100000000"
-	if [ -n "$ANDROID" ]; then
+	# A known list of factory bad blocks (from Android's log, or from
+	# --bad-blocks): erase every other block (REQ-NETTHINGS-009).
+	if [ -n "$ANDROID" ] || [ -n "$BAD_SET" ]; then
 		echo "setenv nt_erase keep-bad"
 		offs=""; for n in $BAD; do offs="$offs $(printf '0x%x' $((n * BLOCK)))"; done
 		echo "setenv nt_bad${offs:+ '${offs# }'}"
 	fi
 } > "$W/fel-pre.cmd"
 "$O/uboot/mkimage" -A arm -O linux -T script -C none -n fel-pre -d "$W/fel-pre.cmd" "$W/fel-pre.scr" >/dev/null
-say "NAND chip: $CHIP${ANDROID:+, factory bad blocks: ${BAD:-none}}"
+say "NAND chip: $CHIP$( [ -n "$ANDROID$BAD_SET" ] && echo ", factory bad blocks: ${BAD:-none}")"
 
 # ---- the tablet to FEL ---------------------------------------------------------
 fel() { sunxi-fel ver >/dev/null 2>&1; }
