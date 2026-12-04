@@ -15,6 +15,7 @@ same `view.zig` as WebAssembly, so both show the same pixels.
 | `src/setup.zig` | The Wi-Fi setup screens. |
 | `src/menu.zig` | The settings menu and the About screen. |
 | `src/pong.zig` | Pong for two players. |
+| `src/snake.zig` | Snake for one player, with a high score board. |
 | `src/main.zig` | The tablet: fetch, framebuffer, touch, the main loop. |
 | `src/wasm.zig` | The web page: the view as WebAssembly exports. |
 
@@ -28,7 +29,7 @@ Zig 0.17.0 (`build.zig.zon`).
 zig build                                  # zig-out/bin/house-panel (this machine)
 zig build -Dtarget=arm-linux-musleabihf -Dcpu=cortex_a7 -Doptimize=small   # the tablet
 zig build wasm -Doptimize=small            # zig-out/web/house-panel.wasm
-zig build test                             # the tests of view, setup, menu and pong
+zig build test                             # the tests of view, setup, menu, pong and snake
 zig-out/bin/house-panel --png out.png --url http://127.0.0.1:4131/api/house/public
 zig-out/bin/house-panel --png out.png --auto --page 2 --url ...  # the auto button on, the third metric
 zig-out/bin/house-panel --png out.png --version v0.1.0 --url ...  # the version line under the status
@@ -36,8 +37,11 @@ zig-out/bin/house-panel --png out.png --screen menu       # the settings menu
 zig-out/bin/house-panel --png out.png --screen about --version v0.1.0  # About
 zig-out/bin/house-panel --png out.png --screen pong       # a Pong frame, in play
 zig-out/bin/house-panel --png out.png --screen pong-start # Pong before the first touch
+zig-out/bin/house-panel --png out.png --screen snake      # a Snake frame, in play
+zig-out/bin/house-panel --png out.png --screen snake-start # Snake before the first touch
+zig-out/bin/house-panel --png out.png --screen snake-over # the game-over screen, with the top 10
 zig-out/bin/house-panel --png out.png --setup list        # a Wi-Fi setup screen
-zig-out/bin/house-panel --bench                           # the time of a Pong frame
+zig-out/bin/house-panel --bench                           # the time of a Pong frame and a Snake frame
 ```
 
 On a tablet the panel reads the version from `/etc/netthings-version`
@@ -47,7 +51,7 @@ A long press (2 s) on the status corner opens it too.
 
 ## Settings menu
 
-The menu has one row for each item: Wi-Fi, Pong and About. To add an item,
+The menu has one row for each item: Wi-Fi, Pong, Snake and About. To add an item,
 see the comment at the top of `src/menu.zig`. The menu goes back to the
 panel after 2 minutes with no touch. The WASM view has no menu.
 
@@ -70,6 +74,34 @@ top bar when the score changes. `--bench` gives the time of a frame. On a
 PC, a frame takes about 1 us (about 1 000 px). A full frame takes about
 0.1 ms. Under `qemu-arm` (the tablet build), a frame takes about 24 us and
 a full frame about 5.6 ms. The game draws a frame every 16 ms.
+
+## Snake
+
+One player (REQ-HOUSE-022). A tap on the start screen starts a game. A
+swipe of 30 px or more turns the snake up, down, left or right. The snake
+cannot turn back on itself. The grid has 32 x 16 cells of 24 px, below the
+top bar. Each food makes the snake one cell longer and adds one point. A
+hit on a wall or on the snake ends the game. A step takes 160 ms at the
+start, and 3 ms less for each point (70 ms at the least). Close (top right)
+goes back to the panel, and so does 2 minutes with no touch.
+
+The top bar shows the score, the best score of this tablet ("Best here"),
+and the best score of all tablets ("Best of all") when the server gives
+one. The tablet keeps its best score in the file of `--best-file`
+(default `/cfg/snake-best`). It writes a temp file and renames it.
+
+With a token, the panel posts the score at the end of each game
+(`POST /api/house/scores`, a kiosk token, `{ "game": "snake", "score": N }`)
+and shows the top 10 of all tablets on the game-over screen
+(`GET /api/house/scores?game=snake`, no token needed). The name on the board
+is the device name. With no token (trains only), the panel shows only its
+own best and posts nothing (REQ-HOUSE-023).
+
+A frame draws only the cells that changed: the new head, the old head, the
+old tail and the food. A full draw comes only with a new phase or a new
+score board. On a PC, a frame takes about 0.6 us (about 550 px). A full
+frame takes about 0.1 ms. Under `qemu-arm` (the tablet build), a frame
+takes about 16 us and a full frame about 5.3 ms.
 
 `yarn workspace house wasm` builds the WebAssembly and copies it to
 `../public/`. The Docker build makes its own copy.
