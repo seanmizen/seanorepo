@@ -407,6 +407,25 @@ keeps the step in `/cfg/panel-brightness` and sets it at the start.
 - **The rtl8xxxu driver finds no networks after its first load.** `init`
   loads it again, with `dma_aggregation=1`.
 
+## Find a tablet (mDNS)
+
+Each tablet answers mDNS for `<name>.local` and announces `_ssh._tcp`
+(REQ-NETTHINGS-005). The responder is `mdnsd-nt`, a static Zig program.
+
+```bash
+ssh root@netthings-aaaa.local     # macOS, Linux with avahi/nss-mdns, Windows 10+
+dns-sd -B _ssh._tcp               # macOS: list the tablets
+avahi-browse -rt _ssh._tcp        # Linux: list the tablets, with addresses
+```
+
+If an other device has the name, the tablet uses `<name>-2` (then `-3`, and
+so on). The name in use is in `/tmp/mdns-name` on the tablet, and the log
+is `/tmp/mdns.log`. From a second tablet, `mdnsd-nt -q <name>.local` and
+`mdnsd-nt -b _ssh._tcp` send one question and show the answers.
+
+WSL in NAT mode gets no mDNS. From WSL, use the Windows side
+(`ssh.exe root@<name>.local`) or the address.
+
 ## Files
 
 | Path | Content |
@@ -422,6 +441,7 @@ keeps the step in `/cfg/panel-brightness` and sets it at the start.
 | `dts/` | The device tree: `netthings.dts` (the board) and `nand.dtsi` (the NAND) |
 | `initramfs/` | `init`, the installer (`nt-install`), `nt-promote`, `nt-bootscr`, `nt-update`, `wifi-apply`, `wifi-forget` |
 | `bootmapd-nt/` | The boot screen's step boxes (uses `utils/bootmap`) |
+| `mdnsd-nt/` | The mDNS responder (REQ-NETTHINGS-005) |
 | `tools/` | The touch firmware, the WSL USB catcher, the udev rules, the PC test of `nt-update` |
 | `requirements/` | REQ-NETTHINGS |
 

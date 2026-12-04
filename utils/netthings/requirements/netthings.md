@@ -335,3 +335,21 @@ settings on its NAND. One script installs a tablet from a PC.
 - **Verification:** Test — `utils/netthings/tools/test-nt-update.sh`
   (check-in)
 - **Relations:** refines REQ-NETTHINGS-015
+
+## REQ-NETTHINGS-005 — Each tablet answers mDNS for its name, with a static responder
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1303
+- **Type:** functional
+- **Priority:** P2
+- **Statement:** The netthings tablet shall answer mDNS for
+  `<its name>.local` and `_ssh._tcp` from one static program with no libc,
+  and use a different name (`<name>-2`, `<name>-3`, ...) when an other
+  device has its name.
+- **Rationale:** The router gives the DHCP name to nobody, so a person can
+  find a tablet only by its address. The initramfs has no avahi and no
+  libc, so the responder must be small and static.
+- **Verification:** Test — `utils/netthings/mdnsd-nt` (`zig build test`),
+  and `mdnsd-nt -b _ssh._tcp` from a second tablet
+- **Relations:** refines REQ-NETTHINGS-003

@@ -41,11 +41,13 @@ indocker() {
 		bash -c "/n/$1; rc=\$?; chown -R $(id -u):$(id -g) /c /o; exit \$rc"
 }
 
-say "house-panel and bootmapd-nt (zig, 32-bit ARM)"
+say "house-panel, bootmapd-nt and mdnsd-nt (zig, 32-bit ARM)"
 (cd "$REPO/apps/house/panel" && zig build -Dtarget=arm-linux-musleabihf -Dcpu=cortex_a7 -Doptimize=ReleaseSmall -p "$O/zig-panel")
 cp "$O/zig-panel/bin/house-panel" "$O/bin/"
 (cd "$N/bootmapd-nt" && zig build -Dbootmap="$REPO/utils/bootmap" -p "$O/zig-bootmapd")
 cp "$O/zig-bootmapd/bin/bootmapd-nt" "$O/bin/"
+(cd "$N/mdnsd-nt" && zig build test && zig build -p "$O/zig-mdnsd")
+cp "$O/zig-mdnsd/bin/mdnsd-nt" "$O/bin/"
 say "nt-sig (zig, 32-bit ARM)"
 (cd "$N/nt-sig" && zig build -p "$O/zig-nt-sig")
 cp "$O/zig-nt-sig/bin/nt-sig" "$O/bin/"

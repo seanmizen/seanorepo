@@ -31,6 +31,7 @@ graph TD
   REQ_NETTHINGS_002["REQ-NETTHINGS-002<br/>One script installs a tablet, and checks each write"]
   REQ_NETTHINGS_003["REQ-NETTHINGS-003<br/>Each tablet has its own name and its own host key"]
   REQ_NETTHINGS_004["REQ-NETTHINGS-004<br/>A new kernel boots as a trial, and a power cut never stops the boot"]
+  REQ_NETTHINGS_005["REQ-NETTHINGS-005<br/>Each tablet answers mDNS for its name, with a static responder"]
   REQ_NETTHINGS_006["REQ-NETTHINGS-006<br/>An update brings its boot script"]
   REQ_NETTHINGS_007["REQ-NETTHINGS-007<br/>The image version is a semver from a git tag"]
   REQ_NETTHINGS_008["REQ-NETTHINGS-008<br/>One image runs on each known NAND chip"]
