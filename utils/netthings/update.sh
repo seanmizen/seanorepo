@@ -18,7 +18,7 @@ set -euo pipefail
 say() { echo "update.sh: $(date +%T) $*"; }
 die() { echo "update.sh: $*" >&2; exit 1; }
 
-HOST="" IMAGE="${NT_CACHE:-$HOME/.cache/netthings}/out/kernel.itb" WAIT=1
+HOST="" IMAGE="${NT_OUT:-${NT_CACHE:-$HOME/.cache/netthings}/out}/kernel.itb" WAIT=1
 while [ $# -gt 0 ]; do
 	case $1 in
 	--image) IMAGE=$2; shift 2 ;;
