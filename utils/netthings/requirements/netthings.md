@@ -168,3 +168,24 @@ settings on its NAND. One script installs a tablet from a PC.
 - **Verification:** Test — update a tablet that has an old boot script, and
   see the nt-bootscr lines in the tablet init log after the promote. File: `utils/netthings/initramfs/nt-bootscr`
 - **Relations:** refines REQ-NETTHINGS-004
+
+## REQ-NETTHINGS-011 — A tablet starts again when its power comes back
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1313
+- **Type:** constraint
+- **Priority:** P1
+- **Statement:** When its power comes back after a power cut, the netthings
+  tablet shall start with no person.
+- **Rationale:** The tablets are kiosks on wall power. The AXP223 starts
+  the tablet when ACIN or VBUS power comes on, but only from off. With
+  the chip's default Voff (2.9 V), a flat battery can sag until the SoC
+  stops while the AXP stays on, and then needs a 3 s press of the power
+  button. The device tree sets Voff to 3.3 V (as Android did), so the AXP
+  turns off first. The device tree also sets the charge current to 450 mA,
+  so a weak USB source can still charge the battery.
+- **Verification:** Test — a tablet on battery only with its USB or
+  charger out turns off. Connect the power again: the tablet starts. Inspection — `utils/netthings/dts/netthings.dts` (the battery node)
+- **Relations:** none
+

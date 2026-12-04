@@ -14,6 +14,7 @@
 | [`REQ-NETTHINGS-009`](netthings.md#req-netthings-009--the-install-keeps-the-factory-bad-blocks) | The install keeps the factory bad blocks | active | constraint | P1 | sean |
 | [`REQ-NETTHINGS-010`](netthings.md#req-netthings-010--a-failed-boot-ends-in-fel) | A failed boot ends in FEL | active | constraint | P1 | sean |
 | [`REQ-NETTHINGS-006`](netthings.md#req-netthings-006--an-update-brings-its-boot-script) | An update brings its boot script | active | functional | P1 | sean |
+| [`REQ-NETTHINGS-011`](netthings.md#req-netthings-011--a-tablet-starts-again-when-its-power-comes-back) | A tablet starts again when its power comes back | active | constraint | P1 | sean |
 
 ## Dependency graph
 
@@ -28,6 +29,7 @@ graph TD
   REQ_NETTHINGS_008["REQ-NETTHINGS-008<br/>One image runs on each known NAND chip"]
   REQ_NETTHINGS_009["REQ-NETTHINGS-009<br/>The install keeps the factory bad blocks"]
   REQ_NETTHINGS_010["REQ-NETTHINGS-010<br/>A failed boot ends in FEL"]
+  REQ_NETTHINGS_011["REQ-NETTHINGS-011<br/>A tablet starts again when its power comes back"]
   REQ_NETTHINGS_006 -->|refines| REQ_NETTHINGS_004
 ```
 
