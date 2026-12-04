@@ -353,7 +353,7 @@ the same for each house in the area, so they do not.
 - **Priority:** P2
 - **Statement:** When a person taps the cog, or presses the status corner
   for 2 s, the house panel shall show a settings menu with one row of at
-  least 80 px in height for each item: Wi-Fi, Pong and About.
+  least 80 px in height for each item: Wi-Fi, Pong, Snake and About.
 - **Rationale:** Sean wants the settings to hold more than Wi-Fi. Device
   pairing and "Add smart meter" (in trains-only mode) come later, so a new
   item is one entry in `entries` (`menu.zig`) and one action in
@@ -364,7 +364,9 @@ the same for each house in the area, so they do not.
   - Test — `apps/house/panel/src/menu.zig` › "menu: each row opens its item, Close closes"
   - Test — `apps/house/panel/src/menu.zig` › "menu: the rows fit on the screen"
   - Demonstration — a PNG with `--screen menu` and `--screen about`
-- **Relations:** amends REQ-HOUSE-018
+- **Relations:**
+  - amends REQ-HOUSE-018
+  - amended-by REQ-HOUSE-022
 
 ## REQ-HOUSE-020 — Two-player Pong on the panel
 
@@ -407,3 +409,53 @@ the same for each house in the area, so they do not.
 - **Verification:** Test — `apps/house/panel/src/menu.zig` (About's Close),
   `apps/house/panel/src/pong.zig` (Close is a tap on the button)
 - **Relations:** none
+
+## REQ-HOUSE-022 — Snake on the panel
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1330
+- **Type:** functional
+- **Priority:** P3
+- **Statement:** While Snake is open, the house panel shall turn the snake
+  in the direction of each swipe of 30 px or more, and go back to the panel
+  after Close or after 2 minutes with no touch.
+- **Rationale:** Sean: "snake please." A second game for one player, next
+  to Pong. The grid has cells of 24 px below the top bar, so a finger can
+  aim. The snake cannot turn back on itself. A hit on a wall or on the
+  snake ends the game. Each food adds one cell and one point, and each
+  point makes a step 3 ms shorter (160 ms to 70 ms). As in Pong, a frame
+  draws only the cells that changed, and the game skips the dashboard
+  fetch. The tablet keeps its best score in `--best-file`
+  (`/cfg/snake-best`). The panel writes a temp file and renames it, so a
+  power cut cannot leave half a file. The game is original: plain shapes,
+  no art or name of a commercial game.
+- **Verification:**
+  - Test — `apps/house/panel/src/snake.zig` › "snake: a swipe of 30 px turns, a shorter one does not, no turn back"
+  - Test — `apps/house/panel/src/snake.zig` › "snake: a step draws only the cells that changed"
+  - Test — `apps/house/panel/src/snake.zig` › "snake: exit after 2 minutes with no touch"
+  - Test — `apps/house/panel/src/snake.zig` › "snake: Close is a tap on the button, a drag off it does nothing"
+  - Demonstration — `house-panel --bench`, and a PNG with `--screen snake` and `--screen snake-over`
+- **Relations:** amends REQ-HOUSE-019
+
+## REQ-HOUSE-023 — A Snake score board for all tablets
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1330
+- **Type:** functional
+- **Priority:** P3
+- **Statement:** The house backend shall keep the best Snake score of each
+  kiosk device, and give the top 10 (name and score) with no token.
+- **Rationale:** Sean wants a high score that neighbours can brag about. A
+  kiosk token posts the score (`POST /api/house/scores`), so each score
+  comes from a paired tablet, and the name is the device name. The board
+  has names and scores only, so the read needs no token. A score over 1000
+  is not from a real game (the grid has 512 cells), so the answer is 400. The
+  panel posts at the end of each game when it has a token, and shows the
+  top 10 on the game-over screen. A tablet with no token shows only its
+  own best.
+- **Verification:**
+  - Test — `apps/house/house-be/src/house.test.ts` › "the score board (REQ-HOUSE-023)"
+  - Demonstration — a PNG with `--screen snake-over`
+- **Relations:** depends-on REQ-HOUSE-022

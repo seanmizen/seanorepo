@@ -10,10 +10,13 @@
 //!
 //!   house-panel --png out.png --setup list|entry|other|connecting|ok|fail [--scroll N]
 //!                                               draw a Wi-Fi setup screen
-//!   house-panel --png out.png --screen menu|about|pong|pong-start [--version v0.1.0]
-//!                                               draw the settings menu, the
-//!                                               About screen or a Pong frame
-//!   house-panel --bench                         time the Pong frames
+//!   house-panel --png out.png --screen menu|about|pong|pong-start|snake|snake-start|snake-over
+//!               [--version v0.1.0]              draw the settings menu, the
+//!                                               About screen, a Pong frame
+//!                                               or a Snake screen
+//!   house-panel --bench                         time the Pong and Snake frames
+//!   house-panel --best-file F                   keep this tablet's best Snake
+//!                                               score in F (/cfg/snake-best)
 //!
 //! A tap on a room card shows that card's next metric, and a tap on the
 //! District box shows its next page (REQ-HOUSE-011). The auto button (top
@@ -23,8 +26,13 @@
 //!
 //! A tap on the cog (top right), or a long press (2 s) on the status corner,
 //! opens the settings menu (menu.zig, REQ-HOUSE-019). From the menu: Wi-Fi
-//! setup (setup.zig), Pong (pong.zig, REQ-HOUSE-020) and About. Wi-Fi setup
-//! also opens by itself when /tmp/wifi-state is not "ok" (init writes it).
+//! setup (setup.zig), Pong (pong.zig, REQ-HOUSE-020), Snake (snake.zig,
+//! REQ-HOUSE-022) and About. Wi-Fi setup also opens by itself when
+//! /tmp/wifi-state is not "ok" (init writes it).
+//!
+//! Snake keeps this tablet's best score in --best-file. With a token, the
+//! panel posts each score at the end of a game and shows the top 10 of all
+//! tablets (REQ-HOUSE-023).
 
 const std = @import("std");
 const linux = std.os.linux;
@@ -35,6 +43,7 @@ const png = @import("png.zig");
 const setup = @import("setup.zig");
 const menu = @import("menu.zig");
 const pong = @import("pong.zig");
+const snake = @import("snake.zig");
 
 const fetch_every_s = 30;
 const rotate_s = 12;
@@ -97,6 +106,7 @@ pub fn main(init: std.process.Init) !void {
     var url: []const u8 = "http://10.0.2.2:4111/api/house/dashboard";
     var base: ?[]const u8 = null;
     var token_file: [:0]const u8 = "/etc/panel-token";
+    var best_file: [:0]const u8 = "/cfg/snake-best";
     var fb_path: [:0]const u8 = "/dev/fb0";
     var png_out: ?[]const u8 = null;
     var png_page: usize = 0;
@@ -122,6 +132,9 @@ pub fn main(init: std.process.Init) !void {
         } else if (i + 1 < args.len and std.mem.eql(u8, a, "--token-file")) {
             i += 1;
             token_file = args[i];
+        } else if (i + 1 < args.len and std.mem.eql(u8, a, "--best-file")) {
+            i += 1;
+            best_file = args[i];
         } else if (i + 1 < args.len and std.mem.eql(u8, a, "--fb")) {
             i += 1;
             fb_path = args[i];
@@ -158,7 +171,10 @@ pub fn main(init: std.process.Init) !void {
     var src: Source = .{ .url = url };
     if (base) |b| src.init(b, token_file.ptr);
 
-    if (bench) return benchPong(gpa);
+    if (bench) {
+        try benchPong(gpa);
+        return benchSnake(gpa);
+    }
 
     if (png_out) |out| if (screen_demo) |which| {
         var pixels: [view.W * view.H]u32 = undefined;
@@ -169,6 +185,15 @@ pub fn main(init: std.process.Init) !void {
         } else if (std.mem.eql(u8, which, "pong-start")) {
             var g = pong.Game.init(0);
             g.drawAll(c, 0);
+        } else if (std.mem.eql(u8, which, "snake")) {
+            var g = snake.demo(0);
+            g.drawAll(c);
+        } else if (std.mem.eql(u8, which, "snake-start")) {
+            var g = snake.Game.init(0, 30);
+            g.drawAll(c);
+        } else if (std.mem.eql(u8, which, "snake-over")) {
+            var g = snake.demoOver(0);
+            g.drawAll(c);
         } else {
             var info: menu.Info = .{};
             info.name.set("netthings-1");
@@ -213,7 +238,50 @@ pub fn main(init: std.process.Init) !void {
         return;
     }
 
-    try runPanel(gpa, &client, &src, fb_path, version);
+    try runPanel(gpa, &client, &src, fb_path, version, best_file);
+}
+
+/// Time Snake frames on this machine, as benchPong does. A simple player
+/// steers. A new game starts when one ends.
+fn benchSnake(gpa: std.mem.Allocator) !void {
+    const back = try gpa.alloc(u32, view.W * view.H);
+    defer gpa.free(back);
+    const front = try gpa.alloc(u32, view.W * view.H);
+    defer gpa.free(front);
+    const c: cv.Canvas = .{ .pixels = back, .width = view.W, .height = view.H, .stride = view.W };
+    const fb: Fb = .{ .mem = front, .width = view.W, .height = view.H, .stride = view.W };
+    const frames = 4000;
+    var g = snake.Game.init(0, 0);
+    _ = g.update(&.{.{ .id = 1, .x = 300, .y = 300 }}, 0);
+    g.drawAll(c);
+    var t0 = nowNs();
+    var px: u64 = 0;
+    var worst: i64 = 0;
+    var k: i64 = 1;
+    while (k <= frames) : (k += 1) {
+        const t = k * 16;
+        const f0 = nowNs();
+        g.autoSteer();
+        // A finger stays down, so the game does not go idle. A new id
+        // starts the next game after one ends.
+        _ = g.update(&.{.{ .id = @intCast(1 + @divTrunc(k, 200)), .x = 300, .y = 300 }}, t);
+        var rects: [16][4]i32 = undefined;
+        const n = g.drawChanged(c, &rects);
+        for (rects[0..n]) |r| {
+            blitRect(fb, back, r);
+            px += @intCast(r[2] * r[3]);
+        }
+        worst = @max(worst, nowNs() - f0);
+    }
+    const changed = nowNs() - t0;
+    t0 = nowNs();
+    k = 1;
+    while (k <= frames) : (k += 1) {
+        g.drawAll(c);
+        blit(fb, back);
+    }
+    const full = nowNs() - t0;
+    std.debug.print("snake: {d} frames. changed cells: {d} ns/frame (worst {d} us), {d} px/frame. full frame: {d} us/frame.\n", .{ frames, @divTrunc(changed, frames), @divTrunc(worst, 1000), px / frames, @divTrunc(full, frames * 1000) });
 }
 
 /// Time Pong frames on this machine: a full draw, and the areas that change
@@ -626,7 +694,78 @@ fn blit(fb: Fb, back: []const u32) void {
     for (0..rows) |y| @memcpy(fb.mem[y * @as(usize, @intCast(fb.stride)) ..][0..cols], back[y * view.W ..][0..cols]);
 }
 
-fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_path: [:0]const u8, version: []const u8) !void {
+// ---- Snake: the best score and the score board ---------------------------------
+
+/// This tablet's best Snake score, from `path`. 0 when there is no file.
+fn readBest(path: [:0]const u8) u32 {
+    var b: [16]u8 = undefined;
+    const t = readSmall(path, &b) orelse return 0;
+    return std.fmt.parseInt(u32, t, 10) catch 0;
+}
+
+/// Write the best score to a temp file, then rename it over `path`, so a
+/// power cut cannot leave half a file (REQ-HOUSE-022).
+fn writeBest(path: [:0]const u8, v: u32) void {
+    var tb: [256]u8 = undefined;
+    const tmp = std.fmt.bufPrintSentinel(&tb, "{s}.tmp", .{path}, 0) catch return;
+    var vb: [16]u8 = undefined;
+    const text = std.fmt.bufPrint(&vb, "{d}\n", .{v}) catch return;
+    if (!writeSmall(tmp, text)) {
+        std.debug.print("house-panel: snake: cannot write {s}\n", .{tmp});
+        return;
+    }
+    if (linux.errno(linux.rename(tmp, path)) != .SUCCESS) std.debug.print("house-panel: snake: cannot rename {s}\n", .{tmp});
+}
+
+/// Post a score to the server (REQ-HOUSE-023). Only with a token: the
+/// route needs a kiosk token.
+fn postScore(client: *std.http.Client, src: *const Source, score: u32) void {
+    const b = src.base orelse return;
+    const auth = src.auth orelse return;
+    var ub: [320]u8 = undefined;
+    const u = std.fmt.bufPrint(&ub, "{s}/api/house/scores", .{b}) catch return;
+    var pb: [64]u8 = undefined;
+    const body = std.fmt.bufPrint(&pb, "{{\"game\":\"snake\",\"score\":{d}}}", .{score}) catch return;
+    var sink: [256]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&sink);
+    const res = client.fetch(.{
+        .location = .{ .url = u },
+        .method = .POST,
+        .payload = body,
+        .response_writer = &w,
+        .headers = .{ .authorization = .{ .override = auth }, .content_type = .{ .override = "application/json" } },
+    }) catch |err| {
+        std.debug.print("house-panel: snake: post failed: {s}\n", .{@errorName(err)});
+        return;
+    };
+    std.debug.print("house-panel: snake: post {d}: {d}\n", .{ score, @backingInt(res.status) });
+}
+
+/// The top 10 of all tablets (GET /api/house/scores?game=snake). The read
+/// needs no token, so a tablet in trains-only mode shows the board too. It
+/// posts no score (REQ-HOUSE-023).
+fn fetchBoard(gpa: std.mem.Allocator, client: *std.http.Client, src: *const Source) ?snake.Board {
+    const b = src.base orelse return null;
+    var ub: [320]u8 = undefined;
+    const u = std.fmt.bufPrint(&ub, "{s}/api/house/scores?game=snake", .{b}) catch return null;
+    var arena = std.heap.ArenaAllocator.init(gpa);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var aw: std.Io.Writer.Allocating = .init(a);
+    const res = client.fetch(.{ .location = .{ .url = u }, .response_writer = &aw.writer }) catch |err| {
+        std.debug.print("house-panel: snake: board failed: {s}\n", .{@errorName(err)});
+        return null;
+    };
+    if (res.status != .ok) return null;
+    const Row = struct { name: []const u8, score: u32 };
+    const Reply = struct { scores: []const Row };
+    const r = std.json.parseFromSliceLeaky(Reply, a, aw.written(), .{ .ignore_unknown_fields = true }) catch return null;
+    var bd: snake.Board = .{};
+    for (r.scores) |row| bd.add(row.name, row.score);
+    return bd;
+}
+
+fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_path: [:0]const u8, version: []const u8, best_file: [:0]const u8) !void {
     const fb = try openFb(fb_path);
     const back = try gpa.alloc(u32, @intCast(view.W * view.H));
     const c: cv.Canvas = .{ .pixels = back, .width = view.W, .height = view.H, .stride = view.W };
@@ -666,6 +805,10 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
     // the menu opened it.
     var mn: ?menu.Menu = null;
     var game: ?pong.Game = null;
+    var sn: ?snake.Game = null;
+    // Snake does its network calls after a frame is on the screen.
+    var post_score: ?u32 = null;
+    var want_board = false;
     var su_from_menu = false;
 
     while (true) {
@@ -689,6 +832,48 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
             var rects: [8][4]i32 = undefined;
             const k = g.drawChanged(c, ms, &rects);
             for (rects[0..k]) |r| blitRect(fb, back, r);
+            sleepMs(@intCast(std.math.clamp(frame_ms - (nowMs() - ms), 1, frame_ms)));
+            continue;
+        }
+
+        // Snake, the same way as Pong (REQ-HOUSE-022).
+        if (sn) |*g| {
+            const ms = nowMs();
+            var cs: [snake.max_contacts]snake.Contact = undefined;
+            var n: usize = 0;
+            for (ptrs[0..nptr]) |*p| {
+                _ = pollTouch(p, view.W, view.H);
+                n += contacts(p, view.W, view.H, cs[n..]);
+            }
+            const best = g.best;
+            switch (g.update(cs[0..n], ms)) {
+                .exit => {
+                    sn = null;
+                    last_try = -1000;
+                    last_drawn = -1;
+                    std.debug.print("house-panel: snake: exit\n", .{});
+                    continue;
+                },
+                .over => {
+                    std.debug.print("house-panel: snake: over, score {d}\n", .{g.score});
+                    if (g.best > best) writeBest(best_file, g.best);
+                    if (src.auth != null) post_score = g.score;
+                },
+                .none => {},
+            }
+            var rects: [16][4]i32 = undefined;
+            const k = g.drawChanged(c, &rects);
+            for (rects[0..k]) |r| blitRect(fb, back, r);
+            // The game-over screen is on the screen: now post and fetch.
+            if (post_score) |sc| {
+                post_score = null;
+                postScore(client, src, sc);
+                want_board = true;
+            }
+            if (want_board) {
+                want_board = false;
+                if (fetchBoard(gpa, client, src)) |bd| g.setBoard(bd);
+            }
             sleepMs(@intCast(std.math.clamp(frame_ms - (nowMs() - ms), 1, frame_ms)));
             continue;
         }
@@ -796,6 +981,15 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
                         std.debug.print("house-panel: pong\n", .{});
                         break;
                     },
+                    .snake => {
+                        mn = null;
+                        sn = snake.Game.init(ms, readBest(best_file));
+                        sn.?.drawAll(c);
+                        blit(fb, back);
+                        want_board = src.auth != null;
+                        std.debug.print("house-panel: snake\n", .{});
+                        break;
+                    },
                 };
             }
             if (mn) |*m2| {
@@ -808,7 +1002,7 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
                     continue;
                 }
             }
-            if (su != null or game != null) continue;
+            if (su != null or game != null or sn != null) continue;
             dirty = true;
         }
 

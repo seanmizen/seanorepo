@@ -37,7 +37,7 @@ const GOOD: u32 = 0x4cd07a;
 const WARN: u32 = 0xffb02e;
 const ACCENT: u32 = 0x4fb3ff;
 
-pub const Item = enum { wifi, pong, about };
+pub const Item = enum { wifi, pong, snake, about };
 
 const Entry = struct { item: Item, title: []const u8, hint: []const u8 };
 
@@ -46,12 +46,13 @@ const Entry = struct { item: Item, title: []const u8, hint: []const u8 };
 pub const entries = [_]Entry{
     .{ .item = .wifi, .title = "Wi-Fi", .hint = "" },
     .{ .item = .pong, .title = "Pong", .hint = "Two players, one at each side" },
+    .{ .item = .snake, .title = "Snake", .hint = "One player, with a high score board" },
     .{ .item = .about, .title = "About", .hint = "Name, version and address" },
     // The next items go here: device pairing, and "Add smart meter" in
     // trains-only mode (Info.trains_only).
 };
 
-pub const Action = enum { none, close, wifi, pong };
+pub const Action = enum { none, close, wifi, pong, snake };
 pub const Screen = enum { list, about };
 
 /// The menu goes back to the panel after this time with no touch.
@@ -135,6 +136,7 @@ pub const Menu = struct {
                 return switch (entries[k].item) {
                     .wifi => .wifi,
                     .pong => .pong,
+                    .snake => .snake,
                     .about => blk: {
                         m.screen = .about;
                         break :blk .none;
@@ -242,7 +244,8 @@ test "menu: each row opens its item, Close closes" {
     var m = Menu.open(.{}, 0);
     try std.testing.expectEqual(Action.wifi, tap(&m, 300, list_y + 10));
     try std.testing.expectEqual(Action.pong, tap(&m, 300, list_y + row_h + 40));
-    try std.testing.expectEqual(Action.none, tap(&m, 300, list_y + 2 * row_h + 40));
+    try std.testing.expectEqual(Action.snake, tap(&m, 300, list_y + 2 * row_h + 40));
+    try std.testing.expectEqual(Action.none, tap(&m, 300, list_y + 3 * row_h + 40));
     try std.testing.expect(m.screen == .about);
     // About's Close is at the same place as the menu's: back to the list.
     try std.testing.expectEqual(Action.none, tap(&m, 40, 20));
