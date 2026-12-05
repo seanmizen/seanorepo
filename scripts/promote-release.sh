@@ -1,7 +1,7 @@
 #!/bin/bash
-# Promote main to the release branch, which is what debbie deploys.
+# Promote main to the release branch, which production (asus) deploys.
 #
-# debbie polls origin/release every couple of minutes and redeploys when the SHA
+# Each machine polls origin/release every couple of minutes and redeploys when the SHA
 # moves. Merging to main changes nothing in production until this script runs.
 #
 # Usage:
@@ -80,5 +80,5 @@ fi
 git push "$REMOTE" "$SOURCE_BRANCH:$RELEASE_BRANCH"
 
 echo ""
-echo "Promoted. debbie polls every 2 minutes - watch it land with:"
-echo "  ssh srv@debbie.local journalctl -u deploy-poll-custom.service -f"
+echo "Promoted. asus polls every 2 minutes - watch it land with:"
+echo "  ssh srv@asus journalctl -u custom-release-poll.service -u custom-deploy.service -f"
