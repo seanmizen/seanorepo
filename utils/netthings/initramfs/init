@@ -196,8 +196,12 @@ case $CMDLINE in
 			log "trial failed: no answer from the server. Restart."; sync; reboot -f
 		elif ! /bin/nt-update selftest; then
 			log "trial failed: this image cannot install an update. Restart."; sync; reboot -f
-		else
-			/bin/nt-promote
+		elif /bin/nt-promote; then
+			# The trial image is kernel-a now: do the work of a normal
+			# boot (REQ-NETTHINGS-006, REQ-NETTHINGS-015).
+			: > /tmp/nt-promoted
+			/bin/nt-bootscr
+			/bin/nt-update daemon
 		fi
 	) &
 	;;
