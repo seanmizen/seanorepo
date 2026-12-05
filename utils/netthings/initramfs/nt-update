@@ -1,0 +1,250 @@
+#!/bin/sh
+# nt-update: the tablet gets a new signed image by itself
+# (REQ-NETTHINGS-013 to REQ-NETTHINGS-017, utils/netthings/README.md).
+#
+#   nt-update daemon    init runs it after a normal boot of kernel-a. It
+#                       records the result of the last update, then checks
+#                       for an update after the server answers, and then
+#                       each 6 h plus a random time of up to 1 h.
+#   nt-update check     one check now (for example over SSH)
+#   nt-update selftest  0 when this image can check and install an update.
+#                       init runs it in a trial boot, before the promote.
+#   nt-update status    the version, the pending update, the failed versions
+#
+# A check is one GET of the manifest from the panel's server
+# (/api/house/netthings/latest). The tablet downloads the image only when
+# the manifest version is newer than its own and is not in
+# /cfg/update-failed. The image must have a good ed25519 signature by the
+# release key and the size and SHA-256 that the signature covers. Then
+# the tablet does the steps of update.sh: write kernel-b, erase the env,
+# restart. boot.cmd boots kernel-b as a trial, and nt-promote makes it
+# kernel-a when the trial passes (REQ-NETTHINGS-004).
+#
+# The file /cfg/update-off stops all updates on this tablet.
+#
+# NT_ROOT is a prefix for each path, NT_NAND the NAND functions, NT_SIG the
+# signature program, and NT_REBOOT the restart command. The PC test
+# (tools/test-nt-update.sh) sets them.
+R=${NT_ROOT:-}
+NAND=${NT_NAND:-/bin/nt-nand}
+SIG=${NT_SIG:-/bin/nt-sig}
+REBOOT=${NT_REBOOT:-reboot}
+KEY=$R/etc/netthings-update.pub
+CFG=$R/cfg
+FAILED=$CFG/update-failed
+PENDING=$CFG/update-pending
+OFF=$CFG/update-off
+WORK=$R/tmp/nt-update
+LOCK=$R/tmp/nt-update.lock
+STATE=$R/tmp/nt-update.state
+# The largest image: the size of the kernel-b partition (nt-nand).
+MAX_SIZE=33554432
+# 6 h between checks, plus a random time of up to 1 h.
+EVERY_S=21600
+JITTER_S=3600
+# 64 zero bytes in base64: a signature that is never good.
+ZERO_SIG=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==
+
+. "$NAND"
+
+say() {
+	echo "nt-update: $*"
+	echo "[nt-update] $*" 2>/dev/null > /dev/kmsg
+	echo "nt-update: $*" >> "$R/tmp/initlog" 2>/dev/null
+	echo "$(date -u +%Y-%m-%dT%H:%MZ) $*" > "$STATE" 2>/dev/null
+}
+
+# own_version: the semver of this image, from /etc/netthings-version
+# ("netthings v0.1.4 <build time> kernel <release>").
+own_version() { set -- $(cat "$R/etc/netthings-version" 2>/dev/null); echo "${2:-v0.0.0+unknown}"; }
+
+# nand_boot: 0 for a normal boot of kernel-a. Never in a trial boot.
+nand_boot() { case " $(cat "$R/proc/cmdline" 2>/dev/null) " in *" nt.boot=nand "*) return 0 ;; esac; return 1; }
+
+# cfg_ok: 0 when the settings volume is mounted. Without it, the tablet
+# cannot record a failed version, so it installs nothing.
+cfg_ok() { grep -q " /cfg " "$R/proc/mounts"; }
+
+# core VERSION: "MAJOR MINOR PATCH" of vX.Y.Z or vX.Y.Z+build. Empty for
+# another form.
+core() { echo "$1" | sed -n 's/^v\([0-9]\{1,6\}\)\.\([0-9]\{1,6\}\)\.\([0-9]\{1,6\}\)\(+[0-9A-Za-z.]*\)\{0,1\}$/\1 \2 \3/p'; }
+
+# newer A B: 0 when version A is newer than version B. A build after a tag
+# (v0.1.4+3) has the version of its tag, so only v0.1.5 is newer.
+newer() {
+	# shellcheck disable=SC2046
+	set -- $(core "$1") $(core "$2")
+	[ $# -eq 6 ] || return 1
+	[ "$1" -ne "$4" ] && { [ "$1" -gt "$4" ]; return; }
+	[ "$2" -ne "$5" ] && { [ "$2" -gt "$5" ]; return; }
+	[ "$3" -gt "$6" ]
+}
+
+# field NAME: the value of the line "NAME value" in the manifest.
+field() { sed -n "s/^$1 //p" "$WORK/manifest" | head -n 1; }
+
+# statement VERSION SIZE SHA256: the text that release.sh signs.
+statement() { printf 'netthings-update 1\nversion %s\nsize %s\nsha256 %s\n' "$1" "$2" "$3"; }
+
+# lock: 0 when this process holds the update lock. A lock with the PID of a
+# process that no longer runs is free again. update.sh writes its name, not a
+# PID: that lock stays until the restart.
+lock() {
+	if ! mkdir "$LOCK" 2>/dev/null; then
+		p=$(cat "$LOCK/pid" 2>/dev/null)
+		case $p in '' | *[!0-9]*) return 1 ;; esac
+		kill -0 "$p" 2>/dev/null && return 1
+	fi
+	echo $$ > "$LOCK/pid"
+}
+unlock() { rm -f "$LOCK/pid"; rmdir "$LOCK" 2>/dev/null; }
+
+# record: after a normal boot, the result of the update in
+# /cfg/update-pending. Its version runs now: the trial passed. Else the
+# trial failed, boot.cmd went back to kernel-a, and the version goes in
+# /cfg/update-failed, so that the tablet does not install it again
+# (REQ-NETTHINGS-016).
+record() {
+	[ -s "$PENDING" ] || return 0
+	p=$(cat "$PENDING"); mine=$(own_version)
+	if [ "$p" = "$mine" ]; then
+		say "$p passed its trial boot and is kernel-a"
+	else
+		say "$p failed its trial boot: $mine runs. $p is in /cfg/update-failed"
+		grep -qxF "$p" "$FAILED" 2>/dev/null || echo "$p" >> "$FAILED"
+		# The failed image must not boot as a fallback.
+		fit_size kernel-b >/dev/null 2>&1 && erase kernel-b
+	fi
+	rm -f "$PENDING"
+	sync
+}
+
+# install VERSION: write the checked image to kernel-b, erase the env (the
+# trial count starts at 0), and restart. The same steps as update.sh.
+install() {
+	nand_boot || { say "not a normal boot of kernel-a: nothing written"; return 1; }
+	layout_ok >/dev/null || { say "FAIL: the NAND layout is different: nothing written"; return 1; }
+	if wr kernel-b "$WORK/kernel.itb" && erase env && erase env-redund; then
+		echo "$1" > "$PENDING"
+		sync
+		rm -f "$WORK/kernel.itb"
+		say "$1 is in kernel-b: restart for its trial boot"
+		# busybox reboot signals init, and init restarts. The lock stays.
+		$REBOOT
+		exit 0
+	fi
+	say "FAIL: the write of $1 to kernel-b failed: kernel-a stays"
+	erase kernel-b
+	return 1
+}
+
+# check1: one check. 0 when the tablet has the newest version, or has
+# installed it. The caller holds the lock.
+check1() {
+	nand_boot || { say "not a normal boot of kernel-a: no check"; return 0; }
+	[ -e "$OFF" ] && { say "/cfg/update-off is set: no check"; return 0; }
+	[ -s "$KEY" ] || { say "this image has no update key: no check"; return 0; }
+	cfg_ok || { say "no /cfg: a failed update cannot be recorded: no check"; return 0; }
+	mine=$(own_version)
+	base=$(cat "$R/etc/panel-url" 2>/dev/null)
+	mkdir -p "$WORK"
+	rm -f "$WORK/manifest" "$WORK/statement" "$WORK/kernel.itb"
+	# busybox wget does not check the TLS certificate. The signature
+	# protects the image, and the version is in the signed statement.
+	if ! wget -q -T 30 -O "$WORK/manifest" "$base/api/house/netthings/latest?format=text"; then
+		say "FAIL: no manifest from $base"
+		return 1
+	fi
+	[ "$(wc -c < "$WORK/manifest")" -le 4096 ] || { say "FAIL: the manifest is too large"; return 1; }
+	v=$(field version)
+	[ "$v" = none ] && { say "no release: $mine stays"; return 0; }
+	url=$(field url); size=$(field size); sha=$(field sha256); sig=$(field sig)
+	echo "$v" | grep -qE '^v(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$' || { say "FAIL: bad version in the manifest"; return 1; }
+	echo "$url" | grep -qE '^https?://[A-Za-z0-9._~%/:?&=+-]+$' || { say "FAIL: bad url in the manifest"; return 1; }
+	echo "$size" | grep -qE '^[1-9][0-9]{0,8}$' && [ "$size" -le $MAX_SIZE ] || { say "FAIL: bad size in the manifest"; return 1; }
+	echo "$sha" | grep -qE '^[0-9a-f]{64}$' || { say "FAIL: bad sha256 in the manifest"; return 1; }
+	echo "$sig" | grep -qE '^[A-Za-z0-9+/]{86}==$' || { say "FAIL: bad sig in the manifest"; return 1; }
+	newer "$v" "$mine" || { say "$v is not newer than $mine: no update"; return 0; }
+	if grep -qxF "$v" "$FAILED" 2>/dev/null; then
+		say "$v failed its trial boot before: no update"
+		return 0
+	fi
+	statement "$v" "$size" "$sha" > "$WORK/statement"
+	if ! "$SIG" verify "$KEY" "$sig" "$WORK/statement" 2>/dev/null; then
+		say "FAIL: the signature of $v is bad: no download"
+		return 1
+	fi
+	say "$v is newer than $mine: download $size bytes"
+	if ! wget -q -T 60 -O "$WORK/kernel.itb" "$url"; then
+		rm -f "$WORK/kernel.itb"
+		say "FAIL: the download of $v failed"
+		return 1
+	fi
+	got=$(stat -c %s "$WORK/kernel.itb")
+	sum=$(sha256sum "$WORK/kernel.itb" | cut -d' ' -f1)
+	magic=$(hexdump -n 4 -e '4/1 "%02x"' "$WORK/kernel.itb")
+	if [ "$got" != "$size" ] || [ "$sum" != "$sha" ] || [ "$magic" != d00dfeed ]; then
+		rm -f "$WORK/kernel.itb"
+		say "FAIL: the download of $v is not the signed image ($got bytes, sha256 $sum)"
+		return 1
+	fi
+	install "$v"
+}
+
+check() {
+	lock || { say "another update runs now: no check"; return 1; }
+	check1
+	rc=$?
+	unlock
+	return $rc
+}
+
+# selftest: init runs it in a trial boot. A new image passes its trial
+# only when it can check and install the next update too
+# (REQ-NETTHINGS-017).
+selftest() {
+	[ -s "$KEY" ] || { say "selftest: this image has no update key: updates are off"; return 0; }
+	"$SIG" selftest || { say "selftest FAIL: nt-sig"; return 1; }
+	# A good key gives "bad signature" (1). A bad key gives 2.
+	echo x > "$R/tmp/nt-update.selftest"
+	"$SIG" verify "$KEY" "$ZERO_SIG" "$R/tmp/nt-update.selftest" 2>/dev/null
+	rc=$?
+	rm -f "$R/tmp/nt-update.selftest"
+	[ $rc -eq 1 ] || { say "selftest FAIL: $KEY is not an ed25519 public key"; return 1; }
+	for t in wget sha256sum hexdump flash_erase nandwrite nanddump; do
+		command -v $t >/dev/null || { say "selftest FAIL: no $t"; return 1; }
+	done
+	say "selftest: ok"
+}
+
+status() {
+	echo "version: $(own_version)"
+	echo "pending: $(cat "$PENDING" 2>/dev/null)"
+	echo "failed: $(cat "$FAILED" 2>/dev/null | tr "\n" " ")"
+	echo "off: $([ -e "$OFF" ] && echo yes || echo no)"
+	echo "last: $(cat "$STATE" 2>/dev/null)"
+}
+
+# random N: a random number from 0 to N.
+random() { echo $(($(hexdump -n 2 -e '1/2 "%u"' /dev/urandom) % ($1 + 1))); }
+
+daemon() {
+	nand_boot || exit 0
+	record
+	# The first check: after the server answers and the boot ends.
+	while [ ! -f "$R/tmp/hello-ok" ]; do sleep 30; done
+	sleep 120
+	while true; do
+		check
+		sleep $((EVERY_S + $(random $JITTER_S)))
+	done
+}
+
+case ${1:-} in
+daemon) daemon ;;
+check) check ;;
+selftest) selftest ;;
+status) status ;;
+record) record ;;
+*) echo "usage: nt-update daemon|check|selftest|status" >&2; exit 2 ;;
+esac

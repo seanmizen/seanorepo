@@ -16,6 +16,11 @@
 | [`REQ-NETTHINGS-006`](netthings.md#req-netthings-006--an-update-brings-its-boot-script) | An update brings its boot script | active | functional | P1 | sean |
 | [`REQ-NETTHINGS-011`](netthings.md#req-netthings-011--a-tablet-starts-again-when-its-power-comes-back) | A tablet starts again when its power comes back | active | constraint | P1 | sean |
 | [`REQ-NETTHINGS-012`](netthings.md#req-netthings-012--the-tablet-can-forget-its-wi-fi-network) | The tablet can forget its Wi-Fi network | active | functional | P1 | sean |
+| [`REQ-NETTHINGS-013`](netthings.md#req-netthings-013--only-a-signed-tag-release-updates-the-tablets) | Only a signed tag release updates the tablets | active | constraint | P1 | sean |
+| [`REQ-NETTHINGS-014`](netthings.md#req-netthings-014--the-tablet-installs-only-an-image-with-a-good-signature) | The tablet installs only an image with a good signature | active | constraint | P1 | sean |
+| [`REQ-NETTHINGS-015`](netthings.md#req-netthings-015--the-tablet-checks-for-a-newer-version-and-writes-the-nand-only-for-it) | The tablet checks for a newer version, and writes the NAND only for it | active | functional | P1 | sean |
+| [`REQ-NETTHINGS-016`](netthings.md#req-netthings-016--a-failed-update-leaves-kernel-a-and-the-tablet-does-not-try-it-again) | A failed update leaves kernel-a, and the tablet does not try it again | active | constraint | P1 | sean |
+| [`REQ-NETTHINGS-017`](netthings.md#req-netthings-017--a-trial-passes-only-when-the-image-can-install-the-next-update) | A trial passes only when the image can install the next update | active | constraint | P1 | sean |
 
 ## Dependency graph
 
@@ -32,12 +37,24 @@ graph TD
   REQ_NETTHINGS_010["REQ-NETTHINGS-010<br/>A failed boot ends in FEL"]
   REQ_NETTHINGS_011["REQ-NETTHINGS-011<br/>A tablet starts again when its power comes back"]
   REQ_NETTHINGS_012["REQ-NETTHINGS-012<br/>The tablet can forget its Wi-Fi network"]
+  REQ_NETTHINGS_013["REQ-NETTHINGS-013<br/>Only a signed tag release updates the tablets"]
+  REQ_NETTHINGS_014["REQ-NETTHINGS-014<br/>The tablet installs only an image with a good signature"]
+  REQ_NETTHINGS_015["REQ-NETTHINGS-015<br/>The tablet checks for a newer version, and writes the NAND only for it"]
+  REQ_NETTHINGS_016["REQ-NETTHINGS-016<br/>A failed update leaves kernel-a, and the tablet does not try it again"]
+  REQ_NETTHINGS_017["REQ-NETTHINGS-017<br/>A trial passes only when the image can install the next update"]
   REQ_NETTHINGS_006 -->|refines| REQ_NETTHINGS_004
   REQ_NETTHINGS_012 -->|refines| REQ_NETTHINGS_001
+  REQ_NETTHINGS_013 -->|depends-on| REQ_NETTHINGS_007
+  REQ_NETTHINGS_014 -->|refines| REQ_NETTHINGS_013
+  REQ_NETTHINGS_015 -->|refines| REQ_NETTHINGS_004
+  REQ_NETTHINGS_016 -->|refines| REQ_NETTHINGS_004
+  REQ_NETTHINGS_017 -->|refines| REQ_NETTHINGS_004
 ```
 
 ## Derived reverse links
 
 - `REQ-NETTHINGS-001` — refined-by REQ-NETTHINGS-012
-- `REQ-NETTHINGS-004` — refined-by REQ-NETTHINGS-006
+- `REQ-NETTHINGS-004` — refined-by REQ-NETTHINGS-006, refined-by REQ-NETTHINGS-015, refined-by REQ-NETTHINGS-016, refined-by REQ-NETTHINGS-017
+- `REQ-NETTHINGS-007` — required-by REQ-NETTHINGS-013
 - `REQ-NETTHINGS-012` — required-by REQ-HOUSE-024
+- `REQ-NETTHINGS-013` — required-by REQ-HOUSE-025, refined-by REQ-NETTHINGS-014

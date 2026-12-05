@@ -12,6 +12,11 @@ import { openDatabase } from './db';
 import { createDeviceStore, PAIRING_TTL_MS } from './devices';
 import { createMock } from './mock';
 import {
+  compareVersions,
+  createNetthingsReleases,
+  NETTHINGS_CACHE_MS,
+} from './netthings';
+import {
   BUCKET_MS,
   createReadingStore,
   KEEP_MS,
@@ -22,7 +27,13 @@ const MIN = 60_000;
 const DAY = 24 * 60 * MIN;
 const T0 = Date.UTC(2026, 11, 1, 12, 0, 0);
 
-const setup = (opts: { mock?: boolean; now?: () => number } = {}) => {
+const setup = (
+  opts: {
+    mock?: boolean;
+    now?: () => number;
+    netthings?: ReturnType<typeof createNetthingsReleases>;
+  } = {},
+) => {
   const db = openDatabase(':memory:');
   const readings = createReadingStore(db);
   const devices = createDeviceStore(db);
@@ -34,6 +45,7 @@ const setup = (opts: { mock?: boolean; now?: () => number } = {}) => {
     devices,
     mock,
     devAdmin: true,
+    netthings: opts.netthings ?? null,
     now,
   });
   return { app, readings, devices, mock };
@@ -649,5 +661,229 @@ describe('web dashboard readings (REQ-HOUSE-015)', () => {
     ]) {
       expect((await app.inject({ url })).statusCode).toBe(503);
     }
+  });
+});
+
+// ---- netthings tablet updates ----------------------------------------------
+
+const SIG = `${'A'.repeat(86)}==`;
+const SHA = 'ab'.repeat(32);
+const DL = 'https://github.com/seanmizen/seanorepo/releases/download';
+
+/** A GitHub release of the netthings image, as the releases API gives it. */
+const ghRelease = (
+  tag: string,
+  opts: { draft?: boolean; prerelease?: boolean; assets?: boolean } = {},
+) => ({
+  tag_name: tag,
+  draft: opts.draft ?? false,
+  prerelease: opts.prerelease ?? false,
+  published_at: '2026-12-05T10:00:00Z',
+  assets:
+    opts.assets === false
+      ? []
+      : [
+          {
+            name: 'kernel.itb',
+            size: 9_000_000,
+            digest: `sha256:${SHA}`,
+            browser_download_url: `${DL}/${tag}/kernel.itb`,
+          },
+          {
+            name: 'kernel.itb.sig',
+            size: 88,
+            digest: 'sha256:00',
+            browser_download_url: `${DL}/${tag}/kernel.itb.sig`,
+          },
+        ],
+});
+
+/** A fetch that gives `releases` for the list, and SIG for each .sig. */
+const fakeGitHub = (releases: unknown[]) => {
+  const calls: string[] = [];
+  const state = { releases, fail: false };
+  const fetchFn = (async (url: string) => {
+    calls.push(String(url));
+    if (state.fail) return new Response('no', { status: 502 });
+    if (String(url).startsWith('https://api.github.com/')) {
+      return Response.json(state.releases);
+    }
+    if (String(url).endsWith('/kernel.itb.sig'))
+      return new Response(`${SIG}\n`);
+    return new Response('not found', { status: 404 });
+  }) as unknown as typeof fetch;
+  return { calls, state, fetchFn };
+};
+
+const netthingsApp = (releases: unknown[], clock = { t: T0 }) => {
+  const gh = fakeGitHub(releases);
+  const warnings: string[] = [];
+  const netthings = createNetthingsReleases({
+    repo: 'seanmizen/seanorepo',
+    log: { warn: (m) => warnings.push(m) },
+    fetchFn: gh.fetchFn,
+    now: () => clock.t,
+  });
+  return { ...setup({ netthings, now: () => clock.t }), gh, warnings, clock };
+};
+
+describe('netthings manifest (REQ-HOUSE-025)', () => {
+  test('the newest complete netthings-v* release, with no token', async () => {
+    const { app, warnings } = netthingsApp([
+      ghRelease('swindowzig-v9.0.0'),
+      ghRelease('netthings-v0.9.0'),
+      ghRelease('netthings-v0.11.0', { draft: true }),
+      ghRelease('netthings-v0.12.0', { prerelease: true }),
+      ghRelease('netthings-v0.10.1', { assets: false }),
+      ghRelease('netthings-v0.10.0'),
+      ghRelease('netthings-v0.2.0'),
+      ghRelease('netthings-v1.0.0-rc1'),
+    ]);
+    const res = await app.inject({ url: '/api/house/netthings/latest' });
+    expect(res.statusCode).toBe(200);
+    expect(res.json() as unknown).toEqual({
+      version: 'v0.10.0',
+      tag: 'netthings-v0.10.0',
+      url: `${DL}/netthings-v0.10.0/kernel.itb`,
+      size: 9_000_000,
+      sha256: SHA,
+      sig: SIG,
+      publishedAt: '2026-12-05T10:00:00Z',
+    });
+    // v0.10.1 has no assets yet (release.sh still sends them).
+    expect(warnings.some((w) => w.includes('netthings-v0.10.1'))).toBe(true);
+  });
+
+  test('?format=text gives one "name value" line each, for the tablet', async () => {
+    const { app } = netthingsApp([ghRelease('netthings-v0.1.5')]);
+    const res = await app.inject({
+      url: '/api/house/netthings/latest?format=text',
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['content-type']).toStartWith('text/plain');
+    expect(res.body).toBe(
+      [
+        'version v0.1.5',
+        `url ${DL}/netthings-v0.1.5/kernel.itb`,
+        'size 9000000',
+        `sha256 ${SHA}`,
+        `sig ${SIG}`,
+        '',
+      ].join('\n'),
+    );
+  });
+
+  test('no release gives version none', async () => {
+    const { app } = netthingsApp([ghRelease('swindowzig-v0.1.0')]);
+    const json = await app.inject({ url: '/api/house/netthings/latest' });
+    expect(json.json() as unknown).toEqual({ version: null });
+    const text = await app.inject({
+      url: '/api/house/netthings/latest?format=text',
+    });
+    expect(text.body).toBe('version none\n');
+  });
+
+  test('GitHub gets one call in each cache time, and an error keeps the last answer', async () => {
+    const { app, gh, clock } = netthingsApp([ghRelease('netthings-v0.1.5')]);
+    const get = () => app.inject({ url: '/api/house/netthings/latest' });
+    await Promise.all([get(), get(), get()]);
+    const listCalls = () =>
+      gh.calls.filter((u) => u.startsWith('https://api.github.com/')).length;
+    expect(listCalls()).toBe(1);
+    clock.t += NETTHINGS_CACHE_MS - 1;
+    await get();
+    expect(listCalls()).toBe(1);
+
+    // A new release shows after the cache time. Its signature is fetched
+    // once.
+    gh.state.releases = [
+      ghRelease('netthings-v0.1.6'),
+      ghRelease('netthings-v0.1.5'),
+    ];
+    clock.t += 2;
+    expect((await get()).json().version).toBe('v0.1.6');
+    expect(listCalls()).toBe(2);
+
+    gh.state.fail = true;
+    clock.t += NETTHINGS_CACHE_MS;
+    const stale = await get();
+    expect(stale.statusCode).toBe(200);
+    expect(stale.json().version).toBe('v0.1.6');
+  });
+
+  test('with no answer from GitHub and nothing in the cache, 503', async () => {
+    const { app, gh } = netthingsApp([]);
+    gh.state.fail = true;
+    const res = await app.inject({ url: '/api/house/netthings/latest' });
+    expect(res.statusCode).toBe(503);
+  });
+
+  test('with no release source set, 503', async () => {
+    const { app } = setup();
+    const res = await app.inject({ url: '/api/house/netthings/latest' });
+    expect(res.statusCode).toBe(503);
+  });
+
+  test('versions compare as numbers', () => {
+    expect(compareVersions('v0.10.0', 'v0.9.9')).toBeGreaterThan(0);
+    expect(compareVersions('v1.0.0', 'v0.99.99')).toBeGreaterThan(0);
+    expect(compareVersions('v0.1.5', 'v0.1.5')).toBe(0);
+    expect(compareVersions('v0.1.4', 'v0.1.5')).toBeLessThan(0);
+  });
+});
+
+describe('the image version of each tablet (REQ-HOUSE-026)', () => {
+  test('hello keeps the version, and the devices list shows it', async () => {
+    const { app } = setup();
+    const kiosk = await pair(app, { role: 'kiosk', name: 'Hall tablet' });
+    const hello = await app.inject({
+      url: '/api/house/hello?ip=10.9.8.155&version=v0.1.4%2B1',
+      headers: auth(kiosk.token),
+    });
+    expect(hello.statusCode).toBe(200);
+    const list = await app.inject({ url: '/api/house/admin/devices' });
+    const d = list
+      .json()
+      .devices.find((x: { id: number }) => x.id === kiosk.device.id);
+    expect(d.imageVersion).toBe('v0.1.4+1');
+    expect(d.lastIp).toBe('10.9.8.155');
+
+    // A bad version changes nothing. A hello with no version keeps it.
+    await app.inject({
+      url: '/api/house/hello?ip=10.9.8.156&version=v0.1.4;drop',
+      headers: auth(kiosk.token),
+    });
+    const again = await app.inject({ url: '/api/house/admin/devices' });
+    const d2 = again
+      .json()
+      .devices.find((x: { id: number }) => x.id === kiosk.device.id);
+    expect(d2.imageVersion).toBe('v0.1.4+1');
+    expect(d2.lastIp).toBe('10.9.8.156');
+  });
+
+  test('a device with no token is not listed', async () => {
+    const { app } = setup();
+    const res = await app.inject({
+      url: '/api/house/hello?ip=10.9.8.155&version=v0.1.4',
+    });
+    expect(res.statusCode).toBe(401);
+    const list = await app.inject({ url: '/api/house/admin/devices' });
+    expect(list.json().devices).toEqual([]);
+  });
+
+  test('an old database gets the image_version column', () => {
+    const db = openDatabase(':memory:');
+    db.run(`CREATE TABLE devices (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, house TEXT NOT NULL,
+      role TEXT NOT NULL, room TEXT, name TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL,
+      last_seen INTEGER, last_ip TEXT, revoked_at INTEGER)`);
+    db.run(
+      "INSERT INTO devices (house, role, name, token_hash, created_at) VALUES ('home', 'kiosk', 'Old', 'h', 1)",
+    );
+    const store = createDeviceStore(db);
+    expect(store.list('home')[0].imageVersion).toBeNull();
+    store.touch(1, 2, undefined, 'v0.1.5');
+    expect(store.list('home')[0].imageVersion).toBe('v0.1.5');
   });
 });

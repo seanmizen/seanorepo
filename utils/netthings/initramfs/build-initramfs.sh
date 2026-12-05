@@ -2,7 +2,8 @@
 # Runs inside debian:trixie (build.sh starts it). /n = utils/netthings,
 # /c = the cache, /o = the output.
 # Inputs: /c/kout (build-kernel.sh), /o/uboot (build-uboot.sh),
-# /o/bin/{house-panel,bootmapd-nt}, /c/gsl1680-netthings.fw.
+# /o/bin/{house-panel,bootmapd-nt,nt-sig}, /c/gsl1680-netthings.fw,
+# /n/netthings-update.pub (optional: the update key).
 # Optional: /o/image-authorized_keys (build.sh --ssh-keys): SSH keys in the
 # image itself. A generic image has none (REQ-NETTHINGS-001).
 # Output:
@@ -25,15 +26,23 @@ cp /tmp/bb/usr/bin/busybox $R/bin/busybox
 for a in sh ash mount umount mkdir cat echo ls sleep grep sort tr setsid modprobe insmod rmmod lsmod dmesg ip ifconfig \
 	udhcpc ps kill uname head tail vi wc cut sed awk find dd hexdump free top reboot poweroff mknod chmod ln cp mv rm \
 	date watch clear telnetd nc wget route hostname watchdog rmdir sync md5sum stat seq pidof mkfifo cmp \
-	df du touch timeout base64; do
+	df du touch timeout base64 sha256sum; do
 	ln -sf busybox $R/bin/$a
 done
 ln -sf ../bin/busybox $R/sbin/modprobe; ln -sf ../bin/busybox $R/sbin/insmod; ln -sf ../bin/busybox $R/sbin/udhcpc
 cp /n/initramfs/init $R/init && chmod +x $R/init
-for f in wifi-apply wifi-forget nt-install nt-nand nt-promote nt-bootscr; do cp /n/initramfs/$f $R/bin/$f && chmod +x $R/bin/$f; done
+for f in wifi-apply wifi-forget nt-install nt-nand nt-promote nt-bootscr nt-update; do cp /n/initramfs/$f $R/bin/$f && chmod +x $R/bin/$f; done
 cp /n/initramfs/modules-load /n/initramfs/bootmap-times $R/etc/
 mkdir -p $R/usr/share/udhcpc && cp /n/initramfs/udhcpc.script $R/usr/share/udhcpc/default.script && chmod +x $R/usr/share/udhcpc/default.script
-cp /o/bin/house-panel /o/bin/bootmapd-nt $R/bin/ && chmod +x $R/bin/house-panel $R/bin/bootmapd-nt
+cp /o/bin/house-panel /o/bin/bootmapd-nt /o/bin/nt-sig $R/bin/ && chmod +x $R/bin/house-panel $R/bin/bootmapd-nt $R/bin/nt-sig
+# The public key of the release key (REQ-NETTHINGS-014). nt-update installs
+# only an image with its signature. An image with no key checks no update.
+if [ -s /n/netthings-update.pub ]; then
+	cp /n/netthings-update.pub $R/etc/netthings-update.pub
+	echo "build-initramfs: update key $(cat /n/netthings-update.pub)"
+else
+	echo "build-initramfs: WARN: no netthings-update.pub: this image checks no update" >&2
+fi
 # The boot script of this image: nt-bootscr writes it to the NAND
 # (REQ-NETTHINGS-006).
 cp /o/uboot/boot.scr $R/etc/boot.scr

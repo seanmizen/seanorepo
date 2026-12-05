@@ -33,6 +33,8 @@ type Device = {
   createdAt: number;
   lastSeen: number | null;
   lastIp: string | null;
+  /** The netthings image version that a tablet sent (REQ-HOUSE-026). */
+  imageVersion: string | null;
   revokedAt: number | null;
 };
 

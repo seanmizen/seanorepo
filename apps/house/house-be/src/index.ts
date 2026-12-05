@@ -5,6 +5,7 @@ import { openDatabase } from './db';
 import { createDeviceStore } from './devices';
 import { readEnv } from './env';
 import { createMock, MOCK_TICK_MS } from './mock';
+import { createNetthingsReleases } from './netthings';
 import { createReadingStore } from './readings';
 import { createSources } from './sources';
 
@@ -27,6 +28,14 @@ if (env.mock) {
 
 // The sources log through the app's logger. They log only after start().
 const sources = createSources(config, { warn: (m: string) => app.log.warn(m) });
+// The newest tablet image. It calls GitHub only when a tablet asks, and
+// at most once in NETTHINGS_CACHE_MS.
+const netthings = env.fetchSources
+  ? createNetthingsReleases({
+      repo: env.netthingsRepo,
+      log: { warn: (m: string) => app.log.warn(m) },
+    })
+  : null;
 const access = env.access ? createAccessVerifier(env.access) : null;
 
 const app = buildApp({
@@ -37,6 +46,7 @@ const app = buildApp({
   sources,
   access,
   devAdmin: env.devAdmin,
+  netthings,
   logLevel: env.logLevel,
 });
 

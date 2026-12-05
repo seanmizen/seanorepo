@@ -16,6 +16,8 @@ type Device = {
   createdAt: number;
   lastSeen: number | null;
   lastIp: string | null;
+  /** The image version that a tablet sent to /hello (REQ-HOUSE-026). */
+  imageVersion: string | null;
   revokedAt: number | null;
 };
 
@@ -66,6 +68,7 @@ type DeviceRow = {
   created_at: number;
   last_seen: number | null;
   last_ip: string | null;
+  image_version: string | null;
   revoked_at: number | null;
 };
 
@@ -78,6 +81,7 @@ const toDevice = (r: DeviceRow): Device => ({
   createdAt: r.created_at,
   lastSeen: r.last_seen,
   lastIp: r.last_ip,
+  imageVersion: r.image_version,
   revokedAt: r.revoked_at,
 });
 
@@ -93,7 +97,8 @@ type DeviceStore = {
   ) => { device: Device; token: string } | null;
   /** The device for a token. Null when the token is unknown or revoked. */
   byToken: (token: string) => Device | null;
-  touch: (id: number, now: number, ip?: string) => void;
+  /** last_seen, and the LAN address and image version when given. */
+  touch: (id: number, now: number, ip?: string, version?: string) => void;
   list: (house: string) => Device[];
   /** Returns false when the device does not exist in the house. */
   revoke: (house: string, id: number, now: number) => boolean;
@@ -112,6 +117,14 @@ const createDeviceStore = (db: Database): DeviceStore => {
     last_ip TEXT,
     revoked_at INTEGER
   )`);
+  // A database from before the image version gets the column.
+  const cols = db
+    .query<{ name: string }, []>('PRAGMA table_info(devices)')
+    .all()
+    .map((c) => c.name);
+  if (!cols.includes('image_version')) {
+    db.run('ALTER TABLE devices ADD COLUMN image_version TEXT');
+  }
   db.run(`CREATE TABLE IF NOT EXISTS pairing_codes (
     code_hash TEXT PRIMARY KEY,
     house TEXT NOT NULL,
@@ -151,8 +164,9 @@ const createDeviceStore = (db: Database): DeviceStore => {
   const touchSeen = db.query(
     'UPDATE devices SET last_seen = ? WHERE id = ? AND (last_seen IS NULL OR last_seen < ?)',
   );
-  const touchIp = db.query(
-    'UPDATE devices SET last_seen = ?, last_ip = ? WHERE id = ?',
+  const touchHello = db.query(
+    `UPDATE devices SET last_seen = ?, last_ip = COALESCE(?, last_ip),
+     image_version = COALESCE(?, image_version) WHERE id = ?`,
   );
   const listQuery = db.query<DeviceRow, [string]>(
     'SELECT * FROM devices WHERE house = ? ORDER BY id',
@@ -202,8 +216,8 @@ const createDeviceStore = (db: Database): DeviceStore => {
       const row = findToken.get(hash(token));
       return row ? toDevice(row) : null;
     },
-    touch: (id, now, ip) => {
-      if (ip) touchIp.run(now, ip, id);
+    touch: (id, now, ip, version) => {
+      if (ip || version) touchHello.run(now, ip ?? null, version ?? null, id);
       else touchSeen.run(now, id, now - TOUCH_EVERY_MS);
     },
     list: (house) => listQuery.all(house).map(toDevice),

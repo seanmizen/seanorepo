@@ -10,6 +10,7 @@ import {
   MAX_POINTS,
 } from './dashboard';
 import { type Device, type DeviceStore, isRole, type Role } from './devices';
+import { manifestText, type NetthingsReleases } from './netthings';
 import { createRateLimiter } from './rate-limit';
 import type { ReadingStore } from './readings';
 
@@ -31,6 +32,9 @@ type AppOptions = {
    * refuses it when Access is set.
    */
   devAdmin?: boolean;
+  /** The newest netthings tablet image (REQ-HOUSE-025). Null: the route
+   * answers 503. */
+  netthings?: NetthingsReleases | null;
   logLevel?: LogLevel | false;
   now?: () => number;
 };
@@ -40,6 +44,9 @@ const PAIR_LIMIT = 10;
 /** Values outside this range are not a reading from a working sensor. */
 const MAX_ABS_VALUE = 100_000;
 const MAX_NAME = 60;
+/** The image version that a tablet sends (REQ-HOUSE-026), for example
+ * v0.1.4 or v0.1.4+3 (REQ-NETTHINGS-007). */
+const IMAGE_VERSION = /^v\d{1,6}\.\d{1,6}\.\d{1,6}(\+[0-9A-Za-z.]{1,20})?$/;
 
 /**
  * cloudflared sets cf-connecting-ip to the client's address, and a client
@@ -67,6 +74,7 @@ const buildApp = ({
   sources = null,
   access = null,
   devAdmin = false,
+  netthings = null,
   logLevel = false,
   now = Date.now,
 }: AppOptions) => {
@@ -203,15 +211,43 @@ const buildApp = ({
   });
 
   // A device sends its LAN address when it gets one, so a PC can find it.
+  // A tablet also sends its image version (REQ-HOUSE-026).
   app.get('/api/house/hello', async (request, reply) => {
     const device = requireDevice(request, reply, null);
     if (!device) return reply;
-    const { ip } = request.query as { ip?: string };
-    if (ip && /^[0-9.]{7,15}$/.test(ip)) {
-      devices.touch(device.id, now(), ip);
-      request.log.info(`device ${device.id} (${device.name}) is at ${ip}`);
+    const q = request.query as { ip?: string; version?: string };
+    const ip = q.ip && /^[0-9.]{7,15}$/.test(q.ip) ? q.ip : undefined;
+    const version =
+      q.version && IMAGE_VERSION.test(q.version) ? q.version : undefined;
+    if (ip || version) {
+      devices.touch(device.id, now(), ip, version);
+      request.log.info(
+        `device ${device.id} (${device.name}) is at ${ip ?? '?'}, image ${version ?? '?'}`,
+      );
     }
     return { ok: true };
+  });
+
+  // The newest netthings tablet image (REQ-HOUSE-025). No token: a tablet
+  // with no token updates too, and the tablet checks the signature itself.
+  // ?format=text gives "name value" lines for the tablet's shell.
+  app.get('/api/house/netthings/latest', async (request, reply) => {
+    if (!netthings) {
+      return reply.code(503).send({ error: 'Tablet updates are not set.' });
+    }
+    let latest: Awaited<ReturnType<NetthingsReleases['latest']>>;
+    try {
+      latest = await netthings.latest();
+    } catch (e) {
+      request.log.error(`netthings: ${e}`);
+      return reply.code(503).send({ error: 'GitHub does not answer.' });
+    }
+    reply.header('cache-control', 'no-cache');
+    const { format } = request.query as { format?: string };
+    if (format === 'text') {
+      return reply.type('text/plain; charset=utf-8').send(manifestText(latest));
+    }
+    return latest ?? { version: null };
   });
 
   // A new device exchanges its one-time code for its token (REQ-HOUSE-006).

@@ -1,0 +1,7 @@
+.{
+    .name = .nt_sig,
+    .version = "0.0.1",
+    .fingerprint = 0x2d5e646e486f2a9f,
+    .minimum_zig_version = "0.17.0",
+    .paths = .{ "build.zig", "build.zig.zon", "src" },
+}
