@@ -33,6 +33,7 @@ zig build test                             # the tests of view, setup, menu, pon
 zig-out/bin/house-panel --png out.png --url http://127.0.0.1:4131/api/house/public
 zig-out/bin/house-panel --png out.png --auto --page 2 --url ...  # the auto button on, the third metric
 zig-out/bin/house-panel --png out.png --version v0.1.0 --url ...  # the version line under the status
+zig-out/bin/house-panel --png out.png --age 845 --url ...  # the status of 14-minute-old data ("offline": no data)
 zig-out/bin/house-panel --png out.png --screen menu       # the settings menu
 zig-out/bin/house-panel --png out.png --screen about --version v0.1.0  # About
 zig-out/bin/house-panel --png out.png --screen pong       # a Pong frame, in play

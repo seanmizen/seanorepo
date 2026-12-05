@@ -113,6 +113,8 @@ pub fn main(init: std.process.Init) !void {
     var png_page: usize = 0;
     var png_district: usize = 0;
     var png_auto = false;
+    // --age N: the data age for the status (seconds; "offline": none).
+    var png_age: ?i64 = 0;
     var setup_demo: ?[]const u8 = null;
     var demo_scroll: i32 = 0;
     var screen_demo: ?[]const u8 = null;
@@ -157,6 +159,9 @@ pub fn main(init: std.process.Init) !void {
         } else if (i + 1 < args.len and std.mem.eql(u8, a, "--version")) {
             i += 1;
             version = args[i];
+        } else if (i + 1 < args.len and std.mem.eql(u8, a, "--age")) {
+            i += 1;
+            png_age = if (std.mem.eql(u8, args[i], "offline")) null else std.fmt.parseInt(i64, args[i], 10) catch 0;
         } else if (std.mem.eql(u8, a, "--auto")) {
             png_auto = true;
         } else if (i + 1 < args.len and std.mem.eql(u8, a, "--setup")) {
@@ -237,7 +242,7 @@ pub fn main(init: std.process.Init) !void {
         var pixels: [view.W * view.H]u32 = undefined;
         const c: cv.Canvas = .{ .pixels = &pixels, .width = view.W, .height = view.H, .stride = view.W };
         const local = data.dash.now + @as(i64, data.dash.tz_offset_min) * 60;
-        view.draw(c, &data.dash, .{ .local_s = local, .server_now = data.dash.now, .data_age_s = 0, .page = .{ png_page, png_page, png_page }, .district = png_district, .auto = png_auto, .version = version });
+        view.draw(c, &data.dash, .{ .local_s = local, .server_now = data.dash.now, .data_age_s = png_age, .page = .{ png_page, png_page, png_page }, .district = png_district, .auto = png_auto, .version = version });
         var aw: std.Io.Writer.Allocating = .init(gpa);
         defer aw.deinit();
         try png.write(&aw.writer, &pixels, view.W, view.H, view.W);

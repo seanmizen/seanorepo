@@ -197,6 +197,41 @@ pub fn draw(c: Canvas, d: ?*const model.Dashboard, st: State) void {
     district(c, dash, st, ty, th);
 }
 
+/// The data status at the top right, in its state colour: "live", the age
+/// of old data ("14m old", "3h old", "2d old"), or "offline". It must fit
+/// between the auto button and the cog (status_w), so the button does not
+/// move (REQ-HOUSE-018).
+const status_w: i32 = cog_x - 8 - (marker_x + button_w) - 4;
+const Status = struct { text: []const u8, color: u32 };
+fn statusText(buf: []u8, data_age_s: ?i64) Status {
+    const a = data_age_s orelse return .{ .text = "offline", .color = BAD };
+    if (a < 90) return .{ .text = "live", .color = GOOD };
+    const m = @divTrunc(a, 60);
+    const t = if (m < 60)
+        std.fmt.bufPrint(buf, "{d}m old", .{m})
+    else if (m < 24 * 60)
+        std.fmt.bufPrint(buf, "{d}h old", .{@divTrunc(m, 60)})
+    else if (m < 100 * 24 * 60)
+        std.fmt.bufPrint(buf, "{d}d old", .{@divTrunc(m, 24 * 60)})
+    else
+        std.fmt.bufPrint(buf, "old", .{});
+    return .{ .text = t catch "old", .color = WARN };
+}
+
+test "the status fits between the auto button and the cog" {
+    var buf: [16]u8 = undefined;
+    try std.testing.expectEqualStrings("live", statusText(&buf, 89).text);
+    try std.testing.expectEqualStrings("14m old", statusText(&buf, 14 * 60 + 5).text);
+    try std.testing.expectEqualStrings("3h old", statusText(&buf, 3 * 3600 + 5).text);
+    try std.testing.expectEqualStrings("2d old", statusText(&buf, 2 * 86400 + 5).text);
+    try std.testing.expectEqualStrings("offline", statusText(&buf, null).text);
+    var a: i64 = 0;
+    while (a < 400 * 86400) : (a += if (a < 7200) 1 else 61) {
+        try std.testing.expect(cv.textWidth(fonts.t16, statusText(&buf, a).text, 1) <= status_w);
+    }
+    try std.testing.expect(cv.textWidth(fonts.t16, statusText(&buf, null).text, 1) <= status_w);
+}
+
 fn header(c: Canvas, d: ?*const model.Dashboard, st: State) void {
     var buf: [32]u8 = undefined;
     const day_s: u64 = @intCast(@mod(st.local_s, 86400));
@@ -207,11 +242,8 @@ fn header(c: Canvas, d: ?*const model.Dashboard, st: State) void {
         if (dash.weather) |w| weatherStrip(c, w, dash, st);
     }
 
-    var b2: [48]u8 = undefined;
-    const status: []const u8, const col: u32 = if (st.data_age_s) |a|
-        if (a < 90) .{ "live", GOOD } else .{ std.fmt.bufPrint(&b2, "stale {d}m", .{@divTrunc(a, 60)}) catch "stale", WARN }
-    else
-        .{ "offline", BAD };
+    var b2: [16]u8 = undefined;
+    const status = statusText(&b2, st.data_age_s);
     // The auto button, an icon only: a play mark while the pages turn, pause
     // bars while they stay (REQ-HOUSE-013). The tap area (hitAutoButton) is
     // larger than the drawing.
@@ -227,10 +259,9 @@ fn header(c: Canvas, d: ?*const model.Dashboard, st: State) void {
     // The status, and the image version under it, between the auto button
     // and the cog (REQ-HOUSE-018).
     const right = cog_x - 8;
-    const sw = cv.textWidth(fonts.t16, status, 1);
+    const sw = cv.textWidth(fonts.t16, status.text, 1);
     const sy: i32 = if (st.version.len > 0) 5 else 14;
-    c.fill(right - sw - 14, sy + 4, 8, 8, col);
-    _ = c.text(fonts.t16, right - sw, sy, status, 1, DIM);
+    _ = c.text(fonts.t16, right - sw, sy, status.text, 1, status.color);
     if (st.version.len > 0) {
         const v = st.version[0..@min(st.version.len, max_version)];
         _ = c.text(fonts.t16, right - cv.textWidth(fonts.t16, v, 1), 24, v, 1, STALE);
