@@ -46,6 +46,9 @@ say "house-panel and bootmapd-nt (zig, 32-bit ARM)"
 cp "$O/zig-panel/bin/house-panel" "$O/bin/"
 (cd "$N/bootmapd-nt" && zig build -Dbootmap="$REPO/utils/bootmap" -p "$O/zig-bootmapd")
 cp "$O/zig-bootmapd/bin/bootmapd-nt" "$O/bin/"
+say "nt-sig (zig, 32-bit ARM)"
+(cd "$N/nt-sig" && zig build -p "$O/zig-nt-sig")
+cp "$O/zig-nt-sig/bin/nt-sig" "$O/bin/"
 say "kernel"
 indocker kernel/build-kernel.sh
 say "U-Boot"

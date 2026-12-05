@@ -52,6 +52,9 @@ const readEnv = () => {
     mock: flag('HOUSE_MOCK', true),
     // Off in the tests: no calls to TfL, National Rail or Open-Meteo.
     fetchSources: flag('HOUSE_FETCH_SOURCES', true),
+    // The GitHub repo of the netthings tablet releases (REQ-HOUSE-025).
+    netthingsRepo:
+      process.env.HOUSE_NETTHINGS_REPO?.trim() || 'seanmizen/seanorepo',
     access: accessAud ? { teamDomain: accessTeam, aud: accessAud } : null,
     devAdmin,
   };

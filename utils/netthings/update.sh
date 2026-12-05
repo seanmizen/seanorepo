@@ -51,10 +51,16 @@ t 'cat > /tmp/update.itb' < "$IMAGE"
 [ "$(md5sum < "$IMAGE" | cut -d' ' -f1)" = "$(t 'md5sum < /tmp/update.itb' | cut -d' ' -f1)" ] || die "the copy on $HOST is not the same: nothing written"
 
 say "write kernel-b, read it back, erase the env, restart"
+# The lock of nt-update (REQ-NETTHINGS-015): the tablet and this script must
+# not write kernel-b at the same time. The lock stays until the restart.
+t 'mkdir /tmp/nt-update.lock 2>/dev/null && echo update.sh > /tmp/nt-update.lock/pid' ||
+	die "$HOST installs an update by itself now: wait, then try again (nt-update status)"
 # setsid: the restart must not stop this SSH command before it returns.
 t '. /bin/nt-nand; wr kernel-b /tmp/update.itb && erase env && erase env-redund && sync && rm -f /tmp/update.itb &&
-	(setsid sh -c "sleep 2; reboot -f" </dev/null >/dev/null 2>&1 &) && echo WRITTEN' | grep -q WRITTEN ||
+	(setsid sh -c "sleep 2; reboot -f" </dev/null >/dev/null 2>&1 &) && echo WRITTEN' | grep -q WRITTEN || {
+	t 'rm -f /tmp/nt-update.lock/pid; rmdir /tmp/nt-update.lock' || true
 	die "the write to kernel-b failed: kernel-a does not change, the tablet does not restart"
+}
 [ -n "$WAIT" ] || { say "restarting: the trial boot passes when the server answers"; exit 0; }
 
 say "wait for the trial boot"

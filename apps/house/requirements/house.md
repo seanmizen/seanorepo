@@ -480,3 +480,45 @@ the same for each house in the area, so they do not.
   - Test — `apps/house/panel/src/setup.zig` › "forget: after Forget, no network is in use and no row has Forget (REQ-HOUSE-024)"
   - Demonstration — PNGs with `--setup list`, `--setup list-away` and `--setup forget`
 - **Relations:** depends-on REQ-NETTHINGS-012
+
+## REQ-HOUSE-025 — The backend gives the newest tablet image to each tablet
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1286
+- **Type:** functional
+- **Priority:** P1
+- **Statement:** When a client sends `GET /api/house/netthings/latest`, the
+  house backend shall send the newest complete `netthings-vX.Y.Z` GitHub
+  Release that is not a draft or a pre-release (version, URL, size,
+  SHA-256 and signature), with no token, and call GitHub at most once in
+  10 minutes.
+- **Rationale:** Neighbour tablets have no token, and they update too. The
+  tablet checks the signature itself (REQ-NETTHINGS-014), so the route
+  gives nothing secret. GitHub's "latest release" belongs to another
+  project, so the backend filters the list. GitHub allows 60 calls each
+  hour with no token, so the backend keeps its answer for 10 minutes, and
+  keeps the last answer when GitHub does not answer. `?format=text` gives
+  the lines that the tablet's shell reads.
+- **Verification:**
+  - Test — `apps/house/house-be/src/house.test.ts` › "the newest complete netthings-v* release, with no token"
+  - Test — `apps/house/house-be/src/house.test.ts` › "GitHub gets one call in each cache time, and an error keeps the last answer"
+- **Relations:** depends-on REQ-NETTHINGS-013
+
+## REQ-HOUSE-026 — The devices page shows the image version of each tablet
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1286
+- **Type:** functional
+- **Priority:** P2
+- **Statement:** When a paired tablet sends its image version to
+  `/api/house/hello`, the house dashboard shall show that version on the
+  devices page.
+- **Rationale:** Sean must see which tablets have an update, with no access
+  to them. Only a tablet with a token can call `/hello`, so a tablet with
+  no token is not listed.
+- **Verification:**
+  - Test — `apps/house/house-be/src/house.test.ts` › "hello keeps the version, and the devices list shows it"
+  - Inspection — `apps/house/src/Devices.tsx`, `apps/house/panel/src/main.zig`
+- **Relations:** depends-on REQ-HOUSE-025

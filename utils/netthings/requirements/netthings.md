@@ -211,3 +211,108 @@ settings on its NAND. One script installs a tablet from a PC.
   `utils/netthings/initramfs/build-initramfs.sh`. On a tablet: tap Forget,
   restart, and see Wi-Fi setup open by itself.
 - **Relations:** refines REQ-NETTHINGS-001
+
+## REQ-NETTHINGS-013 — Only a signed tag release updates the tablets
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1286
+- **Type:** constraint
+- **Priority:** P1
+- **Statement:** The netthings tablets shall install an update only from a
+  GitHub Release with a `netthings-vX.Y.Z` tag, so that a push to `main` or
+  `release` starts no tablet update and no NAND write.
+- **Rationale:** Sean gives tablets to neighbours, and he cannot SSH to a
+  tablet behind their router. So the tablet pulls its updates. CI cannot
+  build the image (the touch firmware is not in the repo), so one command
+  on Sean's PC tags, builds at the tag, signs and publishes. The tags keep
+  the semver scheme of REQ-NETTHINGS-007. A draft or a pre-release is not
+  an update, so `gh release edit <tag> --prerelease` stops a release.
+- **Verification:** Inspection — `utils/netthings/release.sh`
+- **Relations:** depends-on REQ-NETTHINGS-007
+
+## REQ-NETTHINGS-014 — The tablet installs only an image with a good signature
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1286
+- **Type:** constraint
+- **Priority:** P1
+- **Statement:** The netthings tablet shall write a downloaded image to
+  kernel-b only when the ed25519 signature of its statement (version, size,
+  SHA-256) is good for the public key in the image, and the image has that
+  size and SHA-256.
+- **Rationale:** The manifest and the image come over the internet, and
+  busybox wget does not check TLS certificates. The signature covers the
+  version too, so nobody can give an old signed image as a new version.
+  The private key is only on Sean's PC
+  (`~/netthings-linux/secrets/netthings-update.key`), never in the repo
+  and never on a tablet. The public key is `netthings-update.pub`, in the
+  repo and in each image.
+- **Verification:**
+  - Test — `utils/netthings/tools/test-nt-update.sh` (a bad signature, a changed image, a changed version: no write)
+  - Test — `utils/netthings/nt-sig/src/main.zig` › "nt-sig: a signature passes only for its own message and key (REQ-NETTHINGS-014)"
+- **Relations:** refines REQ-NETTHINGS-013
+
+## REQ-NETTHINGS-015 — The tablet checks for a newer version, and writes the NAND only for it
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1286
+- **Type:** functional
+- **Priority:** P1
+- **Statement:** After a normal boot of kernel-a, the netthings tablet shall
+  check the manifest when the server first answers and then each 6 hours
+  plus a random time of up to 1 hour, and write the NAND only for a
+  version that is newer than its own.
+- **Rationale:** A check is one small HTTPS GET, compared in RAM. With no
+  newer version the tablet writes nothing. A trial boot never checks: the
+  trial must end first. The random time spreads the downloads after a
+  release. The file `/cfg/update-off` stops the checks on one tablet (for
+  example a tablet that Sean uses to test). With no `/cfg` the tablet
+  cannot record a failed version, so it installs nothing.
+- **Verification:**
+  - Test — `utils/netthings/tools/test-nt-update.sh` (an older or the same version, a trial boot, `/cfg/update-off`, no `/cfg`: no write)
+  - Inspection — `utils/netthings/initramfs/init`
+- **Relations:** refines REQ-NETTHINGS-004
+
+## REQ-NETTHINGS-016 — A failed update leaves kernel-a, and the tablet does not try it again
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1286
+- **Type:** constraint
+- **Priority:** P1
+- **Statement:** When a download, a signature check, a write or a trial boot
+  of an update fails, the netthings tablet shall keep kernel-a, and after
+  a failed trial boot add the version to `/cfg/update-failed` and not
+  install that version again.
+- **Rationale:** With no person at the tablet, a bad release must not make
+  the tablet write the NAND and restart again and again. Before the
+  restart, `nt-update` writes the version to `/cfg/update-pending`. After
+  the next normal boot, the version that runs tells the result: the new
+  version (the trial passed) or the old one (the trial failed). A newer
+  release installs as usual.
+- **Verification:** Test — `utils/netthings/tools/test-nt-update.sh` (a
+  failed write, a failed trial, the same version again)
+- **Relations:** refines REQ-NETTHINGS-004
+
+## REQ-NETTHINGS-017 — A trial passes only when the image can install the next update
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1286
+- **Type:** constraint
+- **Priority:** P1
+- **Statement:** In a trial boot, the netthings image shall promote
+  kernel-b only when `nt-update selftest` passes.
+- **Rationale:** A release with a broken updater would be the last update
+  that a tablet in another house gets. The selftest checks the signature
+  program (a known answer from RFC 8032), the public key, and the tools
+  that the update needs. An image with no public key passes, and checks no
+  update.
+- **Verification:**
+  - Test — `utils/netthings/tools/test-nt-update.sh` (selftest)
+  - Test — `utils/netthings/nt-sig/src/main.zig` › "nt-sig: the RFC 8032 known answer passes the selftest (REQ-NETTHINGS-014)"
+  - Inspection — `utils/netthings/initramfs/init`
+- **Relations:** refines REQ-NETTHINGS-004

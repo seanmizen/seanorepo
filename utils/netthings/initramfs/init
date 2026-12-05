@@ -182,25 +182,31 @@ mkdir -p /root/.ssh && chmod 700 /root/.ssh
 chmod 600 /root/.ssh/authorized_keys 2>/dev/null
 
 # Trial kernels (boot.cmd): kernel-b boots at most twice with nt.boot=try.
-# A trial passes when the panel's server answers (/tmp/hello-ok). Then
-# nt-promote copies kernel-b to kernel-a. With no answer in 3 minutes, the
-# tablet restarts, and boot.cmd goes back to kernel-a after 2 tries.
+# A trial passes when the panel's server answers (/tmp/hello-ok) and the
+# image can install the next update (nt-update selftest,
+# REQ-NETTHINGS-017). Then nt-promote copies kernel-b to kernel-a. Else,
+# after 3 minutes, the tablet restarts, and boot.cmd goes back to kernel-a
+# after 2 tries.
 case $CMDLINE in
 *" nt.boot=try "*)
 	log "trial boot: waiting for the server"
 	(
 		i=0; while [ $i -lt 36 ] && [ ! -f /tmp/hello-ok ]; do sleep 5; i=$((i+1)); done
-		if [ -f /tmp/hello-ok ]; then
-			/bin/nt-promote
-		else
+		if [ ! -f /tmp/hello-ok ]; then
 			log "trial failed: no answer from the server. Restart."; sync; reboot -f
+		elif ! /bin/nt-update selftest; then
+			log "trial failed: this image cannot install an update. Restart."; sync; reboot -f
+		else
+			/bin/nt-promote
 		fi
 	) &
 	;;
 *" nt.boot=nand "*)
 	# The known-good image: bring the NAND boot scripts to the version of
-	# this image (REQ-NETTHINGS-006).
-	/bin/nt-bootscr &
+	# this image (REQ-NETTHINGS-006). Then record the result of the last
+	# update, and check for updates (REQ-NETTHINGS-015). The update starts
+	# after nt-bootscr, so the two never write the NAND at the same time.
+	( /bin/nt-bootscr; /bin/nt-update daemon ) &
 	;;
 *" nt.boot=fallback "*)
 	# kernel-a did not load, and kernel-b did: keep kernel-b.

@@ -29,6 +29,8 @@
 | [`REQ-HOUSE-022`](house.md#req-house-022--snake-on-the-panel) | Snake on the panel | active | functional | P3 | sean |
 | [`REQ-HOUSE-023`](house.md#req-house-023--the-snake-best-score-stays-on-the-tablet) | The Snake best score stays on the tablet | active | functional | P3 | sean |
 | [`REQ-HOUSE-024`](house.md#req-house-024--the-panel-can-forget-the-saved-wi-fi-network) | The panel can forget the saved Wi-Fi network | active | functional | P1 | sean |
+| [`REQ-HOUSE-025`](house.md#req-house-025--the-backend-gives-the-newest-tablet-image-to-each-tablet) | The backend gives the newest tablet image to each tablet | active | functional | P1 | sean |
+| [`REQ-HOUSE-026`](house.md#req-house-026--the-devices-page-shows-the-image-version-of-each-tablet) | The devices page shows the image version of each tablet | active | functional | P2 | sean |
 
 ## Dependency graph
 
@@ -58,7 +60,10 @@ graph TD
   REQ_HOUSE_022["REQ-HOUSE-022<br/>Snake on the panel"]
   REQ_HOUSE_023["REQ-HOUSE-023<br/>The Snake best score stays on the tablet"]
   REQ_HOUSE_024["REQ-HOUSE-024<br/>The panel can forget the saved Wi-Fi network"]
+  REQ_HOUSE_025["REQ-HOUSE-025<br/>The backend gives the newest tablet image to each tablet"]
+  REQ_HOUSE_026["REQ-HOUSE-026<br/>The devices page shows the image version of each tablet"]
   REQ_NETTHINGS_012["REQ-NETTHINGS-012<br/>The tablet can forget its Wi-Fi network"]
+  REQ_NETTHINGS_013["REQ-NETTHINGS-013<br/>Only a signed tag release updates the tablets"]
   REQ_HOUSE_003 -->|depends-on| REQ_HOUSE_002
   REQ_HOUSE_006 -->|depends-on| REQ_HOUSE_004
   REQ_HOUSE_011 -->|amended-by| REQ_HOUSE_013
@@ -77,6 +82,8 @@ graph TD
   REQ_HOUSE_022 -->|amends| REQ_HOUSE_019
   REQ_HOUSE_023 -->|depends-on| REQ_HOUSE_022
   REQ_HOUSE_024 -->|depends-on| REQ_NETTHINGS_012
+  REQ_HOUSE_025 -->|depends-on| REQ_NETTHINGS_013
+  REQ_HOUSE_026 -->|depends-on| REQ_HOUSE_025
 ```
 
 ## Derived reverse links
@@ -88,3 +95,4 @@ graph TD
 - `REQ-HOUSE-011` — required-by REQ-HOUSE-012
 - `REQ-HOUSE-019` — required-by REQ-HOUSE-020
 - `REQ-HOUSE-022` — required-by REQ-HOUSE-023
+- `REQ-HOUSE-025` — required-by REQ-HOUSE-026

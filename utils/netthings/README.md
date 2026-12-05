@@ -187,6 +187,9 @@ check, so on that tablet only the first U-Boot copy can start.
 | `panel-token` | The kiosk token. With no token, the panel shows the public view. | SSH |
 | `ssh/authorized_keys` | The SSH keys for root | `install.sh`, SSH |
 | `ssh/dropbear_ed25519_host_key` | The tablet's own host key (REQ-NETTHINGS-003) | `init`, at the first boot |
+| `update-pending` | The version that the tablet installed and restarted for | `nt-update` |
+| `update-failed` | The versions whose trial boot failed, one on each line. The tablet does not install them again. | `nt-update` |
+| `update-off` | When the file is there, the tablet checks for no update | SSH |
 
 A long press (2 s) on the status corner of the panel opens the Wi-Fi
 setup. The setup also opens by itself when the tablet has no network.
@@ -208,7 +211,8 @@ trial boot and shows the promote:
 ./update.sh netthings-065d.local     # or the address
 ```
 
-#1286 adds updates that the tablet pulls by itself. `boot.cmd` boots kernel-b as
+The tablet also gets updates by itself (see "Updates the tablet gets by
+itself"). `boot.cmd` boots kernel-b as
 a trial, at most 2 times, with the watchdog on (REQ-NETTHINGS-004). When the
 panel's server answers, `nt-promote` copies kernel-b to kernel-a. With no
 answer in 3 minutes, the tablet restarts. After 2 failed trials it boots
@@ -219,6 +223,97 @@ boot of kernel-a, `nt-bootscr` writes it to `script-redund` and then to
 `script` when they hold a different script (REQ-NETTHINGS-006). So test a
 change to `boot.cmd` over FEL (`uboot/fel-nandboot.cmd`) before it goes to
 a tablet: a bad boot script stops each later boot.
+
+## Updates the tablet gets by itself
+
+A tablet in another house is behind that house's router, so Sean cannot
+SSH to it. The tablet gets each new release by itself
+(REQ-NETTHINGS-013 to REQ-NETTHINGS-017):
+
+1. After a normal boot of kernel-a, `nt-update daemon` waits for the
+   panel's server to answer. Then it checks, and checks again each 6 h
+   plus a random time of up to 1 h. A trial boot does not check.
+2. A check is one GET of `<panel-url>/api/house/netthings/latest?format=text`.
+   house-be gives the newest `netthings-vX.Y.Z` GitHub Release
+   (REQ-HOUSE-025). The tablet compares the version with its own (in RAM),
+   and stops when the version is not newer, or is in
+   `/cfg/update-failed`.
+3. `nt-sig` checks the ed25519 signature of the statement (version, size,
+   SHA-256) with the public key in the image (`/etc/netthings-update.pub`).
+4. The tablet downloads `kernel.itb` to `/tmp` (RAM), and checks its size,
+   its SHA-256 and the FIT header.
+5. It does the steps of `update.sh`: it writes kernel-b and reads it back,
+   erases env and env-redund, writes the version to
+   `/cfg/update-pending`, and restarts.
+6. kernel-b boots as a trial. The trial passes when the server answers and
+   `nt-update selftest` passes. Then `nt-promote` makes it kernel-a.
+7. At the next normal boot, `nt-update` reads `/cfg/update-pending`. When
+   the old version runs, the trial failed: the version goes in
+   `/cfg/update-failed`, and the tablet erases kernel-b.
+
+A failed download, a bad signature or a failed write changes nothing:
+kernel-a stays. On a tablet, `nt-update status` shows the state, and
+`nt-update check` checks now. The log is in `/tmp/initlog`.
+
+Tablets with an image from before this change (v0.1.4 and older) have no
+`nt-update`. Give them one update with `update.sh` or `install.sh`.
+
+### The release key
+
+The private key signs each release. It is only on Sean's PC:
+`~/netthings-linux/secrets/netthings-update.key` (mode 600). It is never
+in the repo and never on a tablet. Keep a backup of it off the PC: a
+new key needs a new image on each tablet by hand. The public key is
+`netthings-update.pub` in this folder, and `build.sh` puts it in each
+image. An image with no public key checks no update.
+
+Make the key once:
+
+```bash
+yarn netthings:release --make-key
+```
+
+Then commit `utils/netthings/netthings-update.pub`, and merge it to `main`.
+
+### Publish an update
+
+On `main`, with no changes, the same as `origin/main`:
+
+```bash
+yarn netthings:release v0.1.5          # show what it does, change nothing
+yarn netthings:release v0.1.5 --yes    # tag, build, sign, publish
+```
+
+The script makes the tag `netthings-v0.1.5`, builds at the tag into
+`~/.cache/netthings/out-release-v0.1.5`, signs, pushes the tag, and makes
+the GitHub Release with `kernel.itb` and `kernel.itb.sig`. The release is
+not "Latest" on GitHub. Other pushes to `main` or `release` make no
+tablet update. Each tablet installs the release within about 7 h. The
+devices page of the house dashboard shows the version of each tablet that
+has a token (REQ-HOUSE-026).
+
+### Stop an update
+
+- All tablets: make the release a pre-release
+  (`gh release edit netthings-v0.1.5 --prerelease`) or delete it. house-be
+  then gives the release before it, within 10 minutes. A tablet that has
+  the version already keeps it: the tablets never install an older
+  version. To go back, publish a new version with the old code.
+- One tablet: `ssh root@<tablet> 'touch /cfg/update-off && sync'`. Remove
+  the file to start again. Use it on a tablet that Sean tests on.
+- A version that fails its trial goes back to kernel-a by itself, and the
+  tablet does not install it again. To let a tablet try it again, remove
+  its line from `/cfg/update-failed`.
+
+### Test nt-update on the PC
+
+```bash
+tools/test-nt-update.sh
+```
+
+It runs `nt-update` with busybox in a fake root, with stub NAND functions,
+a local HTTP server, and a test key that it makes for the run. It needs
+`busybox`, `zig`, `openssl` and `python3`.
 
 ### Rescue: the tablet stops at the U-Boot prompt
 
@@ -283,12 +378,15 @@ To see the values on a tablet: `cat /sys/class/power_supply/axp20x-battery/volta
 | `build.sh` | Builds everything into `~/.cache/netthings/out` |
 | `install.sh` | Installs one tablet |
 | `update.sh` | Puts a new image on a running tablet over SSH (a trial boot) |
+| `release.sh` | Publishes a signed release that the tablets install by themselves (`yarn netthings:release`) |
+| `netthings-update.pub` | The public key of the release key (made by `release.sh --make-key`) |
+| `nt-sig/` | The ed25519 signature check of the tablet (Zig) |
 | `kernel/` | Linux 6.12.118: Debian's armmp config, the bootmap boot screen, the patches |
 | `uboot/` | U-Boot v2026.04 for the NAND boot, `boot.cmd`, `fel-install.cmd`, the boot0 tools |
 | `dts/` | The device tree: `netthings.dts` (the board) and `nand.dtsi` (the NAND) |
-| `initramfs/` | `init`, the installer (`nt-install`), `nt-promote`, `nt-bootscr`, `wifi-apply`, `wifi-forget` |
+| `initramfs/` | `init`, the installer (`nt-install`), `nt-promote`, `nt-bootscr`, `nt-update`, `wifi-apply`, `wifi-forget` |
 | `bootmapd-nt/` | The boot screen's step boxes (uses `utils/bootmap`) |
-| `tools/` | The touch firmware, the WSL USB catcher, the udev rules |
+| `tools/` | The touch firmware, the WSL USB catcher, the udev rules, the PC test of `nt-update` |
 | `requirements/` | REQ-NETTHINGS |
 
 For FEL tests, `uboot/fel-nandtest.cmd` reads each NAND part and checks it,

@@ -102,6 +102,8 @@ const Devices = () => {
         valueFormatter: time,
       },
       { field: 'lastIp', headerName: 'LAN address', width: 130 },
+      // The image of a tablet (REQ-HOUSE-026). A sensor sends none.
+      { field: 'imageVersion', headerName: 'Image', width: 120 },
       {
         field: 'actions',
         headerName: '',

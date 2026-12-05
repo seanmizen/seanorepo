@@ -51,7 +51,8 @@ All routes start with `/api/house`.
 | `GET /public` | anyone | The time, weather and trains. `rooms` is empty (REQ-HOUSE-009). |
 | `GET /dashboard` | kiosk token | `/public` and the rooms of the house (REQ-HOUSE-005). |
 | `POST /readings` | sensor token | One reading for the token's room: `{"temp":19.2,"humidity":55}`. |
-| `GET /hello?ip=` | any device token | The device sends its LAN address. The device list shows it. |
+| `GET /hello?ip=&version=` | any device token | The device sends its LAN address, and a tablet its image version. The device list shows them (REQ-HOUSE-026). |
+| `GET /netthings/latest` | anyone | The newest netthings tablet image: version, URL, size, SHA-256, signature (REQ-HOUSE-025). `?format=text` gives one `name value` line each. `{"version":null}` (text: `version none`) when there is no release. |
 | `POST /pair` | anyone | `{"code":"ABCD-EFGH"}` gives `{ token, device }`. One use, 15 minutes (REQ-HOUSE-006). |
 | `GET /admin/me` | Access | The signed-in email. |
 | `GET /admin/dashboard` | Access | The same JSON as `/dashboard`. |
@@ -134,7 +135,8 @@ revokes one.
 | `LOG_LEVEL` | `info` | `error`, `warn`, `info` or `debug`. Each request logs at `debug`. |
 | `DB_PATH` | `./db/house.sqlite` | In Docker, on the volume. |
 | `HOUSE_MOCK` | `1` | `0` turns the mock data off. |
-| `HOUSE_FETCH_SOURCES` | `1` | `0`: no calls to TfL, National Rail or Open-Meteo. |
+| `HOUSE_FETCH_SOURCES` | `1` | `0`: no calls to TfL, National Rail, Open-Meteo or GitHub. `/netthings/latest` then answers 503. |
+| `HOUSE_NETTHINGS_REPO` | `seanmizen/seanorepo` | The GitHub repo of the netthings tablet releases. |
 | `HOUSE_ACCESS_TEAM_DOMAIN` | none | For example `<team>.cloudflareaccess.com`. |
 | `HOUSE_ACCESS_AUD` | none | The AUD tag of the Access application. Set both, or neither. |
 | `HOUSE_DEV_ADMIN` | `0` | Local development only: the admin routes need no Access. The backend stops at start if Access is set or `NODE_ENV` is `production`. |

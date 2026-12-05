@@ -65,6 +65,8 @@ const Source = struct {
     /// The address last sent to /api/house/hello.
     hello_ip: [16]u8 = undefined,
     hello_len: usize = 0,
+    /// The image version (v0.1.4+1) for /api/house/hello (REQ-HOUSE-026).
+    version: []const u8 = "",
 
     fn init(s: *Source, base: []const u8, token_file: [*:0]const u8) void {
         s.base = base;
@@ -118,7 +120,13 @@ pub fn main(init: std.process.Init) !void {
     // The image version, for the header (REQ-HOUSE-018). --version overrides
     // /etc/netthings-version (for a PC run or a PNG check).
     var ver_buf: [256]u8 = undefined;
-    var version: []const u8 = view.versionFrom(readSmall("/etc/netthings-version", &ver_buf) orelse "");
+    const ver_file = readSmall("/etc/netthings-version", &ver_buf) orelse "";
+    var version: []const u8 = view.versionFrom(ver_file);
+    // The whole semver (the header shows at most view.max_version
+    // characters), for /api/house/hello (REQ-HOUSE-026).
+    var ver_it = std.mem.tokenizeAny(u8, ver_file, " \t\r\n");
+    _ = ver_it.next();
+    const hello_version = ver_it.next() orelse "";
     var i: usize = 1;
     while (i < args.len) : (i += 1) {
         const a = args[i];
@@ -167,7 +175,7 @@ pub fn main(init: std.process.Init) !void {
 
     var client: std.http.Client = .{ .allocator = gpa, .io = io };
     defer client.deinit();
-    var src: Source = .{ .url = url };
+    var src: Source = .{ .url = url, .version = hello_version };
     if (base) |b| src.init(b, token_file.ptr);
 
     if (bench) {
@@ -345,8 +353,10 @@ fn fetch(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source) !Data {
     return .{ .arena = arena, .dash = dash, .at = nowS() };
 }
 
-/// Tell the server this tablet's LAN address (GET /api/house/hello?ip=),
-/// once for each new address. Only with a token: the route needs one.
+/// Tell the server this tablet's LAN address and image version
+/// (GET /api/house/hello?ip=&version=), once for each new address. Only
+/// with a token: the route needs one. The devices page shows the version
+/// (REQ-HOUSE-026).
 fn sayHello(client: *std.http.Client, src: *Source) void {
     const b = src.base orelse return;
     const auth = src.auth orelse return;
@@ -355,7 +365,16 @@ fn sayHello(client: *std.http.Client, src: *Source) void {
     if (ip.len > src.hello_ip.len) return;
     if (std.mem.eql(u8, ip, src.hello_ip[0..src.hello_len])) return;
     var ub: [320]u8 = undefined;
-    const u = std.fmt.bufPrint(&ub, "{s}/api/house/hello?ip={s}", .{ b, ip }) catch return;
+    // The version in a URL: "+" is "%2B". Other characters than
+    // [0-9A-Za-z.] are not sent.
+    var vb: [96]u8 = undefined;
+    var vw: std.Io.Writer = .fixed(&vb);
+    for (src.version) |c| switch (c) {
+        '0'...'9', 'A'...'Z', 'a'...'z', '.' => vw.writeByte(c) catch break,
+        '+' => vw.writeAll("%2B") catch break,
+        else => {},
+    };
+    const u = std.fmt.bufPrint(&ub, "{s}/api/house/hello?ip={s}&version={s}", .{ b, ip, vw.buffered() }) catch return;
     var sink: [256]u8 = undefined;
     var w: std.Io.Writer = .fixed(&sink);
     const res = client.fetch(.{ .location = .{ .url = u }, .response_writer = &w, .headers = .{ .authorization = .{ .override = auth } } }) catch return;

@@ -56,6 +56,7 @@ if (command === 'pair') {
         d.name,
         `seen ${at(d.lastSeen)}`,
         d.lastIp ?? '-',
+        d.imageVersion ?? '-',
         d.revokedAt ? `REVOKED ${at(d.revokedAt)}` : 'active',
       ].join('\t'),
     );
