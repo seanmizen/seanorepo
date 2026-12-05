@@ -111,6 +111,8 @@ fresh; manifest v0.1.4
 expect "the same version (v0.1.4 for v0.1.4+1): no write" 'out check | grep -q "not newer" && no_write'
 fresh nt.boot=try; manifest v0.1.5
 expect "a trial boot: no check, no write" 'out check | grep -q "no check" && no_write'
+fresh nt.boot=try; manifest v0.1.5; : > "$T/root/tmp/nt-promoted"
+expect "a trial boot that nt-promote made kernel-a: it updates" 'out check | grep -q "restart for its trial"'
 fresh; manifest v0.1.5; touch "$T/root/cfg/update-off"
 expect "/cfg/update-off: no write" 'out check | grep -q update-off && no_write'
 fresh; manifest v0.1.5; : > "$T/root/proc/mounts"

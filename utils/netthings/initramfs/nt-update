@@ -59,7 +59,12 @@ say() {
 own_version() { set -- $(cat "$R/etc/netthings-version" 2>/dev/null); echo "${2:-v0.0.0+unknown}"; }
 
 # nand_boot: 0 for a normal boot of kernel-a. Never in a trial boot.
-nand_boot() { case " $(cat "$R/proc/cmdline" 2>/dev/null) " in *" nt.boot=nand "*) return 0 ;; esac; return 1; }
+# A normal boot of kernel-a, or a trial boot that nt-promote made kernel-a
+# (init writes /tmp/nt-promoted).
+nand_boot() {
+	case " $(cat "$R/proc/cmdline" 2>/dev/null) " in *" nt.boot=nand "*) return 0 ;; esac
+	[ -f "$R/tmp/nt-promoted" ]
+}
 
 # cfg_ok: 0 when the settings volume is mounted. Without it, the tablet
 # cannot record a failed version, so it installs nothing.
