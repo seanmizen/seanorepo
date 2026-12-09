@@ -522,3 +522,21 @@ the same for each house in the area, so they do not.
   - Test — `apps/house/house-be/src/house.test.ts` › "hello keeps the version, and the devices list shows it"
   - Inspection — `apps/house/src/Devices.tsx`, `apps/house/panel/src/main.zig`
 - **Relations:** depends-on REQ-HOUSE-025
+
+## REQ-HOUSE-027 — The panel accepts a renewed site certificate with no restart
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1347
+- **Type:** functional
+- **Priority:** P1
+- **Statement:** When the site certificate is renewed while the panel runs,
+  the panel shall go on fetching the dashboard with no restart.
+- **Rationale:** Zig's HTTP client reads the clock once, when it loads the
+  CA bundle, and checks each later certificate against that time. A tablet
+  that runs for days then refuses a certificate that became valid after it
+  started, and the panel shows old data. The panel sets the time again
+  before each fetch.
+- **Verification:**
+  - Inspection — `apps/house/panel/src/main.zig` › `refreshTlsTime`
+- **Relations:** none
