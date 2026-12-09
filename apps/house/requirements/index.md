@@ -31,6 +31,7 @@
 | [`REQ-HOUSE-024`](house.md#req-house-024--the-panel-can-forget-the-saved-wi-fi-network) | The panel can forget the saved Wi-Fi network | active | functional | P1 | sean |
 | [`REQ-HOUSE-025`](house.md#req-house-025--the-backend-gives-the-newest-tablet-image-to-each-tablet) | The backend gives the newest tablet image to each tablet | active | functional | P1 | sean |
 | [`REQ-HOUSE-026`](house.md#req-house-026--the-devices-page-shows-the-image-version-of-each-tablet) | The devices page shows the image version of each tablet | active | functional | P2 | sean |
+| [`REQ-HOUSE-027`](house.md#req-house-027--the-panel-accepts-a-renewed-site-certificate-with-no-restart) | The panel accepts a renewed site certificate with no restart | active | functional | P1 | sean |
 
 ## Dependency graph
 
@@ -62,6 +63,7 @@ graph TD
   REQ_HOUSE_024["REQ-HOUSE-024<br/>The panel can forget the saved Wi-Fi network"]
   REQ_HOUSE_025["REQ-HOUSE-025<br/>The backend gives the newest tablet image to each tablet"]
   REQ_HOUSE_026["REQ-HOUSE-026<br/>The devices page shows the image version of each tablet"]
+  REQ_HOUSE_027["REQ-HOUSE-027<br/>The panel accepts a renewed site certificate with no restart"]
   REQ_NETTHINGS_012["REQ-NETTHINGS-012<br/>The tablet can forget its Wi-Fi network"]
   REQ_NETTHINGS_013["REQ-NETTHINGS-013<br/>Only a signed tag release updates the tablets"]
   REQ_HOUSE_003 -->|depends-on| REQ_HOUSE_002

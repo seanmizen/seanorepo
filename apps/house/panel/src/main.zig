@@ -336,11 +336,21 @@ fn benchPong(gpa: std.mem.Allocator) !void {
     std.debug.print("pong: {d} frames. changed areas: {d} us/frame, {d} px/frame. full frame: {d} us/frame.\n", .{ frames, @divTrunc(changed, frames * 1000), px / frames, @divTrunc(full, frames * 1000) });
 }
 
+/// The client reads the clock once, when it loads the CA bundle, and checks
+/// each later certificate against that time. Set the time again before each
+/// fetch, so the panel accepts a certificate that became valid after it
+/// started (REQ-HOUSE-027). The bundle stays loaded: `now` is set only after
+/// the first load.
+fn refreshTlsTime(client: *std.http.Client) void {
+    if (client.now != null) client.now = std.Io.Clock.real.now(client.io);
+}
+
 fn fetch(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source) !Data {
     var arena = std.heap.ArenaAllocator.init(gpa);
     errdefer arena.deinit();
     const a = arena.allocator();
     var aw: std.Io.Writer.Allocating = .init(a);
+    refreshTlsTime(client);
     const res = try client.fetch(.{
         .location = .{ .url = src.url },
         .response_writer = &aw.writer,
