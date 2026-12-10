@@ -17,6 +17,11 @@
 //!   house-panel --bench                         time the Pong and Snake frames
 //!   house-panel --best-file F                   keep this tablet's best Snake
 //!                                               score in F (/cfg/snake-best)
+//!   house-panel --flags-file F                  keep the last good copy of
+//!                                               this tablet's flags in F
+//!                                               (/cfg/panel-flags.json)
+//!   house-panel --png out.png --show-id aaaa    draw the tablet id (the
+//!                                               flag show-id)
 //!
 //! A tap on a room card shows that card's next metric, and a tap on the
 //! District box shows its next page (REQ-HOUSE-011). The auto button (top
@@ -32,6 +37,11 @@
 //!
 //! Snake keeps this tablet's best score in --best-file. No score goes to a
 //! server (REQ-HOUSE-023).
+//!
+//! With --base, the panel reads this tablet's flags (flags.zig) from
+//! /api/house/netthings/config at the start and then each hour, with the
+//! TLS check of the HTTP client. It keeps the last good copy in
+//! --flags-file, for a start with no network (REQ-HOUSE-031).
 
 const std = @import("std");
 const linux = std.os.linux;
@@ -43,6 +53,7 @@ const setup = @import("setup.zig");
 const menu = @import("menu.zig");
 const pong = @import("pong.zig");
 const snake = @import("snake.zig");
+const flags = @import("flags.zig");
 
 const fetch_every_s = 30;
 const rotate_s = 12;
@@ -52,6 +63,10 @@ const long_press_ms = 2000;
 const frame_ms = 16;
 /// The status corner (top right): a long press there opens the settings menu.
 const status_corner = [4]i32{ 690, 0, 110, 48 };
+/// The panel reads its flags this often (REQ-HOUSE-031), and again after
+/// flags_retry_s when a read fails.
+const flags_every_s = 3600;
+const flags_retry_s = 300;
 
 /// Where the panel gets its JSON. With `base`, the URL comes from the token:
 /// a kiosk token reads /api/house/dashboard, no token reads /api/house/public.
@@ -108,6 +123,8 @@ pub fn main(init: std.process.Init) !void {
     var base: ?[]const u8 = null;
     var token_file: [:0]const u8 = "/etc/panel-token";
     var best_file: [:0]const u8 = "/cfg/snake-best";
+    var flags_file: [:0]const u8 = "/cfg/panel-flags.json";
+    var png_id: []const u8 = "";
     var fb_path: [:0]const u8 = "/dev/fb0";
     var png_out: ?[]const u8 = null;
     var png_page: usize = 0;
@@ -144,6 +161,12 @@ pub fn main(init: std.process.Init) !void {
         } else if (i + 1 < args.len and std.mem.eql(u8, a, "--best-file")) {
             i += 1;
             best_file = args[i];
+        } else if (i + 1 < args.len and std.mem.eql(u8, a, "--flags-file")) {
+            i += 1;
+            flags_file = args[i];
+        } else if (i + 1 < args.len and std.mem.eql(u8, a, "--show-id")) {
+            i += 1;
+            png_id = args[i];
         } else if (i + 1 < args.len and std.mem.eql(u8, a, "--fb")) {
             i += 1;
             fb_path = args[i];
@@ -242,7 +265,7 @@ pub fn main(init: std.process.Init) !void {
         var pixels: [view.W * view.H]u32 = undefined;
         const c: cv.Canvas = .{ .pixels = &pixels, .width = view.W, .height = view.H, .stride = view.W };
         const local = data.dash.now + @as(i64, data.dash.tz_offset_min) * 60;
-        view.draw(c, &data.dash, .{ .local_s = local, .server_now = data.dash.now, .data_age_s = png_age, .page = .{ png_page, png_page, png_page }, .district = png_district, .auto = png_auto, .version = version });
+        view.draw(c, &data.dash, .{ .local_s = local, .server_now = data.dash.now, .data_age_s = png_age, .page = .{ png_page, png_page, png_page }, .district = png_district, .auto = png_auto, .version = version, .tablet_id = png_id });
         var aw: std.Io.Writer.Allocating = .init(gpa);
         defer aw.deinit();
         try png.write(&aw.writer, &pixels, view.W, view.H, view.W);
@@ -250,7 +273,7 @@ pub fn main(init: std.process.Init) !void {
         return;
     }
 
-    try runPanel(gpa, &client, &src, fb_path, version, best_file);
+    try runPanel(gpa, &client, &src, fb_path, version, best_file, flags_file);
 }
 
 /// Time Snake frames on this machine, as benchPong does. A simple player
@@ -398,6 +421,75 @@ fn sayHello(client: *std.http.Client, src: *Source) void {
     src.hello_len = ip.len;
     std.debug.print("house-panel: hello: {s}\n", .{ip});
 }
+
+/// The flags of this tablet (flags.zig, REQ-HOUSE-031). The panel reads
+/// them at the start and then each hour. Only the panel reads them: its
+/// HTTP client checks the TLS certificate, and the busybox wget of
+/// nt-update does not.
+const TabletConfig = struct {
+    id_buf: [4]u8 = undefined,
+    /// "aaaa" from the name netthings-aaaa. Empty: no id, no flags.
+    id: []const u8 = "",
+    flags: flags.Flags = .{},
+    /// Monotonic seconds of the next read.
+    next_s: i64 = 0,
+    file: [:0]const u8,
+
+    /// The id from the host name, and the flags of the last good copy in
+    /// `file`, for a start with no network. `cfg` must not move after
+    /// this call: `id` points into `id_buf`.
+    fn init(cfg: *TabletConfig) void {
+        var un: linux.utsname = undefined;
+        if (linux.errno(linux.uname(&un)) != .SUCCESS) return;
+        const id = flags.idFromName(std.mem.sliceTo(&un.nodename, 0)) orelse return;
+        @memcpy(&cfg.id_buf, id);
+        cfg.id = &cfg.id_buf;
+        var b: [flags.max_json]u8 = undefined;
+        if (readSmall(cfg.file, &b)) |json| if (flags.parse(json, cfg.id)) |f| {
+            cfg.flags = f;
+            std.debug.print("house-panel: flags from {s}\n", .{cfg.file});
+        };
+    }
+
+    /// Read the flags from the server when the time has come. A failed read
+    /// keeps the flags that the panel has.
+    fn refresh(cfg: *TabletConfig, client: *std.http.Client, src: *const Source, now: i64) void {
+        if (cfg.id.len == 0 or now < cfg.next_s) return;
+        const b = src.base orelse return;
+        cfg.next_s = now + flags_retry_s;
+        var ub: [320]u8 = undefined;
+        const u = std.fmt.bufPrint(&ub, "{s}/api/house/netthings/config?id={s}", .{ b, cfg.id }) catch return;
+        var body: [flags.max_json]u8 = undefined;
+        var w: std.Io.Writer = .fixed(&body);
+        refreshTlsTime(client);
+        const res = client.fetch(.{ .location = .{ .url = u }, .response_writer = &w }) catch |err| {
+            std.debug.print("house-panel: flags: {s}\n", .{@errorName(err)});
+            return;
+        };
+        if (res.status != .ok) {
+            std.debug.print("house-panel: flags: HTTP {d}\n", .{@backingInt(res.status)});
+            return;
+        }
+        const json = w.buffered();
+        const f = flags.parse(json, cfg.id) orelse {
+            std.debug.print("house-panel: flags: not a config of {s}\n", .{cfg.id});
+            return;
+        };
+        cfg.flags = f;
+        cfg.next_s = now + flags_every_s;
+        // Write /cfg (NAND) only when the copy changes.
+        var old: [flags.max_json]u8 = undefined;
+        const kept = readSmall(cfg.file, &old) orelse "";
+        if (!std.mem.eql(u8, kept, std.mem.trim(u8, json, " \n\r\t\""))) {
+            if (writeAtomic(cfg.file, json)) std.debug.print("house-panel: flags: new copy in {s}\n", .{cfg.file});
+        }
+    }
+
+    /// The tablet id for the view, when the flag show-id is on.
+    fn shownId(cfg: *const TabletConfig) []const u8 {
+        return if (cfg.flags.show_id) cfg.id else "";
+    }
+};
 
 /// Made-up networks for the --png screens.
 fn demoSetup(which: []const u8, scroll: i32) setup.Setup {
@@ -759,21 +851,31 @@ fn readBest(path: [:0]const u8) u32 {
     return std.fmt.parseInt(u32, t, 10) catch 0;
 }
 
-/// Write the best score to a temp file, then rename it over `path`, so a
-/// power cut cannot leave half a file (REQ-HOUSE-022).
+/// Write the best score so that a power cut cannot leave half a file
+/// (REQ-HOUSE-022).
 fn writeBest(path: [:0]const u8, v: u32) void {
-    var tb: [256]u8 = undefined;
-    const tmp = std.fmt.bufPrintSentinel(&tb, "{s}.tmp", .{path}, 0) catch return;
     var vb: [16]u8 = undefined;
     const text = std.fmt.bufPrint(&vb, "{d}\n", .{v}) catch return;
-    if (!writeSmall(tmp, text)) {
-        std.debug.print("house-panel: snake: cannot write {s}\n", .{tmp});
-        return;
-    }
-    if (linux.errno(linux.rename(tmp, path)) != .SUCCESS) std.debug.print("house-panel: snake: cannot rename {s}\n", .{tmp});
+    _ = writeAtomic(path, text);
 }
 
-fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_path: [:0]const u8, version: []const u8, best_file: [:0]const u8) !void {
+/// Write `data` to a temp file, then rename it over `path`, so that a
+/// power cut cannot leave half a file.
+fn writeAtomic(path: [:0]const u8, data: []const u8) bool {
+    var tb: [256]u8 = undefined;
+    const tmp = std.fmt.bufPrintSentinel(&tb, "{s}.tmp", .{path}, 0) catch return false;
+    if (!writeSmall(tmp, data)) {
+        std.debug.print("house-panel: cannot write {s}\n", .{tmp});
+        return false;
+    }
+    if (linux.errno(linux.rename(tmp, path)) != .SUCCESS) {
+        std.debug.print("house-panel: cannot rename {s}\n", .{tmp});
+        return false;
+    }
+    return true;
+}
+
+fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_path: [:0]const u8, version: []const u8, best_file: [:0]const u8, flags_file: [:0]const u8) !void {
     const fb = try openFb(fb_path);
     const back = try gpa.alloc(u32, @intCast(view.W * view.H));
     const c: cv.Canvas = .{ .pixels = back, .width = view.W, .height = view.H, .stride = view.W };
@@ -784,6 +886,11 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
 
     var data: ?Data = null;
     var last_try: i64 = -1000;
+    // The flags: the last good copy now, the server's copy at the first
+    // read (REQ-HOUSE-031).
+    var cfg: TabletConfig = .{ .file = flags_file };
+    cfg.init();
+    if (cfg.id.len > 0) std.debug.print("house-panel: tablet id {s}\n", .{cfg.id});
     var last_drawn: i64 = -1;
     // The screen starts paused on the first kind of reading (temperature),
     // and stays where a person leaves it (REQ-HOUSE-013). A tap on a card
@@ -883,6 +990,11 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
                 data = d;
                 dirty = true;
             } else |err| std.debug.print("house-panel: fetch failed: {s}\n", .{@errorName(err)});
+        }
+        {
+            const shown = cfg.flags;
+            cfg.refresh(client, src, now);
+            if (!std.meta.eql(shown, cfg.flags)) dirty = true;
         }
 
         if (auto and now - last_rotate >= rotate_s) {
@@ -1069,7 +1181,7 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
 
         if (dirty or now != last_drawn) {
             last_drawn = now;
-            var st: view.State = .{ .local_s = 0, .page = page, .district = district, .auto = auto, .version = version };
+            var st: view.State = .{ .local_s = 0, .page = page, .district = district, .auto = auto, .version = version, .tablet_id = cfg.shownId() };
             var dp: ?*const model.Dashboard = null;
             if (data) |*d| {
                 st.local_s = d.dash.now + (now - d.at) + @as(i64, d.dash.tz_offset_min) * 60;

@@ -13,6 +13,13 @@ import { type Device, type DeviceStore, isRole, type Role } from './devices';
 import { manifestText, type NetthingsReleases } from './netthings';
 import { createRateLimiter } from './rate-limit';
 import type { ReadingStore } from './readings';
+import {
+  isTabletId,
+  KNOWN_FLAGS,
+  MAX_LABEL,
+  type TabletStore,
+  validateFlags,
+} from './tablets';
 
 type LogLevel = 'error' | 'warn' | 'info' | 'debug';
 
@@ -20,6 +27,8 @@ type AppOptions = {
   config: Config;
   readings: ReadingStore;
   devices: DeviceStore;
+  /** The register of the netthings tablets (REQ-HOUSE-028). */
+  tablets: TabletStore;
   mock?: ReadingStore | null;
   sources?: DashboardDeps['sources'];
   /**
@@ -70,6 +79,7 @@ const buildApp = ({
   config,
   readings,
   devices,
+  tablets,
   mock = null,
   sources = null,
   access = null,
@@ -231,7 +241,15 @@ const buildApp = ({
   // The newest netthings tablet image (REQ-HOUSE-025). No token: a tablet
   // with no token updates too, and the tablet checks the signature itself.
   // ?format=text gives "name value" lines for the tablet's shell.
+  // ?id=&version= is the check-in of the tablet (REQ-HOUSE-028). The
+  // register keeps no IP address.
   app.get('/api/house/netthings/latest', async (request, reply) => {
+    const q = request.query as { id?: string; version?: string };
+    if (isTabletId(q.id)) {
+      const version =
+        q.version && IMAGE_VERSION.test(q.version) ? q.version : null;
+      tablets.checkIn(q.id, version, now());
+    }
     if (!netthings) {
       return reply.code(503).send({ error: 'Tablet updates are not set.' });
     }
@@ -248,6 +266,19 @@ const buildApp = ({
       return reply.type('text/plain; charset=utf-8').send(manifestText(latest));
     }
     return latest ?? { version: null };
+  });
+
+  // The flags of one tablet, with no token (REQ-HOUSE-030). The panel
+  // reads them over TLS that it checks. An unknown id gets no flags.
+  app.get('/api/house/netthings/config', async (request, reply) => {
+    const { id } = request.query as { id?: string };
+    if (!isTabletId(id)) {
+      return reply
+        .code(400)
+        .send({ error: 'Send id: 4 hex digits in lower case.' });
+    }
+    reply.header('cache-control', 'no-cache');
+    return { id, flags: tablets.get(id)?.flags ?? [] };
   });
 
   // A new device exchanges its one-time code for its token (REQ-HOUSE-006).
@@ -326,6 +357,43 @@ const buildApp = ({
       devices: devices.list(house),
       rooms: config.rooms.map(({ id, name }) => ({ id, name })),
     };
+  });
+
+  // The netthings tablets that checked in, with or without a token
+  // (REQ-HOUSE-028), and the flags that the panel knows (REQ-HOUSE-029).
+  app.get('/api/house/admin/tablets', async (request, reply) => {
+    if (!(await requireAdmin(request, reply))) return reply;
+    return { tablets: tablets.list(), knownFlags: KNOWN_FLAGS };
+  });
+
+  // Sean sets the label and the flags of one tablet (REQ-HOUSE-029).
+  app.post('/api/house/admin/tablets/:id', async (request, reply) => {
+    const who = await requireAdmin(request, reply);
+    if (!who) return reply;
+    const { id } = request.params as { id: string };
+    if (!isTabletId(id)) {
+      return reply.code(404).send({ error: 'No such tablet.' });
+    }
+    const body = (request.body ?? {}) as Record<string, unknown>;
+    const change: { label?: string; flags?: string[] } = {};
+    if (body.label !== undefined) {
+      if (typeof body.label !== 'string' || body.label.length > MAX_LABEL) {
+        return reply
+          .code(400)
+          .send({ error: `label must be 0 to ${MAX_LABEL} characters.` });
+      }
+      change.label = body.label.trim();
+    }
+    if (body.flags !== undefined) {
+      const flags = validateFlags(body.flags);
+      if ('error' in flags) return reply.code(400).send(flags);
+      change.flags = flags;
+    }
+    if (!tablets.update(id, change)) {
+      return reply.code(404).send({ error: 'No such tablet.' });
+    }
+    request.log.info(`${who.email} changed tablet ${id}`);
+    return tablets.get(id);
   });
 
   app.post('/api/house/admin/pairing-codes', async (request, reply) => {

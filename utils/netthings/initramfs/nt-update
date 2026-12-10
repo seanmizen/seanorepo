@@ -1,6 +1,6 @@
 #!/bin/sh
 # nt-update: the tablet gets a new signed image by itself
-# (REQ-NETTHINGS-013 to REQ-NETTHINGS-017, utils/netthings/README.md).
+# (REQ-NETTHINGS-013 to REQ-NETTHINGS-018, utils/netthings/README.md).
 #
 #   nt-update daemon    init runs it after a normal boot of kernel-a. It
 #                       records the result of the last update, then checks
@@ -12,7 +12,8 @@
 #   nt-update status    the version, the pending update, the failed versions
 #
 # A check is one GET of the manifest from the panel's server
-# (/api/house/netthings/latest). The tablet downloads the image only when
+# (/api/house/netthings/latest), with the tablet's id and version as its
+# check-in (REQ-NETTHINGS-018). The tablet downloads the image only when
 # the manifest version is newer than its own and is not in
 # /cfg/update-failed. The image must have a good ed25519 signature by the
 # release key and the size and SHA-256 that the signature covers. Then
@@ -57,6 +58,20 @@ say() {
 # own_version: the semver of this image, from /etc/netthings-version
 # ("netthings v0.1.4 <build time> kernel <release>").
 own_version() { set -- $(cat "$R/etc/netthings-version" 2>/dev/null); echo "${2:-v0.0.0+unknown}"; }
+
+# tablet_id: the 4 hex digits at the end of the name (netthings-aaaa), from
+# /etc/hostname (init writes it). Empty for another name.
+tablet_id() { sed -n 's/^netthings-\([0-9a-f]\{4\}\)$/\1/p' "$R/etc/hostname" 2>/dev/null | head -n 1; }
+
+# checkin_query: "&id=<id>&version=<version>" for the manifest request, so
+# that the devices page lists each tablet (REQ-NETTHINGS-018). No other
+# data goes with it. "+" in the version is "%2B". Characters other than
+# [0-9A-Za-z.+] are not sent.
+checkin_query() {
+	ci_id=$(tablet_id)
+	ci_v=$(own_version | tr -cd '0-9A-Za-z.+' | sed 's/+/%2B/g')
+	printf "%s" "${ci_id:+&id=$ci_id}${ci_v:+&version=$ci_v}"
+}
 
 # nand_boot: 0 for a normal boot of kernel-a. Never in a trial boot.
 # A normal boot of kernel-a, or a trial boot that nt-promote made kernel-a
@@ -155,8 +170,10 @@ check1() {
 	mkdir -p "$WORK"
 	rm -f "$WORK/manifest" "$WORK/statement" "$WORK/kernel.itb"
 	# busybox wget does not check the TLS certificate. The signature
-	# protects the image, and the version is in the signed statement.
-	if ! wget -q -T 30 -O "$WORK/manifest" "$base/api/house/netthings/latest?format=text"; then
+	# protects the image, and the version is in the signed statement. So
+	# the check sends its id and version, but reads no flags: the panel
+	# reads them over TLS that it checks (REQ-NETTHINGS-018).
+	if ! wget -q -T 30 -O "$WORK/manifest" "$base/api/house/netthings/latest?format=text$(checkin_query)"; then
 		say "FAIL: no manifest from $base"
 		return 1
 	fi

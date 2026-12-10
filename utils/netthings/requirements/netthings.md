@@ -316,3 +316,22 @@ settings on its NAND. One script installs a tablet from a PC.
   - Test — `utils/netthings/nt-sig/src/main.zig` › "nt-sig: the RFC 8032 known answer passes the selftest (REQ-NETTHINGS-014)"
   - Inspection — `utils/netthings/initramfs/init`
 - **Relations:** refines REQ-NETTHINGS-004
+
+## REQ-NETTHINGS-018 — Each update check sends the tablet id and version
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1349
+- **Type:** functional
+- **Priority:** P2
+- **Statement:** When `nt-update` checks for an update, it shall send the
+  tablet id (the 4 hex digits of its name `netthings-<id>`) and its image
+  version as `&id=<id>&version=<version>`, and read no flags.
+- **Rationale:** The check runs on each tablet, with or without a token,
+  so it is the check-in of the register (REQ-HOUSE-028). The id and the
+  version are not secret. busybox wget does not check the TLS certificate,
+  so the updater reads only the signed manifest. The panel reads the flags
+  (REQ-HOUSE-030).
+- **Verification:** Test — `utils/netthings/tools/test-nt-update.sh`
+  (check-in)
+- **Relations:** refines REQ-NETTHINGS-015

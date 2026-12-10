@@ -1,6 +1,6 @@
 #!/bin/bash
 # test-nt-update.sh: test initramfs/nt-update on the PC, with no tablet
-# (REQ-NETTHINGS-014 to REQ-NETTHINGS-017).
+# (REQ-NETTHINGS-014 to REQ-NETTHINGS-018).
 #
 # It runs nt-update with busybox sh in a fake root, with stub NAND
 # functions (files in place of partitions), a local HTTP server for the
@@ -82,6 +82,7 @@ fresh() {
 	[ ! -d "$r" ] || mv "$r" "$T/old-root.$RANDOM$RANDOM"
 	mkdir -p "$r/etc" "$r/cfg" "$r/tmp" "$r/proc"
 	echo "netthings v0.1.4+1 2026-12-04T22:07Z kernel 6.12.118-bootmap" > "$r/etc/netthings-version"
+	echo netthings-aaaa > "$r/etc/hostname"
 	echo "http://127.0.0.1:$PORT" > "$r/etc/panel-url"
 	pub "$T/test.key" > "$r/etc/netthings-update.pub"
 	echo "console=tty0 rdinit=/init ${1:-nt.boot=nand}" > "$r/proc/cmdline"
@@ -162,6 +163,17 @@ echo "netthings v0.1.6 2026-12-06T10:00Z kernel 6.12.118-bootmap" > "$T/root/etc
 nt record >/dev/null
 expect "a passed trial: no pending, v0.1.6 is not in the failed list" '[ ! -e "$T/root/cfg/update-pending" ] && ! grep -qx v0.1.6 "$T/root/cfg/update-failed"'
 expect "status shows the version and the failed list" 'out status | grep -q "failed: v0.1.5"'
+
+echo "check-in"
+fresh; manifest v0.1.4; : > "$T/http.log"
+nt check >/dev/null || true
+expect "the check sends the id and the version" 'grep -q "GET /api/house/netthings/latest?format=text&id=aaaa&version=v0.1.4%2B1 " "$T/http.log"'
+fresh; manifest v0.1.4; echo localhost > "$T/root/etc/hostname"; : > "$T/http.log"
+nt check >/dev/null || true
+expect "a name with no id: only the version" 'grep -q "GET /api/house/netthings/latest?format=text&version=v0.1.4%2B1 " "$T/http.log"'
+fresh; manifest v0.1.4; echo "netthings v0.1.4+1&x=y 2026" > "$T/root/etc/netthings-version"; : > "$T/http.log"
+nt check >/dev/null || true
+expect "a version with other characters: they are not sent" 'grep -q "GET /api/house/netthings/latest?format=text&id=aaaa&version=v0.1.4%2B1xy " "$T/http.log"'
 
 echo "test-nt-update: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ] || { echo "keep: $T"; exit 1; }

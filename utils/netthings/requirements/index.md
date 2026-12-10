@@ -21,6 +21,7 @@
 | [`REQ-NETTHINGS-015`](netthings.md#req-netthings-015--the-tablet-checks-for-a-newer-version-and-writes-the-nand-only-for-it) | The tablet checks for a newer version, and writes the NAND only for it | active | functional | P1 | sean |
 | [`REQ-NETTHINGS-016`](netthings.md#req-netthings-016--a-failed-update-leaves-kernel-a-and-the-tablet-does-not-try-it-again) | A failed update leaves kernel-a, and the tablet does not try it again | active | constraint | P1 | sean |
 | [`REQ-NETTHINGS-017`](netthings.md#req-netthings-017--a-trial-passes-only-when-the-image-can-install-the-next-update) | A trial passes only when the image can install the next update | active | constraint | P1 | sean |
+| [`REQ-NETTHINGS-018`](netthings.md#req-netthings-018--each-update-check-sends-the-tablet-id-and-version) | Each update check sends the tablet id and version | active | functional | P2 | sean |
 
 ## Dependency graph
 
@@ -42,6 +43,7 @@ graph TD
   REQ_NETTHINGS_015["REQ-NETTHINGS-015<br/>The tablet checks for a newer version, and writes the NAND only for it"]
   REQ_NETTHINGS_016["REQ-NETTHINGS-016<br/>A failed update leaves kernel-a, and the tablet does not try it again"]
   REQ_NETTHINGS_017["REQ-NETTHINGS-017<br/>A trial passes only when the image can install the next update"]
+  REQ_NETTHINGS_018["REQ-NETTHINGS-018<br/>Each update check sends the tablet id and version"]
   REQ_NETTHINGS_006 -->|refines| REQ_NETTHINGS_004
   REQ_NETTHINGS_012 -->|refines| REQ_NETTHINGS_001
   REQ_NETTHINGS_013 -->|depends-on| REQ_NETTHINGS_007
@@ -49,6 +51,7 @@ graph TD
   REQ_NETTHINGS_015 -->|refines| REQ_NETTHINGS_004
   REQ_NETTHINGS_016 -->|refines| REQ_NETTHINGS_004
   REQ_NETTHINGS_017 -->|refines| REQ_NETTHINGS_004
+  REQ_NETTHINGS_018 -->|refines| REQ_NETTHINGS_015
 ```
 
 ## Derived reverse links
@@ -58,3 +61,5 @@ graph TD
 - `REQ-NETTHINGS-007` — required-by REQ-NETTHINGS-013
 - `REQ-NETTHINGS-012` — required-by REQ-HOUSE-024
 - `REQ-NETTHINGS-013` — required-by REQ-HOUSE-025, refined-by REQ-NETTHINGS-014
+- `REQ-NETTHINGS-015` — refined-by REQ-NETTHINGS-018
+- `REQ-NETTHINGS-018` — required-by REQ-HOUSE-028
