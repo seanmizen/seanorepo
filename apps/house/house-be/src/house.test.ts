@@ -22,6 +22,7 @@ import {
   KEEP_MS,
   RAW_KEEP_MS,
 } from './readings';
+import { createTabletStore, TOUCH_EVERY_MS } from './tablets';
 
 const MIN = 60_000;
 const DAY = 24 * 60 * MIN;
@@ -37,18 +38,20 @@ const setup = (
   const db = openDatabase(':memory:');
   const readings = createReadingStore(db);
   const devices = createDeviceStore(db);
+  const tablets = createTabletStore(db);
   const mock = opts.mock ? createReadingStore(openDatabase(':memory:')) : null;
   const now = opts.now ?? (() => T0);
   const app = buildApp({
     config,
     readings,
     devices,
+    tablets,
     mock,
     devAdmin: true,
     netthings: opts.netthings ?? null,
     now,
   });
-  return { app, readings, devices, mock };
+  return { app, readings, devices, tablets, db, mock };
 };
 
 /** Pairs a device through the HTTP routes and returns its token. */
@@ -205,6 +208,7 @@ describe('token scope (REQ-HOUSE-005)', () => {
       config,
       readings: createReadingStore(db),
       devices,
+      tablets: createTabletStore(db),
       now: () => T0,
     });
     const res = await app.inject({
@@ -294,6 +298,7 @@ describe('admin routes (REQ-HOUSE-007)', () => {
       config,
       readings: createReadingStore(db),
       devices: createDeviceStore(db),
+      tablets: createTabletStore(db),
     });
     const res = await app.inject({ url: '/api/house/admin/devices' });
     expect(res.statusCode).toBe(503);
@@ -355,6 +360,7 @@ describe('admin routes (REQ-HOUSE-007)', () => {
       config,
       readings: createReadingStore(db),
       devices: createDeviceStore(db),
+      tablets: createTabletStore(db),
       access,
       now: () => T0,
     });
@@ -654,6 +660,7 @@ describe('web dashboard readings (REQ-HOUSE-015)', () => {
       config,
       readings: createReadingStore(db),
       devices: createDeviceStore(db),
+      tablets: createTabletStore(db),
     });
     for (const url of [
       '/api/house/admin/readings?room=lounge',
@@ -885,5 +892,201 @@ describe('the image version of each tablet (REQ-HOUSE-026)', () => {
     expect(store.list('home')[0].imageVersion).toBeNull();
     store.touch(1, 2, undefined, 'v0.1.5');
     expect(store.list('home')[0].imageVersion).toBe('v0.1.5');
+  });
+});
+
+describe('the netthings tablet register (REQ-HOUSE-028)', () => {
+  const tabletsOf = async (app: ReturnType<typeof setup>['app']) =>
+    (await app.inject({ url: '/api/house/admin/tablets' })).json().tablets;
+
+  test('the update check is a check-in: id, first seen, last seen, version, no IP', async () => {
+    const clock = { t: T0 };
+    const { app, db } = netthingsApp([ghRelease('netthings-v0.1.5')], clock);
+    const check = (q: string) =>
+      app.inject({
+        url: `/api/house/netthings/latest?format=text${q}`,
+        headers: { 'cf-connecting-ip': '203.0.113.9' },
+      });
+    expect((await check('&id=aaaa&version=v0.1.4%2B1')).statusCode).toBe(200);
+    clock.t += 6 * 3600_000;
+    await check('&id=aaaa&version=v0.1.5');
+    await check('&id=bbbb&version=v0.1.5');
+    expect(await tabletsOf(app)).toEqual([
+      {
+        id: 'aaaa',
+        firstSeen: T0,
+        lastSeen: T0 + 6 * 3600_000,
+        version: 'v0.1.5',
+        label: '',
+        flags: [],
+      },
+      {
+        id: 'bbbb',
+        firstSeen: T0 + 6 * 3600_000,
+        lastSeen: T0 + 6 * 3600_000,
+        version: 'v0.1.5',
+        label: '',
+        flags: [],
+      },
+    ]);
+    // No column and no value holds the address.
+    const dump = JSON.stringify(
+      db.query('SELECT * FROM netthings_tablets').all(),
+    );
+    expect(dump).not.toContain('203.0.113.9');
+    const cols = db
+      .query<{ name: string }, []>('PRAGMA table_info(netthings_tablets)')
+      .all()
+      .map((c) => c.name);
+    expect(cols.some((c) => c.includes('ip'))).toBe(false);
+  });
+
+  test('a bad id is not kept, a bad version keeps the last one', async () => {
+    const clock = { t: T0 };
+    const { app } = netthingsApp([ghRelease('netthings-v0.1.5')], clock);
+    for (const id of ['AAAA', 'aaa', 'aaaaa', 'zzzz', '../x']) {
+      await app.inject({
+        url: `/api/house/netthings/latest?id=${encodeURIComponent(id)}`,
+      });
+    }
+    expect(await tabletsOf(app)).toEqual([]);
+    await app.inject({
+      url: '/api/house/netthings/latest?id=aaaa&version=v0.1.4',
+    });
+    clock.t += TOUCH_EVERY_MS + 1;
+    await app.inject({
+      url: '/api/house/netthings/latest?id=aaaa&version=v0.1.4;drop',
+    });
+    const [t] = await tabletsOf(app);
+    expect(t.version).toBe('v0.1.4');
+    expect(t.lastSeen).toBe(T0 + TOUCH_EVERY_MS + 1);
+  });
+
+  test('a check-in is kept when the release source is not set', async () => {
+    const { app } = setup();
+    const res = await app.inject({
+      url: '/api/house/netthings/latest?id=aaaa&version=v0.1.4',
+    });
+    expect(res.statusCode).toBe(503);
+    expect((await tabletsOf(app)).map((t: { id: string }) => t.id)).toEqual([
+      'aaaa',
+    ]);
+  });
+
+  test('the store writes last_seen at most once a minute, but a new version at once', () => {
+    const store = createTabletStore(openDatabase(':memory:'));
+    store.checkIn('aaaa', 'v0.1.4', T0);
+    store.checkIn('aaaa', 'v0.1.4', T0 + 1000);
+    expect(store.get('aaaa')?.lastSeen).toBe(T0);
+    store.checkIn('aaaa', 'v0.1.5', T0 + 2000);
+    expect(store.get('aaaa')).toMatchObject({
+      lastSeen: T0 + 2000,
+      version: 'v0.1.5',
+    });
+    store.checkIn('aaaa', null, T0 + 2000 + TOUCH_EVERY_MS + 1);
+    expect(store.get('aaaa')).toMatchObject({
+      firstSeen: T0,
+      lastSeen: T0 + 2000 + TOUCH_EVERY_MS + 1,
+      version: 'v0.1.5',
+    });
+  });
+});
+
+describe('the flags of each tablet (REQ-HOUSE-029, REQ-HOUSE-030)', () => {
+  const edit = (
+    app: ReturnType<typeof setup>['app'],
+    id: string,
+    payload: unknown,
+  ) =>
+    app.inject({
+      method: 'POST',
+      url: `/api/house/admin/tablets/${id}`,
+      payload: payload as Record<string, unknown>,
+    });
+
+  test('Sean sets a label and flags, and the config route gives the flags with no token', async () => {
+    const { app } = setup();
+    await app.inject({ url: '/api/house/netthings/latest?id=aaaa' });
+    const res = await edit(app, 'aaaa', {
+      label: ' test label ',
+      flags: ['show-id', 'beta', 'show-id'],
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({
+      id: 'aaaa',
+      label: 'test label',
+      flags: ['beta', 'show-id'],
+    });
+    const cfg = await app.inject({
+      url: '/api/house/netthings/config?id=aaaa',
+    });
+    expect(cfg.statusCode).toBe(200);
+    expect(cfg.json() as unknown).toEqual({
+      id: 'aaaa',
+      flags: ['beta', 'show-id'],
+    });
+    // A label change keeps the flags.
+    await edit(app, 'aaaa', { label: '' });
+    const list = await app.inject({ url: '/api/house/admin/tablets' });
+    expect(list.json().tablets[0]).toMatchObject({
+      label: '',
+      flags: ['beta', 'show-id'],
+    });
+    expect(
+      list.json().knownFlags.map((f: { name: string }) => f.name),
+    ).toContain('show-id');
+  });
+
+  test('an unknown id gets no flags, a bad id gets 400', async () => {
+    const { app } = setup();
+    const unknown = await app.inject({
+      url: '/api/house/netthings/config?id=cccc',
+    });
+    expect(unknown.statusCode).toBe(200);
+    expect(unknown.json() as unknown).toEqual({ id: 'cccc', flags: [] });
+    for (const q of ['', '?id=', '?id=CCCC', '?id=cccc0']) {
+      const bad = await app.inject({ url: `/api/house/netthings/config${q}` });
+      expect(bad.statusCode).toBe(400);
+    }
+  });
+
+  test('the backend refuses bad edits, and gives 404 for an id that has not checked in', async () => {
+    const { app } = setup();
+    expect((await edit(app, 'aaaa', { label: 'x' })).statusCode).toBe(404);
+    expect((await edit(app, 'nope', { label: 'x' })).statusCode).toBe(404);
+    await app.inject({ url: '/api/house/netthings/latest?id=aaaa' });
+    for (const body of [
+      { flags: 'show-id' },
+      { flags: ['Show-Id'] },
+      { flags: ['a b'] },
+      { flags: ['-x'] },
+      { flags: Array.from({ length: 17 }, (_, i) => `f${i}`) },
+      { label: 'x'.repeat(61) },
+      { label: 5 },
+    ]) {
+      expect((await edit(app, 'aaaa', body)).statusCode).toBe(400);
+    }
+  });
+
+  test('the tablet routes need Access', async () => {
+    const db = openDatabase(':memory:');
+    const app = buildApp({
+      config,
+      readings: createReadingStore(db),
+      devices: createDeviceStore(db),
+      tablets: createTabletStore(db),
+    });
+    expect(
+      (await app.inject({ url: '/api/house/admin/tablets' })).statusCode,
+    ).toBe(503);
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/house/admin/tablets/aaaa',
+          payload: { label: 'x' },
+        })
+      ).statusCode,
+    ).toBe(503);
   });
 });

@@ -51,6 +51,9 @@ pub const State = struct {
     /// The image version (semver, for example "v0.1.0"), shown under the
     /// status in the header. Empty: no version line (REQ-HOUSE-018).
     version: []const u8 = "",
+    /// The tablet id, shown small at the bottom right. Empty: not shown.
+    /// The flag show-id sets it (REQ-HOUSE-031).
+    tablet_id: []const u8 = "",
 };
 
 /// The version text for the header, from the first line of
@@ -181,6 +184,7 @@ const transit_y: i32 = 46 + card_h + 6;
 pub fn draw(c: Canvas, d: ?*const model.Dashboard, st: State) void {
     c.clear(BG);
     header(c, d, st);
+    defer tabletId(c, st.tablet_id);
     const dash = d orelse {
         _ = c.text(fonts.t24, 20, 200, "Waiting for data...", 1, DIM);
         return;
@@ -195,6 +199,33 @@ pub fn draw(c: Canvas, d: ?*const model.Dashboard, st: State) void {
     const th: i32 = H - 4 - ty;
     trains(c, dash, st, ty, th);
     district(c, dash, st, ty, th);
+}
+
+/// The tablet id at the bottom right, on a black box (the flag show-id,
+/// REQ-HOUSE-031).
+fn tabletId(c: Canvas, id: []const u8) void {
+    if (id.len == 0) return;
+    const tw = cv.textWidth(fonts.t16, id, 1);
+    c.fill(W - tw - 8, H - 20, tw + 8, 20, BG);
+    _ = c.text(fonts.t16, W - tw - 4, H - 18, id, 1, STALE);
+}
+
+test "the tablet id shows at the bottom right only with the flag" {
+    var px: [W * H]u32 = undefined;
+    const c: Canvas = .{ .pixels = &px, .width = W, .height = H, .stride = W };
+    const lit = struct {
+        fn count(p: []const u32) usize {
+            var n: usize = 0;
+            for (H - 20..H) |y| for (W - 60..W) |x| {
+                if (p[y * W + x] == STALE) n += 1;
+            };
+            return n;
+        }
+    };
+    draw(c, null, .{ .local_s = 0 });
+    try std.testing.expectEqual(@as(usize, 0), lit.count(&px));
+    draw(c, null, .{ .local_s = 0, .tablet_id = "aaaa" });
+    try std.testing.expect(lit.count(&px) > 0);
 }
 
 /// The data status at the top right, in its state colour: "live", the age

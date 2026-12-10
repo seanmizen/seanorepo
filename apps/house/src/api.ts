@@ -38,6 +38,21 @@ type Device = {
   revokedAt: number | null;
 };
 
+/** A netthings tablet that checked in (REQ-HOUSE-028). */
+type Tablet = {
+  /** 4 hex digits: the end of the name netthings-<id>. */
+  id: string;
+  firstSeen: number;
+  lastSeen: number;
+  version: string | null;
+  label: string;
+  /** REQ-HOUSE-029. */
+  flags: string[];
+};
+
+/** A flag that the panel knows, and what it does. */
+type KnownFlag = { name: string; about: string };
+
 type Pairing = {
   code: string;
   role: string;
@@ -121,4 +136,4 @@ const METRIC_COLOR: Record<string, string> = {
 };
 
 export { admin, fmt, message, METRIC_COLOR, useAdmin, when };
-export type { Device, Pairing, Readings, Room, RoomMetric };
+export type { Device, KnownFlag, Pairing, Readings, Room, RoomMetric, Tablet };

@@ -16,6 +16,7 @@ same `view.zig` as WebAssembly, so both show the same pixels.
 | `src/menu.zig` | The settings menu and the About screen. |
 | `src/pong.zig` | Pong for two players. |
 | `src/snake.zig` | Snake for one player, with the best score of the tablet. |
+| `src/flags.zig` | The flags of this tablet, from `/api/house/netthings/config`. |
 | `src/main.zig` | The tablet: fetch, framebuffer, touch, the main loop. |
 | `src/wasm.zig` | The web page: the view as WebAssembly exports. |
 
@@ -45,12 +46,24 @@ zig-out/bin/house-panel --png out.png --setup list        # a Wi-Fi setup screen
 zig-out/bin/house-panel --png out.png --setup forget      # "Forget example-net?"
 zig-out/bin/house-panel --png out.png --setup list-away   # the saved network is not in range
 zig-out/bin/house-panel --bench                           # the time of a Pong frame and a Snake frame
+zig-out/bin/house-panel --png out.png --show-id aaaa --url ...  # the tablet id at the bottom right (the flag show-id)
 ```
 
 On a tablet the panel reads the version from `/etc/netthings-version`
 (REQ-HOUSE-018). The WASM view shows no version line. The cog at the right
 end of the header opens the settings menu on the tablet (REQ-HOUSE-019).
 A long press (2 s) on the status corner opens it too.
+
+## Flags
+
+Sean sets flags for each tablet on the devices page (REQ-HOUSE-029). With
+`--base`, the panel reads the flags of its id (the end of the host name
+`netthings-<id>`) at the start and then each hour. A failed read keeps the
+flags that the panel has, and tries again after 5 minutes. The panel keeps
+the last good copy in `/cfg/panel-flags.json` (`--flags-file`), for a
+start with no network (REQ-HOUSE-031). A flag that the image does not know
+does nothing. The demo flag `show-id` shows the tablet id small at the
+bottom right. To add a flag, see the comment at the top of `src/flags.zig`.
 
 ## Settings menu
 

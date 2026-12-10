@@ -17,7 +17,7 @@ tablet and at home.seanmizen.com. Requirements: `requirements/house.md`
 | `/` | Goes to `/admin`. |
 | `/admin` | The dashboard (Cloudflare Access): each room, its latest readings and the last 24 h. "Open the panel" opens the panel view in a popup of 800x480 (REQ-HOUSE-016). |
 | `/admin/rooms/<id>` | A graph and a table of each metric of the room, for 6 h to 1 year (REQ-HOUSE-015). |
-| `/admin/devices` | The devices and their tokens. Make a pairing code, revoke a device. |
+| `/admin/devices` | The devices and their tokens. Make a pairing code, revoke a device. Under them: each netthings tablet that checked for an update, with its label and flags (REQ-HOUSE-029). |
 | `/admin/panel` | The panel view with the rooms. The popup opens it. |
 | `/panel` | The panel view for a screen with no Access. With no token it shows the public data. "pair" (bottom right) takes a kiosk pairing code, and the browser keeps the token. |
 
@@ -52,7 +52,8 @@ All routes start with `/api/house`.
 | `GET /dashboard` | kiosk token | `/public` and the rooms of the house (REQ-HOUSE-005). |
 | `POST /readings` | sensor token | One reading for the token's room: `{"temp":19.2,"humidity":55}`. |
 | `GET /hello?ip=&version=` | any device token | The device sends its LAN address, and a tablet its image version. The device list shows them (REQ-HOUSE-026). |
-| `GET /netthings/latest` | anyone | The newest netthings tablet image: version, URL, size, SHA-256, signature (REQ-HOUSE-025). `?format=text` gives one `name value` line each. `{"version":null}` (text: `version none`) when there is no release. |
+| `GET /netthings/latest` | anyone | The newest netthings tablet image: version, URL, size, SHA-256, signature (REQ-HOUSE-025). `?format=text` gives one `name value` line each. `{"version":null}` (text: `version none`) when there is no release. `&id=<id>&version=<version>` is the check-in of a tablet (REQ-HOUSE-028). The backend keeps no IP address. |
+| `GET /netthings/config?id=<id>` | anyone | The flags of one tablet: `{"id":"aaaa","flags":["show-id"]}`. An unknown id gets no flags (REQ-HOUSE-030). |
 | `POST /pair` | anyone | `{"code":"ABCD-EFGH"}` gives `{ token, device }`. One use, 15 minutes (REQ-HOUSE-006). |
 | `GET /admin/me` | Access | The signed-in email. |
 | `GET /admin/dashboard` | Access | The same JSON as `/dashboard`. |
@@ -61,6 +62,8 @@ All routes start with `/api/house`.
 | `GET /admin/devices` | Access | The devices and the rooms. |
 | `POST /admin/pairing-codes` | Access | `{"role":"kiosk","name":"Hall tablet"}` or `{"role":"sensor","name":"…","room":"bedroom1"}`. |
 | `POST /admin/devices/:id/revoke` | Access | The device's token stops at once. |
+| `GET /admin/tablets` | Access | The tablet register (id, first and last check, version, label, flags), and the flags that the panel knows. |
+| `POST /admin/tablets/:id` | Access | `{"label":"…","flags":["show-id"]}`. Both are optional. The labels and flags are in the database only, never in git. |
 
 A device sends its token as `Authorization: Bearer <token>`, over HTTPS
 only.

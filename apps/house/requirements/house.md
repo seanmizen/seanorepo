@@ -540,3 +540,95 @@ the same for each house in the area, so they do not.
 - **Verification:**
   - Inspection — `apps/house/panel/src/main.zig` › `refreshTlsTime`
 - **Relations:** none
+
+## REQ-HOUSE-028 — The backend keeps a register of the netthings tablets
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1349
+- **Type:** functional
+- **Priority:** P2
+- **Statement:** When a tablet sends its id and image version with its
+  update check (`GET /api/house/netthings/latest?id=&version=`), the house
+  backend shall keep the id, the first time, the last time and the version
+  of that tablet, and no IP address.
+- **Rationale:** Some tablets have no token, so `/hello` cannot list
+  them (REQ-HOUSE-026). Each tablet checks for updates, so the check is the
+  check-in. The id is the end of the MAC address (4 hex digits). It is not
+  a secret, so the route needs no token. There are at most 65536 ids, so
+  the register cannot grow without limit. An address can tell where a
+  tablet is, so the backend does not keep it.
+- **Verification:**
+  - Test — `apps/house/house-be/src/house.test.ts` › "the update check is a check-in: id, first seen, last seen, version, no IP"
+  - Test — `apps/house/house-be/src/house.test.ts` › "a bad id is not kept, a bad version keeps the last one"
+- **Relations:**
+  - depends-on REQ-NETTHINGS-018
+  - refines REQ-HOUSE-026
+
+## REQ-HOUSE-029 — The devices page lists each tablet, with a label and flags
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1349
+- **Type:** functional
+- **Priority:** P2
+- **Statement:** The devices page shall list each tablet in the register,
+  with or without a token, with its label, version, last check and flags,
+  and let a signed-in admin change the label and the flags.
+- **Rationale:** Sean must see each tablet, and turn on a feature for one
+  tablet only. A label can tell where a tablet is, and the repo is
+  public, so the labels and the flags are in the backend database only,
+  never in git. Only the admin routes (Cloudflare Access, REQ-HOUSE-007)
+  can change them.
+- **Verification:**
+  - Test — `apps/house/house-be/src/house.test.ts` › "Sean sets a label and flags, and the config route gives the flags with no token"
+  - Test — `apps/house/house-be/src/house.test.ts` › "the backend refuses bad edits, and gives 404 for an id that has not checked in"
+  - Test — `apps/house/house-be/src/house.test.ts` › "the tablet routes need Access"
+  - Inspection — `apps/house/src/Tablets.tsx`
+- **Relations:**
+  - depends-on REQ-HOUSE-028
+  - depends-on REQ-HOUSE-007
+
+## REQ-HOUSE-030 — The backend gives the flags of one tablet with no token
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1349
+- **Type:** functional
+- **Priority:** P2
+- **Statement:** When a client sends `GET
+  /api/house/netthings/config?id=<id>`, the house backend shall send the
+  flags of that tablet as JSON, with no token, and no flags for an id that
+  is not in the register.
+- **Rationale:** A tablet with no token reads its flags too. The flags are
+  not secret. A flag only turns on code that is in the signed image
+  already, so a person who reads or guesses the flags gets nothing.
+- **Verification:**
+  - Test — `apps/house/house-be/src/house.test.ts` › "Sean sets a label and flags, and the config route gives the flags with no token"
+  - Test — `apps/house/house-be/src/house.test.ts` › "an unknown id gets no flags, a bad id gets 400"
+- **Relations:** depends-on REQ-HOUSE-029
+
+## REQ-HOUSE-031 — The panel reads its flags at the start and each hour
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1349
+- **Type:** functional
+- **Priority:** P2
+- **Statement:** The panel shall read the flags of its tablet id from
+  `/api/house/netthings/config` at the start and then each hour, with an
+  HTTP client that checks the TLS certificate, and keep the last good copy
+  in `/cfg/panel-flags.json` for a start with no network.
+- **Rationale:** The busybox wget of `nt-update` does not check the TLS
+  certificate, so a flag that it read could come from another server. The
+  panel's Zig client checks it. The copy in `/cfg` keeps the flags after a
+  restart with no network. A failed read keeps the flags that the panel
+  has, and tries again after 5 minutes. A flag that the image does not know
+  does nothing. The demo flag `show-id` shows the tablet id small at the
+  bottom right.
+- **Verification:**
+  - Test — `apps/house/panel/src/flags.zig` › "parse: the known flags, and an unknown flag does nothing"
+  - Test — `apps/house/panel/src/flags.zig` › "parse: a bad or other copy is not a good copy"
+  - Test — `apps/house/panel/src/view.zig` › "the tablet id shows at the bottom right only with the flag"
+  - Inspection — `apps/house/panel/src/main.zig` › `TabletConfig`
+- **Relations:** depends-on REQ-HOUSE-030

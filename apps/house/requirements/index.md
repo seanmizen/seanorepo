@@ -32,6 +32,10 @@
 | [`REQ-HOUSE-025`](house.md#req-house-025--the-backend-gives-the-newest-tablet-image-to-each-tablet) | The backend gives the newest tablet image to each tablet | active | functional | P1 | sean |
 | [`REQ-HOUSE-026`](house.md#req-house-026--the-devices-page-shows-the-image-version-of-each-tablet) | The devices page shows the image version of each tablet | active | functional | P2 | sean |
 | [`REQ-HOUSE-027`](house.md#req-house-027--the-panel-accepts-a-renewed-site-certificate-with-no-restart) | The panel accepts a renewed site certificate with no restart | active | functional | P1 | sean |
+| [`REQ-HOUSE-028`](house.md#req-house-028--the-backend-keeps-a-register-of-the-netthings-tablets) | The backend keeps a register of the netthings tablets | active | functional | P2 | sean |
+| [`REQ-HOUSE-029`](house.md#req-house-029--the-devices-page-lists-each-tablet-with-a-label-and-flags) | The devices page lists each tablet, with a label and flags | active | functional | P2 | sean |
+| [`REQ-HOUSE-030`](house.md#req-house-030--the-backend-gives-the-flags-of-one-tablet-with-no-token) | The backend gives the flags of one tablet with no token | active | functional | P2 | sean |
+| [`REQ-HOUSE-031`](house.md#req-house-031--the-panel-reads-its-flags-at-the-start-and-each-hour) | The panel reads its flags at the start and each hour | active | functional | P2 | sean |
 
 ## Dependency graph
 
@@ -64,8 +68,13 @@ graph TD
   REQ_HOUSE_025["REQ-HOUSE-025<br/>The backend gives the newest tablet image to each tablet"]
   REQ_HOUSE_026["REQ-HOUSE-026<br/>The devices page shows the image version of each tablet"]
   REQ_HOUSE_027["REQ-HOUSE-027<br/>The panel accepts a renewed site certificate with no restart"]
+  REQ_HOUSE_028["REQ-HOUSE-028<br/>The backend keeps a register of the netthings tablets"]
+  REQ_HOUSE_029["REQ-HOUSE-029<br/>The devices page lists each tablet, with a label and flags"]
+  REQ_HOUSE_030["REQ-HOUSE-030<br/>The backend gives the flags of one tablet with no token"]
+  REQ_HOUSE_031["REQ-HOUSE-031<br/>The panel reads its flags at the start and each hour"]
   REQ_NETTHINGS_012["REQ-NETTHINGS-012<br/>The tablet can forget its Wi-Fi network"]
   REQ_NETTHINGS_013["REQ-NETTHINGS-013<br/>Only a signed tag release updates the tablets"]
+  REQ_NETTHINGS_018["REQ-NETTHINGS-018<br/>Each update check sends the tablet id and version"]
   REQ_HOUSE_003 -->|depends-on| REQ_HOUSE_002
   REQ_HOUSE_006 -->|depends-on| REQ_HOUSE_004
   REQ_HOUSE_011 -->|amended-by| REQ_HOUSE_013
@@ -86,15 +95,25 @@ graph TD
   REQ_HOUSE_024 -->|depends-on| REQ_NETTHINGS_012
   REQ_HOUSE_025 -->|depends-on| REQ_NETTHINGS_013
   REQ_HOUSE_026 -->|depends-on| REQ_HOUSE_025
+  REQ_HOUSE_028 -->|depends-on| REQ_NETTHINGS_018
+  REQ_HOUSE_028 -->|refines| REQ_HOUSE_026
+  REQ_HOUSE_029 -->|depends-on| REQ_HOUSE_028
+  REQ_HOUSE_029 -->|depends-on| REQ_HOUSE_007
+  REQ_HOUSE_030 -->|depends-on| REQ_HOUSE_029
+  REQ_HOUSE_031 -->|depends-on| REQ_HOUSE_030
 ```
 
 ## Derived reverse links
 
 - `REQ-HOUSE-002` — required-by REQ-HOUSE-003
 - `REQ-HOUSE-004` — required-by REQ-HOUSE-006
-- `REQ-HOUSE-007` — required-by REQ-HOUSE-015
+- `REQ-HOUSE-007` — required-by REQ-HOUSE-015, required-by REQ-HOUSE-029
 - `REQ-HOUSE-010` — required-by REQ-HOUSE-016
 - `REQ-HOUSE-011` — required-by REQ-HOUSE-012
 - `REQ-HOUSE-019` — required-by REQ-HOUSE-020
 - `REQ-HOUSE-022` — required-by REQ-HOUSE-023
 - `REQ-HOUSE-025` — required-by REQ-HOUSE-026
+- `REQ-HOUSE-026` — refined-by REQ-HOUSE-028
+- `REQ-HOUSE-028` — required-by REQ-HOUSE-029
+- `REQ-HOUSE-029` — required-by REQ-HOUSE-030
+- `REQ-HOUSE-030` — required-by REQ-HOUSE-031

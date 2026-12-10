@@ -8,12 +8,14 @@ import { createMock, MOCK_TICK_MS } from './mock';
 import { createNetthingsReleases } from './netthings';
 import { createReadingStore } from './readings';
 import { createSources } from './sources';
+import { createTabletStore } from './tablets';
 
 const env = readEnv();
 
 const db = openDatabase(env.dbPath);
 const readings = createReadingStore(db);
 const devices = createDeviceStore(db);
+const tablets = createTabletStore(db);
 
 // The mock data is in memory only, so it never mixes with real readings.
 let mock: ReturnType<typeof createReadingStore> | null = null;
@@ -42,6 +44,7 @@ const app = buildApp({
   config,
   readings,
   devices,
+  tablets,
   mock,
   sources,
   access,

@@ -190,6 +190,7 @@ check, so on that tablet only the first U-Boot copy can start.
 | `update-pending` | The version that the tablet installed and restarted for | `nt-update` |
 | `update-failed` | The versions whose trial boot failed, one on each line. The tablet does not install them again. | `nt-update` |
 | `update-off` | When the file is there, the tablet checks for no update | SSH |
+| `panel-flags.json` | The last good copy of the tablet's flags (REQ-HOUSE-031) | The panel |
 
 A long press (2 s) on the status corner of the panel opens the Wi-Fi
 setup. The setup also opens by itself when the tablet has no network.
@@ -235,7 +236,8 @@ SSH to it. The tablet gets each new release by itself
    plus a random time of up to 1 h. A trial boot does not check.
 2. A check is one GET of `<panel-url>/api/house/netthings/latest?format=text`.
    house-be gives the newest `netthings-vX.Y.Z` GitHub Release
-   (REQ-HOUSE-025). The tablet compares the version with its own (in RAM),
+   (REQ-HOUSE-025). The check sends `&id=<id>&version=<version>`, so the
+   devices page lists each tablet (REQ-NETTHINGS-018, REQ-HOUSE-028). The tablet compares the version with its own (in RAM),
    and stops when the version is not newer, or is in
    `/cfg/update-failed`.
 3. `nt-sig` checks the ed25519 signature of the statement (version, size,
@@ -328,6 +330,21 @@ with no FEL:
    then 3 s).
 3. The script erases `env`, `env-redund` and `kernel-b`, then restarts.
    kernel-a boots. Take the card out.
+
+## The register and the flags of each tablet
+
+Each tablet has an id: the last 4 hex digits of its Wi-Fi MAC address
+(the name `netthings-<id>`). Each update check sends the id and the
+version (REQ-NETTHINGS-018). The devices page of the house dashboard lists
+each tablet that checked in, with or without a token (REQ-HOUSE-028).
+
+On the devices page, Sean gives each tablet a label and flags
+(REQ-HOUSE-029). They are in the house-be database only, never in git: the
+repo is public. The panel reads its flags at the start and then each
+hour, over TLS that it checks (REQ-HOUSE-031). `nt-update` reads no flags,
+because busybox wget does not check the certificate. One image has all
+features: a flag only turns on code that is in the image. To add a flag,
+see the comment at the top of `apps/house/panel/src/flags.zig`.
 
 ## Power: after a power cut
 

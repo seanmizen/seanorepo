@@ -19,12 +19,14 @@ import {
   useAdmin,
   when,
 } from './api';
+import { Tablets } from './Tablets';
 
 /**
  * The devices and their tokens: pair a device, list the devices, revoke a
  * device. Each device has one token. The server keeps only its hash
  * (REQ-HOUSE-004), so this page shows the state of the token and never the
- * token.
+ * token. Under them: all netthings tablets, with or without a token
+ * (REQ-HOUSE-028).
  */
 const Devices = () => {
   const { data, error, reload } = useAdmin<{
@@ -212,6 +214,8 @@ const Devices = () => {
         getRowClassName={({ row }) => (row.revokedAt ? 'revoked' : '')}
         sx={{ '& .revoked': { color: 'text.disabled' } }}
       />
+
+      <Tablets />
     </>
   );
 };
