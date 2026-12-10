@@ -685,23 +685,29 @@ fn trains(c: Canvas, dash: *const model.Dashboard, st: State, y: i32, h: i32) vo
     const w: i32 = trains_w;
     c.fill(x, y, w, h, CARD);
     c.outline(x, y, w, h, EDGE);
-    var hb: [64]u8 = undefined;
-    const title = std.fmt.bufPrint(&hb, "Trains from {s}", .{t.station}) catch "Trains";
     const dim: u32 = if (old) STALE else DIM;
-    _ = c.text(fonts.t16, x + 10, y + 6, title, 1, dim);
-    if (old) {
-        var ub: [48]u8 = undefined;
-        const us = lastUpdated(&ub, t.departures_updated, dash.tz_offset_min);
-        _ = c.text(fonts.t16, x + w - 10 - cv.textWidth(fonts.t16, us, 1), y + 6, us, 1, WARN);
-    }
+    // The heading is t24, to read from across the room. Stale: the "last
+    // updated" line (t16) is at the right, so the station name gets the
+    // space that remains.
+    var ub: [48]u8 = undefined;
+    const us = if (old) lastUpdated(&ub, t.departures_updated, dash.tz_offset_min) else "";
+    const us_w = cv.textWidth(fonts.t16, us, 1);
+    const title_w = w - 20 - (if (old) us_w + 12 else 0);
+    const fit: usize = @intCast(@max(@divTrunc(title_w, fonts.t24.w) - 12, 1));
+    var hb: [64]u8 = undefined;
+    var sb: [40]u8 = undefined;
+    const title = std.fmt.bufPrint(&hb, "Trains from {s}", .{clip(&sb, t.station, @min(fit, sb.len))}) catch "Trains";
+    _ = c.text(fonts.t24, x + 10, y + 3, title, 1, dim);
+    if (old) _ = c.text(fonts.t16, x + w - 10 - us_w, y + 8, us, 1, WARN);
     const fg: u32 = if (old) STALE else TEXT;
     // Departed trains go, by the panel's clock: stale data can be hours old.
     // Stale: the booked times only (the expected times and statuses are out
     // of date), under a line that says so.
     const now_min: i32 = @intCast(@divTrunc(@mod(st.local_s, 86400), 60));
-    if (old) _ = c.text(fonts.t16, x + 10, y + 26, "Showing timetabled departures", 1, STALE);
-    const top: i32 = if (old) y + 46 else y + 26;
-    // 6 rows (5 when stale) under the room cards; more in the public view.
+    if (old) _ = c.text(fonts.t16, x + 10, y + 29, "Showing timetabled departures", 1, STALE);
+    const top: i32 = if (old) y + 47 else y + 29;
+    // 5 rows under the room cards, and more in the public view. The house
+    // config asks for 4 departures.
     const max_rows: i32 = @divTrunc(y + h - 4 - top, 24);
     var row: i32 = 0;
     for (t.departures) |dep| {
@@ -760,19 +766,33 @@ fn district(c: Canvas, dash: *const model.Dashboard, st: State, y: i32, h: i32) 
     const old = if (pg == 0) line_old or tube_old else tube_old;
     c.fill(x, y, w, h, CARD);
     c.outline(x, y, w, h, EDGE);
-    c.fill(x, y, w, 24, if (old) STALE_BG else DISTRICT);
-    var tb: [48]u8 = undefined;
-    const title = if (tube) |t| std.fmt.bufPrint(&tb, "District · {s}", .{t.station}) catch "District" else "District";
-    _ = c.text(fonts.t16, x + 8, y + 4, title, 1, if (old) STALE else 0xffffff);
+    c.fill(x, y, w, bar_h, if (old) STALE_BG else DISTRICT);
+    // The line name in t24, to read from across the room, then the station
+    // in t16, cut to end before the page dots.
+    const tc: u32 = if (old) STALE else 0xffffff;
+    const lw = c.text(fonts.t24, x + 8, y + 2, "District", 1, tc);
+    if (tube) |t| {
+        const sx = x + 8 + lw + 8;
+        const dots_x = x + w - 12 - @as(i32, @intCast(pages - 1)) * 9;
+        const fit = @divTrunc(dots_x - 8 - sx, fonts.t16.w);
+        var sb: [40]u8 = undefined;
+        if (fit >= 4) _ = c.text(fonts.t16, sx, y + 8, clip(&sb, t.station, @min(@as(usize, @intCast(fit)), sb.len)), 1, tc);
+    }
 
     // Page dots, top right, as on a room card.
     if (pages > 1) for (0..pages) |i| {
         const dx = x + w - 12 - @as(i32, @intCast(pages - 1 - i)) * 9;
-        if (i == pg) c.fill(dx, y + 10, 5, 5, if (old) STALE else 0xffffff) else c.outline(dx, y + 10, 5, 5, if (old) STALE else DOT_OFF);
+        if (i == pg) c.fill(dx, y + 12, 5, 5, if (old) STALE else 0xffffff) else c.outline(dx, y + 12, 5, 5, if (old) STALE else DOT_OFF);
     };
 
     if (pg == 0) districtStatus(c, dash, st, x, y, w, h) else districtDir(c, dash, st, tube.?.dirs[pg - 1], x, y, w, h);
 }
+
+/// The height of the District title bar: room for the t24 line name.
+const bar_h: i32 = 28;
+/// A direction line on District page 0: a t24 label, and a gap for the
+/// dotted line above it.
+const dir_h: i32 = 27;
 
 /// An empty page dot on the District green.
 const DOT_OFF: u32 = 0x8fc7a0;
@@ -792,8 +812,8 @@ fn districtStatus(c: Canvas, dash: *const model.Dashboard, st: State, x: i32, y:
     const dim: u32 = if (old) STALE else DIM;
 
     const dirs: []const model.TubeDir = if (tube) |t| t.dirs[0..@min(t.dirs.len, 2)] else &.{};
-    const dirs_y = y + h - 4 - @as(i32, @intCast(dirs.len)) * 19;
-    const ry: i32 = y + 29;
+    const dirs_y = y + h - 2 - @as(i32, @intCast(dirs.len)) * dir_h;
+    const ry: i32 = y + bar_h + 5;
     const per: usize = @intCast(@divTrunc(w - 16, 8));
     if (line) |l| {
         // TfL severity 10 = Good Service.
@@ -822,21 +842,26 @@ fn districtStatus(c: Canvas, dash: *const model.Dashboard, st: State, x: i32, y:
     }
 
     for (dirs, 0..) |d, i| {
-        const dy = dirs_y + @as(i32, @intCast(i)) * 19;
+        const dy = dirs_y + @as(i32, @intCast(i)) * dir_h;
         c.dotted(x + 8, dy - 2, w - 16, 2, GRID);
+        // The direction label in t24, to read from across the room. The
+        // times stay t16, on the same baseline, as the platform does in a
+        // departure row.
         var lb: [64]u8 = undefined;
         var cb: [24]u8 = undefined;
-        _ = c.text(fonts.t16, x + 8, dy + 1, clip(&cb, dirLabel(&lb, d), 16), 1, dim);
+        // 12 characters (the arrow is 3 bytes) end before the times.
+        _ = c.text(fonts.t24, x + 8, dy + 1, clip(&cb, dirLabel(&lb, d), 14), 1, dim);
+        const ty = dy + 6;
         // Right-aligned: "4  7  14 min". Live times have a small green
         // dot at the top right; timetable times have none.
         var tr: [3]Train = undefined;
         const nt = nextTrains(d, st.server_now, tube_old, false, &tr);
         if (nt == 0) {
-            _ = c.text(fonts.t16, x + w - 8 - 16, dy + 1, "--", 1, dim);
+            _ = c.text(fonts.t16, x + w - 8 - 16, ty, "--", 1, dim);
             continue;
         }
         var tx = x + w - 8 - 24;
-        _ = c.text(fonts.t16, tx, dy + 1, "min", 1, dim);
+        _ = c.text(fonts.t16, tx, ty, "min", 1, dim);
         tx -= 8;
         var k = nt;
         while (k > 0) {
@@ -845,8 +870,8 @@ fn districtStatus(c: Canvas, dash: *const model.Dashboard, st: State, x: i32, y:
             const ns = minutes(&nb, tr[k].at, st.server_now);
             const nw = cv.textWidth(fonts.t16, ns, 1);
             tx -= nw + 4;
-            _ = c.text(fonts.t16, tx, dy + 1, ns, 1, if (old) STALE else TEXT);
-            if (tr[k].live and !old) c.fill(tx + nw, dy + 2, 3, 3, GOOD);
+            _ = c.text(fonts.t16, tx, ty, ns, 1, if (old) STALE else TEXT);
+            if (tr[k].live and !old) c.fill(tx + nw, ty + 1, 3, 3, GOOD);
             tx -= 10;
         }
     }
@@ -861,12 +886,14 @@ fn districtDir(c: Canvas, dash: *const model.Dashboard, st: State, d: model.Tube
     const fg: u32 = if (old) STALE else TEXT;
     var lb: [64]u8 = undefined;
     var cb: [40]u8 = undefined;
-    _ = c.text(fonts.t16, x + 8, y + 29, clip(&cb, dirLabel(&lb, d), 34), 1, fg);
-    var top = y + 50;
+    // The direction label in t24, to read from across the room. 22
+    // characters fill the box (the arrow is 3 bytes).
+    _ = c.text(fonts.t24, x + 8, y + bar_h + 2, clip(&cb, dirLabel(&lb, d), 24), 1, fg);
+    var top = y + bar_h + 28;
     if (old) {
         var ub: [48]u8 = undefined;
-        _ = c.text(fonts.t16, x + 8, y + 47, lastUpdated(&ub, dash.transit.tube_updated, dash.tz_offset_min), 1, WARN);
-        top = y + 68;
+        _ = c.text(fonts.t16, x + 8, top - 2, lastUpdated(&ub, dash.transit.tube_updated, dash.tz_offset_min), 1, WARN);
+        top += 16;
     }
     var tr: [16]Train = undefined;
     const max_rows: usize = @intCast(std.math.clamp(@divTrunc(y + h - 4 - top, 24), 0, tr.len));
