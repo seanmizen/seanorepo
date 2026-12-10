@@ -47,6 +47,14 @@
 //!                                               F (/cfg/sensors.json) and
 //!                                               their history in F
 //!                                               (/cfg/sensor-history.bin)
+//!   house-panel --png out.png --screen phone    draw "Open on your phone"
+//!                                               (REQ-HOUSE-042)
+//!   house-panel --http-port N                   serve the web page on port N
+//!                                               (80. 0: no web page)
+//!   house-panel --serve-demo [--http-port N] [--url URL]
+//!                                               only the web page, with
+//!                                               made-up sensor readings and
+//!                                               the dashboard of URL (a PC)
 //!
 //! A tap on a room card shows that card's next metric, and a tap on the
 //! District box shows its next page (REQ-HOUSE-011). The auto button (top
@@ -79,6 +87,11 @@
 //! the step in --brightness-file and sets it at the start (REQ-HOUSE-033).
 //! With the tick box on, a tap gives full brightness for 30 s
 //! (REQ-HOUSE-039).
+//!
+//! The tablet serves a web page on port 80 (web.zig, REQ-HOUSE-040): the
+//! same view, live, and the sensor history as CSV. The server runs on its
+//! own thread. The menu row "Open on your phone" shows its address as a QR
+//! code (phone.zig, REQ-HOUSE-042).
 
 const std = @import("std");
 const linux = std.os.linux;
@@ -96,6 +109,12 @@ const bright = @import("brightness.zig");
 const sensors = @import("sensors.zig");
 const pairing = @import("pairing.zig");
 const sensor_screen = @import("sensor_screen.zig");
+const web = @import("web.zig");
+const hist = @import("history.zig");
+const phone = @import("phone.zig");
+
+/// The view as WebAssembly, gzip (build.zig makes it from src/wasm.zig).
+const wasm_gz = @embedFile("house-panel.wasm.gz");
 
 const fetch_every_s = 30;
 const rotate_s = 12;
@@ -154,6 +173,8 @@ const Data = struct {
     dash: model.Dashboard,
     /// Monotonic seconds when it was fetched.
     at: i64,
+    /// The JSON as the server sent it, for the web page (/api/view).
+    raw: []const u8,
 };
 
 pub fn main(init: std.process.Init) !void {
@@ -184,6 +205,8 @@ pub fn main(init: std.process.Init) !void {
     var demo_scroll: i32 = 0;
     var screen_demo: ?[]const u8 = null;
     var bench = false;
+    var http_port: u16 = web.default_port;
+    var serve_demo = false;
     // The image version, for the header (REQ-HOUSE-018). --version overrides
     // /etc/netthings-version (for a PC run or a PNG check).
     var ver_buf: [256]u8 = undefined;
@@ -255,6 +278,11 @@ pub fn main(init: std.process.Init) !void {
             screen_demo = args[i];
         } else if (std.mem.eql(u8, a, "--bench")) {
             bench = true;
+        } else if (i + 1 < args.len and std.mem.eql(u8, a, "--http-port")) {
+            i += 1;
+            http_port = std.fmt.parseInt(u16, args[i], 10) catch web.default_port;
+        } else if (std.mem.eql(u8, a, "--serve-demo")) {
+            serve_demo = true;
         } else if (i + 1 < args.len and std.mem.eql(u8, a, "--scroll")) {
             i += 1;
             demo_scroll = std.fmt.parseInt(i32, args[i], 10) catch 0;
@@ -272,6 +300,8 @@ pub fn main(init: std.process.Init) !void {
         try benchPong(gpa);
         return benchSnake(gpa);
     }
+
+    if (serve_demo) return serveDemo(gpa, &client, &src, http_port);
 
     if (png_out) |out| if (screen_demo) |which| {
         var pixels: [view.W * view.H]u32 = undefined;
@@ -313,6 +343,10 @@ pub fn main(init: std.process.Init) !void {
             // "menu-demo": seven rows, to see the scroll (REQ-HOUSE-044).
             if (std.mem.eql(u8, which, "menu-demo")) m.list = &menu.demo_entries;
             m.scrollTo(demo_scroll);
+            if (std.mem.eql(u8, which, "phone")) {
+                m.screen = .phone;
+                m.info.ip.set("192.0.2.10");
+            }
             if (std.mem.startsWith(u8, which, "brightness")) {
                 // "brightness:N": step N, 1 to 5 (the default is 4).
                 // "brightness:N:off": the tick box is off.
@@ -358,7 +392,50 @@ pub fn main(init: std.process.Init) !void {
         return;
     }
 
-    try runPanel(gpa, &client, &src, fb_path, version, best_file, flags_file, brightness_file, sensors_file, history_file);
+    try runPanel(gpa, &client, &src, fb_path, version, best_file, flags_file, brightness_file, sensors_file, history_file, http_port);
+}
+
+// ---- the web page (REQ-HOUSE-040) ------------------------------------------------
+
+/// Start the web server on its own thread. A port that is in use (or no
+/// right to use it) leaves the panel with no web page, and the panel goes on.
+fn startWeb(gpa: std.mem.Allocator, site: *web.Site, port: u16) void {
+    if (port == 0) return;
+    const fd = web.Server.listen(port) catch |err| {
+        std.debug.print("house-panel: web: port {d}: {s}\n", .{ port, @errorName(err) });
+        return;
+    };
+    const s = gpa.create(web.Server) catch return;
+    s.* = .{ .fd = fd, .site = site };
+    s.start() catch |err| {
+        std.debug.print("house-panel: web: thread: {s}\n", .{@errorName(err)});
+        return;
+    };
+    std.debug.print("house-panel: web page on port {d}\n", .{port});
+}
+
+/// Only the web page, on a PC: made-up sensor readings, and the dashboard
+/// of --url each fetch_every_s.
+fn serveDemo(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, port: u16) !void {
+    var fake: hist.Fake = .{};
+    var share: web.ViewShare = .{};
+    var site: web.Site = .{ .history = fake.history(), .view = &share, .wasm_gz = wasm_gz };
+    startWeb(gpa, &site, port);
+    while (true) {
+        if (fetch(gpa, client, src)) |d| {
+            var data = d;
+            share.put(data.raw, data.at);
+            data.arena.deinit();
+        } else |err| std.debug.print("house-panel: fetch failed: {s}\n", .{@errorName(err)});
+        sleepMs(fetch_every_s * 1000);
+    }
+}
+
+/// The `.local` name of the web page, from the file of the mDNS responder.
+fn localName(buf: *[64]u8) []const u8 {
+    var nb: [512]u8 = undefined;
+    for (phone.names_files) |f| if (readSmall(f, &nb)) |text| return phone.localName(text, buf);
+    return phone.default_name;
 }
 
 /// Time Snake frames on this machine, as benchPong does. A simple player
@@ -473,7 +550,7 @@ fn fetch(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source) !Data {
     _ = writeSmall("/tmp/hello-ok", "");
     sayHello(client, src);
     const dash = try std.json.parseFromSliceLeaky(model.Dashboard, a, aw.written(), .{ .ignore_unknown_fields = true });
-    return .{ .arena = arena, .dash = dash, .at = nowS() };
+    return .{ .arena = arena, .dash = dash, .at = nowS(), .raw = aw.written() };
 }
 
 /// Tell the server this tablet's LAN address and image version
@@ -1001,6 +1078,10 @@ const Hub = struct {
     /// The developer import: the next check, and a new import to show.
     next_import_ms: i64 = 0,
     imported: bool = false,
+    /// One more at each change of the store (a reading, a pairing, a
+    /// rename, a remove, an import, a delete): the web page gets a new
+    /// copy (sensors.Share).
+    rev: u32 = 0,
 
     const send_req = "/tmp/sensor-send.req";
     const send_result = "/tmp/sensor-send.result";
@@ -1077,6 +1158,7 @@ const Hub = struct {
             // The readings stay on the tablet (REQ-HOUSE-035): the log
             // has the name, not the values.
             h.store.record(idx, rep.?.reading, now_s, ip);
+            h.rev +%= 1;
             h.flush.dirty = true;
             h.awake[idx] = true;
             got = true;
@@ -1088,6 +1170,7 @@ const Hub = struct {
     /// The store changed (a pairing, a rename, a remove): write it now.
     /// The history of a removed sensor goes at the next history write.
     fn storeChanged(h: *Hub) void {
+        h.rev +%= 1;
         var b: [4096]u8 = undefined;
         var w: std.Io.Writer = .fixed(&b);
         h.store.save(&w) catch return;
@@ -1402,6 +1485,8 @@ fn openMenu(src: *const Source, version: []const u8, saved: bright.Saved, now_ms
     if (readSmall("/tmp/wifi-ip", &b)) |v| info.ip.set(v);
     if (readSmall("/tmp/wifi-ssid", &b)) |v| info.ssid.set(v);
     info.trains_only = src.auth == null;
+    var lb: [64]u8 = undefined;
+    info.local_name.set(localName(&lb));
     return menu.Menu.open(info, now_ms);
 }
 
@@ -1494,7 +1579,7 @@ fn writeAtomic(path: [:0]const u8, data: []const u8) bool {
     return true;
 }
 
-fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_path: [:0]const u8, version: []const u8, best_file: [:0]const u8, flags_file: [:0]const u8, brightness_file: [:0]const u8, sensors_file: [:0]const u8, history_file: [:0]const u8) !void {
+fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_path: [:0]const u8, version: []const u8, best_file: [:0]const u8, flags_file: [:0]const u8, brightness_file: [:0]const u8, sensors_file: [:0]const u8, history_file: [:0]const u8, http_port: u16) !void {
     const fb = try openFb(fb_path);
     // The screen brightness that this tablet keeps (REQ-HOUSE-033), and
     // full brightness for 30 s after a tap (REQ-HOUSE-039).
@@ -1554,6 +1639,19 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
     const hub = try gpa.create(Hub);
     hub.* = .{ .file = sensors_file, .hist_file = history_file };
     hub.init();
+    // The web page on port 80, on its own thread (REQ-HOUSE-040). It has
+    // the live view and the sensor history as CSV (REQ-HOUSE-041), from a
+    // copy of the store (sensors.Share) that the loop puts after each
+    // change. The sensors send their readings to their own port
+    // (sensors.port, 8780), which the loop polls: the two servers do not
+    // share a port or a thread.
+    var share: web.ViewShare = .{};
+    const store_share = try gpa.create(sensors.Share);
+    store_share.* = .{};
+    store_share.put(&hub.store);
+    var shared_rev = hub.rev;
+    var site: web.Site = .{ .history = store_share.history(), .view = &share, .wasm_gz = wasm_gz };
+    startWeb(gpa, &site, http_port);
     var sx: ?sensor_screen.Ui = null;
     var real_net: RealNet = .{};
     var merged: model.Dashboard = undefined;
@@ -1640,12 +1738,18 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
             hub.imported = false;
             dirty = true;
         }
+        // A new copy of the store for the web page.
+        if (hub.rev != shared_rev) {
+            shared_rev = hub.rev;
+            store_share.put(&hub.store);
+        }
 
         if (!off_home and now - last_try >= fetch_every_s) {
             last_try = now;
             if (fetch(gpa, client, src)) |d| {
                 if (data) |*old| old.arena.deinit();
                 data = d;
+                share.put(d.raw, d.at);
                 dirty = true;
             } else |err| std.debug.print("house-panel: fetch failed: {s}\n", .{@errorName(err)});
         }
@@ -1764,6 +1868,7 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
                     // (REQ-HOUSE-046).
                     if (x.cleared) {
                         x.cleared = false;
+                        hub.rev +%= 1;
                         hub.saveHistory(wall);
                         std.debug.print("house-panel: sensors: all readings deleted\n", .{});
                     }

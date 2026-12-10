@@ -860,6 +860,121 @@ the same for each house in the area, so they do not.
   - Demonstration — a PNG with `--screen brightness:N` and `--screen brightness:N:off`
 - **Relations:** depends-on REQ-HOUSE-033
 
+## REQ-HOUSE-040 — The tablet serves its live view on the home network
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1362
+- **Type:** functional
+- **Priority:** P1
+- **Statement:** While the house panel runs on a tablet, the house panel
+  shall serve a web page on port 80 (plain HTTP) that shows the same view
+  as the tablet screen, live, with the WebAssembly view (`wasm.zig`) and
+  the dashboard JSON that the panel drew last.
+- **Rationale:** A neighbour (or Sean) can see the tablet from a phone or
+  a laptop on the same home Wi-Fi, at `http://wall-tablet.local/` or at
+  the address of the tablet. The page has no access code: each device on
+  the home Wi-Fi can open it (Sean's decision). The server runs on its
+  own thread and serves one connection at a time. Each wait has a limit
+  of 5 s, and each connection a limit of 2 minutes. So a slow or stopped
+  phone never stops the drawing, and the fetch of the panel never stops
+  the page. The binary embeds the wasm as gzip (about 70 KB), so the
+  image needs no more files. The page asks for `/api/view` each 5 s, and
+  the header `X-Data-Age` gives the age of the data, so the page shows
+  the same status as the tablet.
+- **Verification:**
+  - Test — `apps/house/panel/src/web.zig` › "web: the page has the view, the downloads and the sentence about Not secure"
+  - Test — `apps/house/panel/src/web.zig` › "web: the view is the JSON of the panel, with its age"
+  - Test — `apps/house/panel/src/web.zig` › "web: the wasm is gzip, HEAD has no body, other methods and paths are refused"
+  - Test — `apps/house/panel/src/web.zig` › "web: an added route comes first and gets the body"
+  - Inspection — `apps/house/panel/src/main.zig` › `startWeb`, `runPanel`
+  - Demonstration — `house-panel --serve-demo --http-port 8089 --url URL`, then the page in a browser
+- **Relations:** none
+
+## REQ-HOUSE-041 — The tablet gives the sensor history as CSV
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1362
+- **Type:** functional
+- **Priority:** P1
+- **Statement:** When a person opens the download of one sensor or of all
+  sensors on the tablet's web page, the house panel shall send all the
+  readings that the tablet keeps for them as CSV, with the time in UTC
+  ISO 8601, the temperature in °C and the humidity in %.
+- **Rationale:** A neighbour can keep or chart the readings of their own
+  sensors. `/sensors/<id>.csv` has the header
+  `time,temperature_c,humidity_pct`. `/sensors.csv` has a `sensor` column
+  first, so the rows of two sensors stay apart. A missing value is an
+  empty field. The server reads the history in chunks with a time cursor,
+  and writes each chunk to the connection, so a long history needs no
+  more memory. The sensor store of the tablet gives the history through
+  the interface `History` (`history.zig`), from a copy of the store that
+  the main loop puts after each change (`sensors.Share`): one row for each
+  15-minute bucket with a value, for 48 hours (REQ-HOUSE-038). With no
+  sensors, the page says that there are no sensors.
+- **Verification:**
+  - Test — `apps/house/panel/src/history.zig` › "history: the CSV of one sensor"
+  - Test — `apps/house/panel/src/history.zig` › "history: the CSV of all sensors, an empty field for a missing value"
+  - Test — `apps/house/panel/src/history.zig` › "history: the CSV reads in chunks, with no reading twice"
+  - Test — `apps/house/panel/src/history.zig` › "history: UTC ISO 8601 times"
+  - Test — `apps/house/panel/src/web.zig` › "web: the CSV routes"
+  - Test — `apps/house/panel/src/sensors.zig` › "share: the web page reads a copy of the store, in chunks, oldest first"
+- **Relations:**
+  - depends-on REQ-HOUSE-040
+  - depends-on REQ-HOUSE-038
+
+## REQ-HOUSE-042 — The settings menu shows the page address as a QR code
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1362
+- **Type:** functional
+- **Priority:** P1
+- **Statement:** When a person taps "Open on your phone" in the settings
+  menu, the house panel shall show a QR code of `http://<address>/` (the
+  address of the tablet), with the `.local` name and the address under
+  it.
+- **Rationale:** Many Android phones do not open `.local` names, so the
+  code has the address. A phone camera opens it with no typing. The name
+  comes from the file of the mDNS responder (`/tmp/mdns-names`, then
+  `/tmp/mdns-name`). With no file, the name is `wall-tablet.local`. The
+  encoder (`qr.zig`) is small and has no dependency: byte mode, level M,
+  versions 1 to 5. It picks the mask with the same penalty count as
+  Nayuki's qrcodegen, and its modules agree with it. A tablet with no
+  Wi-Fi shows "This tablet is not on Wi-Fi." in place of the code.
+- **Verification:**
+  - Test — `apps/house/panel/src/qr.zig` › "qr: the same modules as a reference encoder, with the same mask"
+  - Test — `apps/house/panel/src/qr.zig` › "qr: the mask with the lowest penalty is the mask of the reference encoder"
+  - Test — `apps/house/panel/src/qr.zig` › "qr: Reed-Solomon of the standard's example (1-M, HELLO WORLD)"
+  - Test — `apps/house/panel/src/phone.zig` › "phone: the code on the screen is the address, and it fits"
+  - Test — `apps/house/panel/src/phone.zig` › "phone: the .local name from the names file"
+  - Test — `apps/house/panel/src/menu.zig` › "menu: Open on your phone shows the code, Close goes back"
+  - Demonstration — a PNG with `--screen phone`, read by a QR decoder
+- **Relations:**
+  - depends-on REQ-HOUSE-019
+  - depends-on REQ-HOUSE-040
+
+## REQ-HOUSE-043 — The tablet's web page sends nothing to the house server
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1362
+- **Type:** constraint
+- **Priority:** P1
+- **Statement:** The tablet's web page shall get all its data and files
+  from the tablet only.
+- **Rationale:** The page says that the data does not leave the home
+  network, so that must be true. The page has no external address: no
+  font, script or analytics from another server. The routes read only the
+  tablet's own data, and no route sends data to the house server. One
+  sentence on the page tells why the browser says "Not secure": the page
+  is only on the home network, and the data does not leave it.
+- **Verification:**
+  - Test — `apps/house/panel/src/web.zig` › "web: the page has the view, the downloads and the sentence about Not secure"
+  - Inspection — `apps/house/panel/src/web_page.html`
+- **Relations:** depends-on REQ-HOUSE-040
+
 ## REQ-HOUSE-044 — The settings menu scrolls, and the games are in one Games row
 
 - **Status:** active

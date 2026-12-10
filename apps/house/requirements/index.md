@@ -44,6 +44,10 @@
 | [`REQ-HOUSE-037`](house.md#req-house-037--the-sensors-screen-adds-renames-and-removes-sensors) | The Sensors screen adds, renames and removes sensors | active | functional | P1 | sean |
 | [`REQ-HOUSE-038`](house.md#req-house-038--sensor-history-goes-to-flash-at-most-once-each-5-minutes) | Sensor history goes to flash at most once each 5 minutes | active | constraint | P2 | sean |
 | [`REQ-HOUSE-039`](house.md#req-house-039--the-panel-goes-to-full-brightness-for-30-s-after-a-tap) | The panel goes to full brightness for 30 s after a tap | active | functional | P1 | sean |
+| [`REQ-HOUSE-040`](house.md#req-house-040--the-tablet-serves-its-live-view-on-the-home-network) | The tablet serves its live view on the home network | active | functional | P1 | sean |
+| [`REQ-HOUSE-041`](house.md#req-house-041--the-tablet-gives-the-sensor-history-as-csv) | The tablet gives the sensor history as CSV | active | functional | P1 | sean |
+| [`REQ-HOUSE-042`](house.md#req-house-042--the-settings-menu-shows-the-page-address-as-a-qr-code) | The settings menu shows the page address as a QR code | active | functional | P1 | sean |
+| [`REQ-HOUSE-043`](house.md#req-house-043--the-tablets-web-page-sends-nothing-to-the-house-server) | The tablet's web page sends nothing to the house server | active | constraint | P1 | sean |
 | [`REQ-HOUSE-044`](house.md#req-house-044--the-settings-menu-scrolls-and-the-games-are-in-one-games-row) | The settings menu scrolls, and the games are in one Games row | active | functional | P1 | sean |
 | [`REQ-HOUSE-045`](house.md#req-house-045--cards-that-show-the-same-metric-share-one-y-axis) | Cards that show the same metric share one y axis | active | functional | P1 | sean |
 | [`REQ-HOUSE-046`](house.md#req-house-046--the-sensors-screen-deletes-all-readings-on-the-tablet) | The Sensors screen deletes all readings on the tablet | active | functional | P2 | sean |
@@ -92,6 +96,10 @@ graph TD
   REQ_HOUSE_037["REQ-HOUSE-037<br/>The Sensors screen adds, renames and removes sensors"]
   REQ_HOUSE_038["REQ-HOUSE-038<br/>Sensor history goes to flash at most once each 5 minutes"]
   REQ_HOUSE_039["REQ-HOUSE-039<br/>The panel goes to full brightness for 30 s after a tap"]
+  REQ_HOUSE_040["REQ-HOUSE-040<br/>The tablet serves its live view on the home network"]
+  REQ_HOUSE_041["REQ-HOUSE-041<br/>The tablet gives the sensor history as CSV"]
+  REQ_HOUSE_042["REQ-HOUSE-042<br/>The settings menu shows the page address as a QR code"]
+  REQ_HOUSE_043["REQ-HOUSE-043<br/>The tablet's web page sends nothing to the house server"]
   REQ_HOUSE_044["REQ-HOUSE-044<br/>The settings menu scrolls, and the games are in one Games row"]
   REQ_HOUSE_045["REQ-HOUSE-045<br/>Cards that show the same metric share one y axis"]
   REQ_HOUSE_046["REQ-HOUSE-046<br/>The Sensors screen deletes all readings on the tablet"]
@@ -135,6 +143,11 @@ graph TD
   REQ_HOUSE_037 -->|depends-on| REQ_HOUSE_019
   REQ_HOUSE_038 -->|depends-on| REQ_HOUSE_034
   REQ_HOUSE_039 -->|depends-on| REQ_HOUSE_033
+  REQ_HOUSE_041 -->|depends-on| REQ_HOUSE_040
+  REQ_HOUSE_041 -->|depends-on| REQ_HOUSE_038
+  REQ_HOUSE_042 -->|depends-on| REQ_HOUSE_019
+  REQ_HOUSE_042 -->|depends-on| REQ_HOUSE_040
+  REQ_HOUSE_043 -->|depends-on| REQ_HOUSE_040
   REQ_HOUSE_044 -->|amends| REQ_HOUSE_019
   REQ_HOUSE_044 -->|depends-on| REQ_HOUSE_021
   REQ_HOUSE_045 -->|refines| REQ_HOUSE_017
@@ -150,7 +163,7 @@ graph TD
 - `REQ-HOUSE-010` — required-by REQ-HOUSE-016
 - `REQ-HOUSE-011` — required-by REQ-HOUSE-012
 - `REQ-HOUSE-017` — refined-by REQ-HOUSE-045
-- `REQ-HOUSE-019` — required-by REQ-HOUSE-020, required-by REQ-HOUSE-033, required-by REQ-HOUSE-037
+- `REQ-HOUSE-019` — required-by REQ-HOUSE-020, required-by REQ-HOUSE-033, required-by REQ-HOUSE-037, required-by REQ-HOUSE-042
 - `REQ-HOUSE-021` — required-by REQ-HOUSE-032, required-by REQ-HOUSE-044
 - `REQ-HOUSE-022` — required-by REQ-HOUSE-023
 - `REQ-HOUSE-025` — required-by REQ-HOUSE-026
@@ -162,4 +175,5 @@ graph TD
 - `REQ-HOUSE-033` — required-by REQ-HOUSE-039
 - `REQ-HOUSE-034` — required-by REQ-HOUSE-036, required-by REQ-HOUSE-038
 - `REQ-HOUSE-037` — required-by REQ-HOUSE-046
-- `REQ-HOUSE-038` — required-by REQ-HOUSE-047
+- `REQ-HOUSE-038` — required-by REQ-HOUSE-041, required-by REQ-HOUSE-047
+- `REQ-HOUSE-040` — required-by REQ-HOUSE-041, required-by REQ-HOUSE-042, required-by REQ-HOUSE-043
