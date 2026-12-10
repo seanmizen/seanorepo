@@ -71,7 +71,7 @@ fn pages(n: usize) usize {
 }
 
 fn renameRect(k: usize) Rect {
-    return .{ .x = 492, .y = rowRect(k).y + 16, .w = 136, .h = 44 };
+    return .{ .x = 440, .y = rowRect(k).y + 16, .w = 188, .h = 44 };
 }
 
 fn removeRect(k: usize) Rect {
@@ -246,7 +246,7 @@ pub fn ago(buf: []u8, now_s: i64, at_s: i64) []const u8 {
 pub fn draw(u: *const Ui, c: Canvas, now_ms: i64, now_s: i64, store: *const sensors.Store) void {
     switch (u.screen) {
         .list => drawList(u, c, now_s, store),
-        .rename => u.entry.draw(c, "Rename sensor", "", true, now_ms),
+        .rename => u.entry.draw(c, "Change label", pairing.name_hint, true, now_ms),
         .remove => drawRemove(u, c, store),
         .pair => if (u.pair) |*p| pairing.draw(p, c, now_ms, store),
     }
@@ -278,7 +278,7 @@ fn drawList(u: *const Ui, c: Canvas, now_s: i64, store: *const sensors.Store) vo
         const old = x.at_s == 0 or now_s - x.at_s > sensors.stale_s;
         // c.text, not ui.label: the line has a degree sign, and it fits.
         _ = c.text(fonts.t16, 26, r.y + 44, line, 1, if (old) WARN else DIM);
-        ui.button(c, renameRect(k), "Rename", ACCENT, u.isDown(renameRect(k)));
+        ui.button(c, renameRect(k), "Change label", ACCENT, u.isDown(renameRect(k)));
         ui.button(c, removeRect(k), "Remove", BAD, u.isDown(removeRect(k)));
     }
     if (np > 1) {
@@ -298,7 +298,7 @@ fn drawList(u: *const Ui, c: Canvas, now_s: i64, store: *const sensors.Store) vo
     }
     if (u.isDown(r)) c.fill(r.x, r.y, r.w, r.h - 1, KEY);
     _ = c.text(fonts.t32, 24, r.y + 10, "+ Add sensor", 1, ACCENT);
-    _ = c.text(fonts.t16, 26, r.y + 48, if (store.n == 0) "No sensors yet. Have the sensor and its back cover off." else "Have the sensor and its back cover off.", 1, DIM);
+    _ = c.text(fonts.t16, 26, r.y + 48, "You need to remove the back cover from the sensor.", 1, DIM);
 }
 
 fn drawRemove(u: *const Ui, c: Canvas, store: *const sensors.Store) void {
@@ -328,7 +328,7 @@ fn centre(r: Rect) [2]i32 {
     return .{ r.x + @divTrunc(r.w, 2), r.y + @divTrunc(r.h, 2) };
 }
 
-test "sensors screen: Add, Rename, Remove with a confirm step, Close" {
+test "sensors screen: Add, Change label, Remove with a confirm step, Close" {
     var store: sensors.Store = .{};
     var u = Ui.open(0);
     try testing.expectEqual(Action.add, tapAt(&u, centre(rowRect(0)), &store));

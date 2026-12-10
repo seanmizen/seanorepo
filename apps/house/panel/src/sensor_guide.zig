@@ -12,9 +12,9 @@
 //! between the front and the back show the way it turns), the flat tip of
 //! a screwdriver goes into the slot at the bottom of the back cover and
 //! levers it, the cover lifts from the bottom and comes off, then the
-//! inside with a red circle and a red arrow on the black button. Only the
-//! last frame has words, the caption under the
-//! animation. The result picture is faint until the last frame. The last
+//! inside with a red circle and a red arrow on the black button. The
+//! caption under the animation shows in each frame. Only the last frame
+//! adds "Tap to see the animation again." (REQ-HOUSE-032). The result picture is faint until the last frame. The last
 //! frame holds for 8 s, then the animation plays again. A tap on the
 //! screen (not on Close) plays it again at once.
 //!
@@ -55,6 +55,8 @@ pub const press_frame = n_frames - 1;
 
 /// The words under the animation, on the last frame only. Sean's words.
 pub const caption = "Remove the back cover of the sensor. Press the black button once.";
+/// The hint under the caption, on the last frame only.
+pub const again = "Tap to see the animation again.";
 /// The status line when the screen that opens the guide gives none.
 pub const default_status = "Find the button";
 
@@ -165,11 +167,9 @@ pub fn draw(g: *const Guide, c: Canvas, now_ms: i64) void {
     drawFrame(c, k, art_x, art_y);
     drawArrow(c, arrow_x, art_y + @divTrunc(size, 2));
     drawImage(c, art.data[art.result_offsets[0]..art.result_offsets[1]], result_size, result_x, result_y, k != press_frame);
-    if (k != press_frame) return;
     const n = drawCaption(c);
     if (g.holding(now_ms)) {
-        const h = "Tap to see it again.";
-        _ = c.text(fonts.t16, art_x, caption_y + n * line_h + 6, h, 1, DIM);
+        _ = c.text(fonts.t16, art_x, caption_y + n * line_h + 6, again, 1, DIM);
     }
 }
 
@@ -297,26 +297,31 @@ test "sensor guide: each image fills its square, row by row" {
     try expectFills(art.data[art.result_offsets[0]..art.result_offsets[1]], result_size);
 }
 
-test "sensor guide: the screen fits, and only the last frame has the red marks and the words" {
+test "sensor guide: the screen fits, the words show in each frame, and only the last frame has the red marks and the hint" {
     var pixels: [W * H]u32 = undefined;
     const c: Canvas = .{ .pixels = &pixels, .width = W, .height = H, .stride = W };
     try std.testing.expect(art_x >= 0 and result_x + result_size <= W);
     try std.testing.expect(caption_y + 2 * line_h + 6 + 16 <= H);
     var g = Guide.open(0);
-    const below = pixels[@intCast(caption_y * W)..];
+    const words_at = pixels[@intCast(caption_y * W)..@intCast((caption_y + 2 * line_h) * W)];
+    const hint_at = pixels[@intCast((caption_y + 2 * line_h) * W)..];
     for (0..press_frame) |k| {
         draw(&g, c, frameStart(k));
         var red: usize = 0;
         for (pixels[@intCast(art_y * W)..@intCast((art_y + size) * W)]) |p| red += @intFromBool(p == RED);
         try std.testing.expectEqual(0, red);
-        // No words under the animation.
-        for (below) |p| try std.testing.expectEqual(BG, p);
+        // The words, and no hint.
+        var n: usize = 0;
+        for (words_at) |p| n += @intFromBool(p == TEXT);
+        try std.testing.expect(n > 500);
+        for (hint_at) |p| try std.testing.expectEqual(BG, p);
     }
+    const below = hint_at;
     draw(&g, c, frameStart(press_frame));
     var red: usize = 0;
     for (pixels[@intCast(art_y * W)..@intCast((art_y + size) * W)]) |p| red += @intFromBool(p == RED);
     try std.testing.expect(red > 500);
-    var words: usize = 0;
-    for (below) |p| words += @intFromBool(p == TEXT);
-    try std.testing.expect(words > 500);
+    var hint: usize = 0;
+    for (below) |p| hint += @intFromBool(p == DIM);
+    try std.testing.expect(hint > 100);
 }

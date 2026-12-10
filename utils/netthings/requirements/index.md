@@ -25,6 +25,7 @@
 | [`REQ-NETTHINGS-005`](netthings.md#req-netthings-005--each-tablet-answers-mdns-for-its-name-with-a-static-responder) | Each tablet answers mDNS for its name, with a static responder | active | functional | P2 | sean |
 | [`REQ-NETTHINGS-019`](netthings.md#req-netthings-019--the-image-joins-a-sensors-setup-network-and-comes-back) | The image joins a sensor's setup network and comes back | active | functional | P1 | sean |
 | [`REQ-NETTHINGS-020`](netthings.md#req-netthings-020--a-tablet-takes-a-free-mdns-name-when-an-other-device-has-its-name) | A tablet takes a free mDNS name when an other device has its name | active | functional | P2 | sean |
+| [`REQ-NETTHINGS-021`](netthings.md#req-netthings-021--the-tablet-keeps-the-log-of-its-last-start-up-in-cfg) | The tablet keeps the log of its last start-up in /cfg | active | functional | P2 | sean |
 
 ## Dependency graph
 
@@ -50,6 +51,7 @@ graph TD
   REQ_NETTHINGS_018["REQ-NETTHINGS-018<br/>Each update check sends the tablet id and version"]
   REQ_NETTHINGS_019["REQ-NETTHINGS-019<br/>The image joins a sensor's setup network and comes back"]
   REQ_NETTHINGS_020["REQ-NETTHINGS-020<br/>A tablet takes a free mDNS name when an other device has its name"]
+  REQ_NETTHINGS_021["REQ-NETTHINGS-021<br/>The tablet keeps the log of its last start-up in /cfg"]
   REQ_NETTHINGS_006 -->|refines| REQ_NETTHINGS_004
   REQ_NETTHINGS_012 -->|refines| REQ_NETTHINGS_001
   REQ_NETTHINGS_013 -->|depends-on| REQ_NETTHINGS_007
@@ -61,11 +63,12 @@ graph TD
   REQ_NETTHINGS_005 -->|refines| REQ_NETTHINGS_003
   REQ_NETTHINGS_019 -->|refines| REQ_NETTHINGS_012
   REQ_NETTHINGS_020 -->|refines| REQ_NETTHINGS_005
+  REQ_NETTHINGS_021 -->|depends-on| REQ_NETTHINGS_001
 ```
 
 ## Derived reverse links
 
-- `REQ-NETTHINGS-001` — refined-by REQ-NETTHINGS-012
+- `REQ-NETTHINGS-001` — refined-by REQ-NETTHINGS-012, required-by REQ-NETTHINGS-021
 - `REQ-NETTHINGS-003` — refined-by REQ-NETTHINGS-005
 - `REQ-NETTHINGS-004` — refined-by REQ-NETTHINGS-006, refined-by REQ-NETTHINGS-015, refined-by REQ-NETTHINGS-016, refined-by REQ-NETTHINGS-017
 - `REQ-NETTHINGS-007` — required-by REQ-NETTHINGS-013

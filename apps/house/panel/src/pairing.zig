@@ -9,9 +9,10 @@
 //!    the sensor's setup network, sends the requests of
 //!    `sensors.rpcPair` (the home Wi-Fi, and the webhooks to the tablet),
 //!    then joins the home Wi-Fi again.
-//! 3. naming: the name, "Sensor <N>" or the name typed on the keyboard.
+//! 3. naming: "Which room is this sensor in?". The name starts as "Kitchen".
 //! 4. waiting: until the first reading comes on the home network.
-//! 5. done: "Done. Put the back cover on.", with the reading.
+//! 5. done: "Done. The sensor is paired - you may put it back together
+//!    now.", a note about "SET" on the sensor's screen, and the reading.
 //!
 //! The network steps are behind `Net`, so the tests use a fake network.
 //! This file has no I/O: main.zig gives the touch events, the time and a
@@ -47,8 +48,9 @@ pub const not_found_ms: i64 = 4 * 60 * 1000;
 /// The setup script ends in about a minute. After this time with no end,
 /// the panel stops waiting for it.
 pub const setup_limit_ms: i64 = 150 * 1000;
-/// "No reading yet" after this time on the waiting screen.
-pub const no_reading_ms: i64 = 3 * 60 * 1000;
+/// "Press the black button once more." after this time on the waiting
+/// screen. The waiting goes on.
+pub const no_reading_ms: i64 = 30 * 1000;
 
 /// The tap area of Close (REQ-HOUSE-021).
 pub const hit_close: Rect = .{ .x = 640, .y = 0, .w = 160, .h = 56 };
@@ -107,11 +109,13 @@ pub const Progress = struct {
     home: ?bool = null,
     home_ip: sensors.Ip = .{},
 
-    /// The sensor took the requests. A failure of the last one only
-    /// counts as taken (see sensors.pair_last).
+    /// The sensor took the requests. A failure from WiFi.SetConfig on
+    /// (the sensor may leave its setup network, or start again, before
+    /// the answer) counts as taken (see sensors.pair_wifi).
     pub fn took(p: Progress) bool {
         if (p.sent and !p.failed) return true;
-        return p.failed_line == sensors.pair_last;
+        const n = p.failed_line orelse return false;
+        return n >= sensors.pair_wifi and n <= sensors.pair_last;
     }
 
     pub fn parse(text: []const u8) Progress {
@@ -139,6 +143,29 @@ pub const Phase = enum { no_wifi, scanning, connecting, naming, waiting, done, h
 pub const Status = enum { scanning, not_found, connect_failed };
 
 pub const Action = enum { none, close };
+
+/// The done screen (Sean's words).
+pub const done_title = "Done. The sensor is paired - you may put it back together now.";
+pub const done_note = "The sensor may still have \"SET\" on the screen. Don't worry about this! We are paired with it. Its screen will update soon.";
+
+/// Text in centred lines of at most `max_w` pixels, broken at spaces.
+/// Returns the number of lines.
+fn wrapped(c: Canvas, f: anytype, y: i32, text: []const u8, max_w: i32, line_h: i32, col: u32) i32 {
+    var rest: []const u8 = text;
+    var n: i32 = 0;
+    while (rest.len > 0) : (n += 1) {
+        var end = rest.len;
+        while (cv.textWidth(f, rest[0..end], 1) > max_w) {
+            end = std.mem.lastIndexOfScalar(u8, rest[0 .. end - 1], ' ') orelse break;
+        }
+        centred(c, f, y + n * line_h, rest[0..end], col);
+        rest = std.mem.trimStart(u8, rest[end..], " ");
+    }
+    return n;
+}
+
+/// The line under the name field.
+pub const name_hint = "Type the room name. For example: Bedroom.";
 
 /// A name on the on-screen keyboard. Pairing and "Rename sensor" use it.
 pub const NameEntry = struct {
@@ -217,9 +244,7 @@ pub const NameEntry = struct {
         _ = c.text(fonts.t16, f.x + 10, f.y + 4, "Name", 1, DIM);
         const x = f.x + 10 + ui.label(c, fonts.t24, f.x + 10, f.y + 22, e.text.get(), f.w - 40, TEXT, true);
         if (@mod(@divTrunc(now_ms, 500), 2) == 0) c.fill(x + 1, f.y + 22, 2, 24, ACCENT);
-        var hb: [64]u8 = undefined;
-        const count = std.fmt.bufPrint(&hb, "{s} At most {d} characters.", .{ hint, sensors.max_name }) catch hint;
-        _ = c.text(fonts.t16, 26, 148, count, 1, DIM);
+        _ = c.text(fonts.t16, 26, 148, hint, 1, DIM);
         e.kb.draw(c, e.down, e.at);
     }
 };
@@ -333,11 +358,10 @@ pub const Pairing = struct {
             p.next_scan_ms = now_ms;
             return;
         }
-        var nb: [32]u8 = undefined;
         // The webhooks have the address from before the setup. When the
         // tablet came back with another one, hook_ip differs, and the
         // panel sends the new one at the next visit (REQ-HOUSE-036).
-        const i = store.add(p.id, store.defaultName(&nb), p.tablet_ip.get()) orelse {
+        const i = store.add(p.id, store.defaultName(), p.tablet_ip.get()) orelse {
             p.phase = .home_fail;
             return;
         };
@@ -415,7 +439,7 @@ pub fn draw(p: *const Pairing, c: Canvas, now_ms: i64, store: *const sensors.Sto
     switch (p.phase) {
         .scanning => drawScanning(p, c, now_ms),
         .connecting => drawConnecting(p, c, now_ms),
-        .naming => p.entry.draw(c, "Name the sensor", "Type a name, or keep this one.", false, now_ms),
+        .naming => p.entry.draw(c, "Which room is this sensor in?", name_hint, false, now_ms),
         .waiting => drawWaiting(p, c, now_ms),
         .done => drawDone(p, c, store),
         .home_fail => drawMessage(p, c, "The tablet could not join your Wi-Fi again.", "Open Settings, then Wi-Fi, and join your network.", BAD),
@@ -464,10 +488,9 @@ fn drawConnecting(p: *const Pairing, c: Canvas, now_ms: i64) void {
 
 fn drawWaiting(p: *const Pairing, c: Canvas, now_ms: i64) void {
     header(p, c, true);
+    centred(c, fonts.t32, 140, "Waiting for the first reading...", TEXT);
     if (now_ms - p.wait_ms >= no_reading_ms) {
-        centred(c, fonts.t24, 170, "No reading yet. Press the black button once more.", WARN);
-    } else {
-        centred(c, fonts.t32, 160, "Waiting for the first reading...", TEXT);
+        centred(c, fonts.t24, 190, "Try pressing the black button once more.", WARN);
     }
     waitBar(c, 230, now_ms - p.wait_ms);
     centred(c, fonts.t16, 260, "The sensor is set up. Its first reading comes over your Wi-Fi.", DIM);
@@ -475,13 +498,18 @@ fn drawWaiting(p: *const Pairing, c: Canvas, now_ms: i64) void {
 
 fn drawDone(p: *const Pairing, c: Canvas, store: *const sensors.Store) void {
     header(p, c, true);
-    centred(c, fonts.t32, 90, "Done. Put the back cover on.", GOOD);
+    const title_y = 66;
+    const n = wrapped(c, fonts.t32, title_y, done_title, W - 64, 40, GOOD);
+    const note_y = title_y + n * 40 + 10;
+    const m = wrapped(c, fonts.t24, note_y, done_note, W - 96, 30, DIM);
+    // The name and the reading, under the words.
+    const y = note_y + m * 30 + 14;
     if (p.index < store.n) {
         const x = &store.items[p.index];
-        centred(c, fonts.t24, 150, x.name.get(), TEXT);
+        centred(c, fonts.t24, y, x.name.get(), TEXT);
         var b: [64]u8 = undefined;
         const t = readingText(&b, x.last);
-        _ = c.text(fonts.t32, @divTrunc(W - cv.textWidth(fonts.t32, t, 2), 2), 196, t, 2, TEXT);
+        _ = c.text(fonts.t32, @divTrunc(W - cv.textWidth(fonts.t32, t, 1), 2), y + 34, t, 1, TEXT);
     }
     ui.button(c, btn_done, "Done", GOOD, p.isDown(btn_done));
 }
@@ -599,13 +627,13 @@ test "pairing: found, set up, named, first reading, done" {
     try testing.expect(p.phase == .naming);
     try testing.expect(p.changed);
     try testing.expectEqual(@as(usize, 1), store.n);
-    try testing.expectEqualStrings("Sensor 1", p.entry.text.get());
-    // Type " x" after the default name, and save.
-    p.entry.text.set("Kitchen");
+    try testing.expectEqualStrings("Kitchen", p.entry.text.get());
+    // Type another name, and save.
+    p.entry.text.set("Bedroom");
     p.press(700, 20);
     try testing.expectEqual(Action.none, p.release(700, 20, 9500, &store));
     try testing.expect(p.phase == .waiting);
-    try testing.expectEqualStrings("Kitchen", store.items[0].name.get());
+    try testing.expectEqualStrings("Bedroom", store.items[0].name.get());
     p.tick(10_000, 110, &store, f.net());
     try testing.expect(p.phase == .waiting);
     store.record(0, .{ .t = 21.4, .h = 48 }, 111, "10.0.0.9");
@@ -646,6 +674,9 @@ test "pairing: the sensor fails to connect: back to the scan, and the try again 
     f.progress = "joined\n" ++ info_ed ++ "fail send 5\nhome ok 10.0.0.5\n";
     p.tick(80_000, 80, &store, f.net());
     try testing.expect(p.phase == .naming and store.n == 1);
+    // No answer to the reboot: also not a failure.
+    try testing.expect(Progress.parse("joined\nfail send 6\nhome ok 10.0.0.5\n").took());
+    try testing.expect(!Progress.parse("joined\nfail send 4\nhome ok 10.0.0.5\n").took());
 }
 
 test "pairing: the tablet cannot join its Wi-Fi again, or the setup never ends" {

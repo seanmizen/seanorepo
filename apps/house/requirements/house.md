@@ -655,9 +655,10 @@ the same for each house in the area, so they do not.
   the bottom of the back cover and levers it, and the cover lifts from
   that edge and comes off. The cover has the same size and outline as
   the case. The last frame has a red circle and a
-  red arrow on the button. Only the last frame has words, under the
-  animation: "Remove the back cover of the sensor. Press the black
-  button once." (Sean's words). The picture on the right shows "SEt" and
+  red arrow on the button. Each frame has words, under the animation:
+  "Remove the back cover of the sensor. Press the black button once."
+  Only the last frame adds "Tap to see the animation again." (Sean's
+  words). The picture on the right shows "SEt" and
   "AP", as the real display does after the press: "do this, then you
   see this". The picture is faint until the last frame. The status line
   at the top is a parameter, so a pairing screen can show its state
@@ -668,7 +669,7 @@ the same for each house in the area, so they do not.
 - **Verification:**
   - Test — `apps/house/panel/src/sensor_guide.zig` › "sensor guide: key frames 1.2 s, the frames between them less, the last frame 8 s, then again"
   - Test — `apps/house/panel/src/sensor_guide.zig` › "sensor guide: a tap plays it again from frame 1, Close closes"
-  - Test — `apps/house/panel/src/sensor_guide.zig` › "sensor guide: the screen fits, and only the last frame has the red marks and the words"
+  - Test — `apps/house/panel/src/sensor_guide.zig` › "sensor guide: the screen fits, the words show in each frame, and only the last frame has the red marks and the hint"
   - Demonstration — a PNG with `--screen sensor-guide:N`, N from 1 to 11
 - **Relations:** depends-on REQ-HOUSE-021
 
@@ -712,13 +713,20 @@ the same for each house in the area, so they do not.
   give the sensor the home Wi-Fi and the tablet's address, join the home
   Wi-Fi again, ask for a name, and then show the first reading.
 - **Rationale:** A neighbour must add a sensor with no help and no app.
-  The last screen says "Done. Put the back cover on." over the reading.
+  The last screen says "Done. The sensor is paired - you may put it
+  back together now." over the reading, with a note that the sensor can
+  still show "SET" for a short time.
   The screens use plain words only. The status line says "Scanning for
   your sensor...", over the sensor guide (REQ-HOUSE-032). After 4 minutes
   with no sensor it says "Sensor not found. Press the black button once
   more." and the scan goes on. Close stops it. A failed connection goes
-  back to the scan. The default name is "Sensor <N>". A tablet keeps up
-  to 12 sensors. `apps/house/panel/SHELLY.md` gives the requests and the
+  back to the scan. The last setup request restarts the sensor
+  (`Shelly.Reboot`), because the sensor joins the home Wi-Fi only after a
+  restart. Without it, a second press of the black button was necessary.
+  The name screen asks "Which room is this sensor in?". The default name
+  is always "Kitchen". If no reading comes in 30 s, the waiting screen
+  also says "Try pressing the black button once more."
+  A tablet keeps up to 12 sensors. `apps/house/panel/SHELLY.md` gives the requests and the
   sources.
 - **Verification:**
   - Test — `apps/house/panel/src/pairing.zig` › "pairing: no sensor in 4 minutes is \"not found\", and the scan goes on"
@@ -781,7 +789,7 @@ the same for each house in the area, so they do not.
 - **Type:** functional
 - **Priority:** P1
 - **Statement:** The Sensors row of the settings menu shall open a screen
-  that lists the tablet's sensors with Rename and Remove, and "Add
+  that lists the tablet's sensors with Change label and Remove, and "Add
   sensor", where Remove asks "Remove <name>?" with Cancel and Remove.
 - **Rationale:** The menu has no room for three more rows, so one row
   opens a screen. Remove has a confirm step, as "Forget network" has
@@ -791,7 +799,7 @@ the same for each house in the area, so they do not.
   cards show the group. A tap on them, or auto mode, shows the next group.
   The list shows 4 sensors on each page.
 - **Verification:**
-  - Test — `apps/house/panel/src/sensor_screen.zig` › "sensors screen: Add, Rename, Remove with a confirm step, Close"
+  - Test — `apps/house/panel/src/sensor_screen.zig` › "sensors screen: Add, Change label, Remove with a confirm step, Close"
   - Test — `apps/house/panel/src/view.zig` › "more rooms than fit: groups of 3 cards, a pager, and auto mode shows each group"
   - Test — `apps/house/panel/src/sensor_screen.zig` › "sensors screen: the rows fit, a full store has no Add, idle only on the list"
   - Test — `apps/house/panel/src/sensors.zig` › "store: the file keeps names, ids and addresses; a bad file gives no sensors"

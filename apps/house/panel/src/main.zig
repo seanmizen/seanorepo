@@ -36,7 +36,7 @@
 //!                                               flag show-id)
 //!   house-panel --png out.png --screen sensors|sensors-empty|sensors-many|sensor-rename|sensor-remove
 //!                                               draw the Sensors screen
-//!   house-panel --png out.png --screen pair-scanning|pair-not-found|pair-connecting|pair-name|pair-waiting|pair-done|pair-failed|pair-no-wifi
+//!   house-panel --png out.png --screen pair-scanning|pair-not-found|pair-connecting|pair-name|pair-waiting|pair-waiting-long|pair-done|pair-failed|pair-no-wifi
 //!                                               draw a screen of "Add sensor"
 //!   house-panel --png out.png --screen panel-sensors:N[:G]
 //!                                               the panel with N demo sensors
@@ -1260,9 +1260,13 @@ fn demoSensors(c: cv.Canvas, which: []const u8, version: []const u8) bool {
         p.progress.joined = true;
     } else if (std.mem.eql(u8, ph, "name")) {
         p.phase = .naming;
-        p.entry = pairing.NameEntry.init("Sensor 2");
+        p.entry = pairing.NameEntry.init(store.defaultName());
     } else if (std.mem.eql(u8, ph, "waiting")) {
         p.phase = .waiting;
+    } else if (std.mem.eql(u8, ph, "waiting-long")) {
+        // No reading after 31 s.
+        p.phase = .waiting;
+        p.wait_ms = 2400 - 31_000;
     } else if (std.mem.eql(u8, ph, "done")) {
         p.phase = .done;
         p.index = 0;

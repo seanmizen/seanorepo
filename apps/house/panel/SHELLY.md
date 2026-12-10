@@ -35,6 +35,11 @@ real sensor checks the items under "Not sure".
    `t=${status["temperature:0"].tC}&h=${ev.rh}`.
 5. `WiFi.SetConfig` with the home network and password of the tablet (from
    `/etc/wpa.conf`).
+6. `Shelly.Reboot`. In the first hardware test (firmware 1.4.5), the
+   sensor took `WiFi.SetConfig` but stayed on its setup network, and then
+   slept. A second press of the black button started it again, and it
+   joined the home network at once. The answer to `WiFi.SetConfig` has
+   `restart_required`, so the tablet restarts the sensor each time.
 
 The setup network stays on until the first reading comes on the home
 network. Then the sensor is awake, and the panel sends
@@ -82,8 +87,11 @@ base).
 - That the `${status[...]}` tokens work in a webhook URL on this device.
   If they do not, the URL holds the token text, and the panel keeps the
   other value from the last reading (`Store.record`).
-- That `WiFi.SetConfig` answers before the sensor leaves the setup network.
-  The panel accepts a missing answer to this last request only.
+- That `WiFi.SetConfig` and `Shelly.Reboot` answer before the sensor
+  leaves the setup network. The panel accepts a missing answer to these
+  two requests only. Then the first reading decides.
+- That one press is now enough: after `Shelly.Reboot`, the sensor joins
+  the home network and sends a reading with no second press.
 - That the sensor sends a reading by itself when it joins the home network
   in setup mode. If not, the waiting screen asks for one more press of the
   black button, and that press makes a report.

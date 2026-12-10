@@ -194,6 +194,8 @@ check, so on that tablet only the first U-Boot copy can start.
 | `panel-brightness` | The screen brightness step, 1 to 5 (REQ-HOUSE-033). With no file, the kernel default stays. | The panel (Settings, Brightness) |
 | `sensors.json` | The tablet's own sensors: ids, names, the tablet address in their webhooks (REQ-HOUSE-034) | The panel, only on a change |
 | `sensor-history.bin` | 48 h of sensor readings (REQ-HOUSE-038) | The panel, at most once each 5 minutes |
+| `last-boot.log` | The kernel log and the end of the panel log of this start, at most 64 KB (REQ-NETTHINGS-021) | init, once, 60 s after the start |
+| `prev-boot.log` | `last-boot.log` of the start before. It can show why a tablet turned off or restarted. | init, a move before the write of `last-boot.log` |
 
 A long press (2 s) on the status corner of the panel opens the Wi-Fi
 setup. The setup also opens by itself when the tablet has no network.

@@ -21,7 +21,7 @@ same `view.zig` as WebAssembly, so both show the same pixels.
 | `src/sensor_guide.zig` | The animation that shows where the sensor pairing button is. |
 | `src/sensors.zig` | The tablet's own sensors: the store, the history, the readings, the Shelly requests. |
 | `src/pairing.zig` | "Add sensor": the pairing steps and their screens. |
-| `src/sensor_screen.zig` | The Sensors screen: the list, Rename, Remove. |
+| `src/sensor_screen.zig` | The Sensors screen: the list, Change label, Remove. |
 | `src/sensor_guide_art.*` | The frames of the guide, made by `tools/svg2zig.mjs` from `art/`. Do not edit. |
 | `src/main.zig` | The tablet: fetch, framebuffer, touch, the main loop. |
 | `src/wasm.zig` | The web page: the view as WebAssembly exports. |
@@ -216,10 +216,11 @@ for less (`frame_ms`):
 11. The same view with no cover, a red circle and a red arrow on the
     black button.
 
-Only frame 11 has words, under the animation: "Remove the back cover of
-the sensor. Press the black button once." The art has no text labels.
-Frame 11 stays for 8 s, then the animation plays again. A tap plays it
-again at once. Close goes back.
+Each frame has the words under the animation: "Remove the back cover of
+the sensor. Press the black button once." Only frame 11 adds "Tap to see
+the animation again." The art has no text labels. Frame 11 stays for
+8 s, then the animation plays again. A tap plays it again at once. Close
+goes back.
 "Add sensor" shows the guide, with its status line at the top. The WASM
 view does not have it.
 
@@ -248,7 +249,9 @@ A neighbour adds Shelly H&T Gen3 thermometers from the tablet, with no app
 about a sensor goes to the house server. `SHELLY.md` has the Shelly API
 that the panel uses, with links, and what the hardware test must check.
 
-Settings, then Sensors, shows the sensors, each with Rename and Remove.
+Settings, then Sensors, shows the sensors, each with Change label and
+Remove. Under "+ Add sensor": "You need to remove the back cover from the
+sensor."
 Remove asks `Remove <name>?` (Cancel, Remove). "+ Add sensor" starts the
 pairing:
 
@@ -260,10 +263,15 @@ pairing:
    sensor's setup network, sends the requests, and joins the home Wi-Fi
    again. The tablet is off the home Wi-Fi for up to a minute. The panel
    fetches nothing in this time, and the screen has no Close.
-3. "Name the sensor": "Sensor <N>", or a name from the keyboard.
-4. "Waiting for the first reading...". After 3 minutes: "No reading yet.
-   Press the black button once more."
-5. "Done. Put the back cover on.", with the reading.
+   The last request restarts the sensor (`Shelly.Reboot`): the sensor
+   joins the home Wi-Fi only after a restart.
+3. "Which room is this sensor in?". The field starts with "Kitchen".
+   Under the field: "Type the room name. For example: Bedroom."
+4. "Waiting for the first reading...". After 30 s it also says "Try
+   pressing the black button once more." The waiting goes on.
+5. "Done. The sensor is paired - you may put it back together now.",
+   under it a note that the sensor can still show "SET" for a short
+   time, then the reading.
 
 A tablet keeps up to 12 sensors. One sensor gets one wide card. More
 sensors get cards in a row, 3 at a time, so that each card stays

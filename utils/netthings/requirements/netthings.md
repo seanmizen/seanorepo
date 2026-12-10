@@ -402,3 +402,21 @@ settings on its NAND. One script installs a tablet from a PC.
   - Test — `utils/netthings/mdnsd-nt/src/main.zig` › "a third tablet takes wall-tablet-3 (REQ-NETTHINGS-020)"
   - Test — `utils/netthings/mdnsd-nt/src/main.zig` › "two tablets probe wall-tablet at the same time: the larger address keeps it (REQ-NETTHINGS-020)"
 - **Relations:** refines REQ-NETTHINGS-005
+
+## REQ-NETTHINGS-021 — The tablet keeps the log of its last start-up in /cfg
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1367
+- **Type:** functional
+- **Priority:** P2
+- **Statement:** At 60 s after a start, the netthings image shall move
+  `/cfg/last-boot.log` to `/cfg/prev-boot.log` and write the log of the
+  start (at most 64 KB) to `/cfg/last-boot.log`.
+- **Rationale:** The kernel log is in RAM only. After a power-off, it is gone. A
+  tablet once turned off with no known cause. With this file, the next
+  start can show what happened. One small write at each start does not
+  wear the NAND.
+- **Verification:**
+  - Inspection — `utils/netthings/initramfs/init` › "The log of this start-up"
+- **Relations:** depends-on REQ-NETTHINGS-001

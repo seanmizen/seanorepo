@@ -20,6 +20,9 @@
 const std = @import("std");
 const model = @import("model.zig");
 
+/// The default name of a new sensor.
+pub const default_name = "Kitchen";
+
 /// The most sensors of one tablet. The panel shows 3 cards in a row
 /// (view.max_rooms), and pages through the rest (REQ-HOUSE-037).
 pub const max_sensors = 12;
@@ -140,15 +143,10 @@ pub const Store = struct {
         return s.n >= max_sensors;
     }
 
-    /// "Sensor <N>": the smallest N from 1 that no sensor has as its name.
-    pub fn defaultName(s: *const Store, buf: []u8) []const u8 {
-        var k: usize = 1;
-        while (true) : (k += 1) {
-            const name = std.fmt.bufPrint(buf, "Sensor {d}", .{k}) catch return "Sensor";
-            for (s.items[0..s.n]) |*x| {
-                if (x.name.eql(name)) break;
-            } else return name;
-        }
+    /// The default name of a new sensor: always "Kitchen" (Sean's choice).
+    /// The neighbour types the room on the name screen (REQ-HOUSE-034).
+    pub fn defaultName(_: *const Store) []const u8 {
+        return default_name;
     }
 
     /// Add a sensor, or update the one with this id (a second pairing of
@@ -491,14 +489,20 @@ fn hooks(w: *std.Io.Writer, tablet_ip: []const u8, id: [id_len]u8, first: u32) !
 /// 1. Shelly.GetDeviceInfo: the answer gives the MAC, to check the id.
 /// 2. Webhook.DeleteAll, then a webhook for temperature.change and one for
 ///    humidity.change: the sensor sends each change to the tablet.
-/// 3. WiFi.SetConfig: the home network of the tablet. The sensor joins it
-///    about 1 s later. Its setup network stays on until the first reading
-///    comes on the home network (see `rpcRebind`).
-/// The line of the last pairing request (WiFi.SetConfig). The sensor may
-/// leave the setup network before its answer comes, so a failure of this
-/// line only is not a failure: the first reading on the home network
-/// shows that the setup worked.
-pub const pair_last: u32 = 5;
+/// 3. WiFi.SetConfig: the home network of the tablet. Its setup network
+///    stays on until the first reading comes on the home network (see
+///    `rpcRebind`).
+/// 4. Shelly.Reboot: the H&T Gen3 (firmware 1.4.5) takes WiFi.SetConfig,
+///    answers `restart_required`, and does not join the home network until
+///    it starts again. Without the reboot, the pairing needs a second press
+///    of the black button (REQ-HOUSE-034).
+/// The line of WiFi.SetConfig. The sensor may leave the setup network
+/// before an answer comes from this line or a later one, so a failure of
+/// these lines only is not a failure: the first reading on the home
+/// network shows that the setup worked.
+pub const pair_wifi: u32 = 5;
+/// The line of the last pairing request (Shelly.Reboot).
+pub const pair_last: u32 = 6;
 
 pub fn rpcPair(w: *std.Io.Writer, tablet_ip: []const u8, id: [id_len]u8, ssid: []const u8, pass: []const u8) !void {
     try rpc(w, 1, "Shelly.GetDeviceInfo", null);
@@ -510,7 +514,8 @@ pub fn rpcPair(w: *std.Io.Writer, tablet_ip: []const u8, id: [id_len]u8, ssid: [
     try pw.writeAll(",\"pass\":");
     try std.json.Stringify.value(pass, .{}, &pw);
     try pw.writeAll(",\"enable\":true,\"ipv4mode\":\"dhcp\"}}}");
-    try rpc(w, pair_last, "WiFi.SetConfig", pw.buffered());
+    try rpc(w, pair_wifi, "WiFi.SetConfig", pw.buffered());
+    try rpc(w, pair_last, "Shelly.Reboot", null);
 }
 
 /// The requests for a sensor on the home network while it is awake: new
@@ -616,11 +621,11 @@ const id_b = parseId("A8032AB636ED").?;
 
 test "store: default names, add, the same sensor again, rename, remove" {
     var s: Store = .{};
-    var nb: [32]u8 = undefined;
-    try testing.expectEqualStrings("Sensor 1", s.defaultName(&nb));
-    try testing.expectEqual(@as(?usize, 0), s.add(id_a, s.defaultName(&nb), "10.0.0.5"));
-    try testing.expectEqualStrings("Sensor 2", s.defaultName(&nb));
+    try testing.expectEqualStrings("Kitchen", s.defaultName());
+    try testing.expectEqual(@as(?usize, 0), s.add(id_a, "Sensor 1", "10.0.0.5"));
     try testing.expectEqual(@as(?usize, 1), s.add(id_b, "Kitchen", "10.0.0.5"));
+    // Always "Kitchen", also when a sensor has that name.
+    try testing.expectEqualStrings("Kitchen", s.defaultName());
     try testing.expectEqualStrings("a8032ab636ed", &s.items[1].id);
     // A second pairing of the same sensor keeps its name.
     s.items[0].ap_off = true;
@@ -635,7 +640,7 @@ test "store: default names, add, the same sensor again, rename, remove" {
     s.remove(0);
     try testing.expectEqual(@as(usize, 1), s.n);
     try testing.expectEqualStrings("Bedroom 2", s.items[0].name.get());
-    try testing.expectEqualStrings("Sensor 1", s.defaultName(&nb));
+    try testing.expectEqualStrings("Kitchen", s.defaultName());
     var k: usize = 1;
     while (!s.full()) : (k += 1) {
         var ib: [12]u8 = undefined;
@@ -787,7 +792,9 @@ test "rpc: the pairing requests, one JSON request on each line" {
             try testing.expectEqualStrings("pa ss\\", sta.get("pass").?.string);
         }
     }
-    try testing.expectEqual(@as(usize, 5), n);
+    try testing.expectEqual(@as(usize, pair_last), n);
+    try testing.expectEqualStrings("WiFi.SetConfig", methods[pair_wifi - 1]);
+    try testing.expectEqualStrings("Shelly.Reboot", methods[pair_last - 1]);
     try testing.expectEqualStrings("Shelly.GetDeviceInfo", methods[0]);
     try testing.expectEqualStrings("Webhook.DeleteAll", methods[1]);
     try testing.expectEqualStrings("WiFi.SetConfig", methods[4]);
