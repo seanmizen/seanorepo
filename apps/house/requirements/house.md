@@ -632,3 +632,28 @@ the same for each house in the area, so they do not.
   - Test — `apps/house/panel/src/view.zig` › "the tablet id shows at the bottom right only with the flag"
   - Inspection — `apps/house/panel/src/main.zig` › `TabletConfig`
 - **Relations:** depends-on REQ-HOUSE-030
+
+## REQ-HOUSE-032 — The panel shows where the sensor pairing button is
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1350
+- **Type:** functional
+- **Priority:** P2
+- **Statement:** When the sensor guide screen opens or gets a tap, the
+  house panel shall show 4 frames of about 1.2 s each, from the front of
+  the Shelly H&T Gen3 to its pairing button (SW1), and then hold on the
+  last frame.
+- **Rationale:** The last frame has a red circle and a red arrow on SW1.
+  SW1 is inside the case, above the USB-C socket, under the
+  battery cover. A person does not find it with no help. The "Add sensor"
+  flow uses this screen later. The art is original flat cartoon art, with
+  no photo and no brand mark. The panel embeds it as runs of palette
+  indexes, so `zig build` needs no SVG tool. The tablet binary grows by
+  about 70 KB.
+- **Verification:**
+  - Test — `apps/house/panel/src/sensor_guide.zig` › "sensor guide: frames 1 to 4 at 1.2 s each, then frame 4 stays"
+  - Test — `apps/house/panel/src/sensor_guide.zig` › "sensor guide: a tap plays it again from frame 1, Close closes"
+  - Test — `apps/house/panel/src/sensor_guide.zig` › "sensor guide: the screen fits, and the last frame has the red marks"
+  - Demonstration — a PNG with `--screen sensor-guide:N`, N from 1 to 4
+- **Relations:** depends-on REQ-HOUSE-021
