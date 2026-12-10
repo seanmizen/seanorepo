@@ -362,11 +362,11 @@ the same for each house in the area, so they do not.
   finger. With no touch for 2 minutes, the menu goes back to the panel.
 - **Verification:**
   - Test — `apps/house/panel/src/menu.zig` › "menu: each row opens its item, Close closes"
-  - Test — `apps/house/panel/src/menu.zig` › "menu: the rows fit on the screen"
   - Demonstration — a PNG with `--screen menu` and `--screen about`
 - **Relations:**
   - amends REQ-HOUSE-018
   - amended-by REQ-HOUSE-022
+  - amended-by REQ-HOUSE-044
 
 ## REQ-HOUSE-020 — Two-player Pong on the panel
 
@@ -727,3 +727,39 @@ the same for each house in the area, so they do not.
   - Inspection — `apps/house/panel/src/main.zig` › `runPanel` (the boost at the top of the main loop), `Backlight`
   - Demonstration — a PNG with `--screen brightness:N` and `--screen brightness:N:off`
 - **Relations:** depends-on REQ-HOUSE-033
+
+## REQ-HOUSE-044 — The settings menu scrolls, and the games are in one Games row
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1368
+- **Type:** functional
+- **Priority:** P1
+- **Statement:** When the rows of the settings menu are longer than the
+  screen, the house panel shall scroll the rows with a finger drag, show a
+  part of the next row at the bottom edge, and show a thin scrollbar at
+  the right edge.
+- **Rationale:** Sean: "cog menu should scroll. make it clear to users
+  that it can scroll." More rows come (Sensors, Open on your phone). The
+  rows are 78 px high and the list is 424 px high, so 5.4 rows show. A
+  person sees the cut row at the bottom and knows that there is more
+  below. The last row is "Games", with the second line "Pong, Snake". A
+  tap on it opens a Games screen with one row for each game. A finger that moves more than 12 px scrolls and opens nothing. A
+  smaller move is a tap. The scroll stops at the first row and at the last
+  row. The scrollbar shows only when the rows do not fit. Its length shows
+  the part of the rows on the screen, and its place shows the scroll. Pong
+  and Snake are in one row, so the games do not push the settings down.
+  The Games screen has Close at the top right (REQ-HOUSE-021), and Close
+  goes back to the menu at the same scroll. The order is Wi-Fi,
+  Brightness, the new rows, About, then Games. A new row is one line in
+  `entries` (`menu.zig`).
+- **Verification:**
+  - Test — `apps/house/panel/src/menu.zig` › "menu: a small move is a tap, a drag scrolls and is not a tap (REQ-HOUSE-044)"
+  - Test — `apps/house/panel/src/menu.zig` › "menu: the scroll stops at the top and at the bottom (REQ-HOUSE-044)"
+  - Test — `apps/house/panel/src/menu.zig` › "menu: the screen shows a part of a row at the bottom edge (REQ-HOUSE-044)"
+  - Test — `apps/house/panel/src/menu.zig` › "menu: the scrollbar shows only with more rows than fit, its length and place show the scroll (REQ-HOUSE-044)"
+  - Test — `apps/house/panel/src/menu.zig` › "menu: Games is the last row, its hint names each game, and Close goes back (REQ-HOUSE-044)"
+  - Demonstration — a PNG with `--screen menu`, `--screen menu-demo` (7 rows), `--screen menu-demo --scroll 9999` and `--screen games`
+- **Relations:**
+  - amends REQ-HOUSE-019
+  - depends-on REQ-HOUSE-021
