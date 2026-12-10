@@ -420,3 +420,27 @@ settings on its NAND. One script installs a tablet from a PC.
 - **Verification:**
   - Inspection — `utils/netthings/initramfs/init` › "The log of this start-up"
 - **Relations:** depends-on REQ-NETTHINGS-001
+
+## REQ-NETTHINGS-022 — The tablet sets its clock from a Date header when it is more than 60 s off
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1344
+- **Type:** functional
+- **Priority:** P2
+- **Statement:** At each DHCP bind and at each update check, when the
+  `Date` header of a good web server answer is more than 60 s from the
+  clock, the netthings tablet shall set the clock and the RTC
+  (`hwclock -w`) to the header time. A missing or bad header, or a header
+  before 2026, is not a good answer and changes nothing.
+- **Rationale:** The RTC keeps the time on the battery, and Android can
+  leave a wrong time in it. Before, the tablet set the clock only when
+  the year was before 2026, so a clock that was 23 h fast stayed wrong.
+  A wrong clock makes TLS certificates "not yet valid" or "expired", and
+  gives wrong log and update times. The RTC write makes the next boot
+  start with the correct time.
+- **Verification:**
+  - Test — `utils/netthings/tools/test-nt-clock.sh`
+  - Test — `utils/netthings/tools/test-nt-update.sh` (each check runs nt-clock)
+  - Demonstration — on a tablet, `date -s` 1 day ahead, restart Wi-Fi, see the correct time
+- **Relations:** refines REQ-NETTHINGS-015

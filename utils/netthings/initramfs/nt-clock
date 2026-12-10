@@ -1,0 +1,45 @@
+#!/bin/sh
+# nt-clock: set the clock from the Date header of a web server
+# (REQ-NETTHINGS-022). udhcpc.script runs it at each DHCP bind, and
+# nt-update runs it at each update check.
+#
+# The RTC keeps the time on the battery. Android can leave a wrong time in
+# the RTC, and a wrong clock makes TLS certificates "not yet valid" or
+# "expired". When the clock is more than 60 s from the Date header, this
+# script sets the clock and writes it to the RTC (hwclock -w), so that the
+# next boot starts with the correct time. A missing or bad header changes
+# nothing. The request is plain HTTP: busybox wget does not verify
+# certificates, and a wrong clock can make TLS fail.
+#
+# NT_CLOCK_URL changes the server. The PC test (tools/test-nt-clock.sh)
+# sets it.
+URL=${NT_CLOCK_URL:-http://seanmizen.com/}
+FMT='%d %b %Y %H:%M:%S GMT'
+MAX_OFF_S=60
+# 2026-01-01T00:00Z. A header before this time is bad.
+MIN_S=1767225600
+
+say() {
+	echo "nt-clock: $*"
+	echo "[nt-clock] $*" 2>/dev/null > /dev/kmsg
+}
+
+# The header: "Date: Thu, 10 Dec 2026 12:00:00 GMT". Keep the part after
+# the day name.
+d=$(wget -S -q -T 10 -O /dev/null "$URL" 2>&1 | tr -d '\r' | sed -n 's/^ *[Dd][Aa][Tt][Ee]: *[A-Za-z]*, *//p' | head -n 1)
+[ -n "$d" ] || { say "no Date header from $URL: no change"; exit 1; }
+echo "$d" | grep -qE '^[0-3][0-9] (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{4} [0-2][0-9]:[0-5][0-9]:[0-6][0-9] GMT$' ||
+	{ say "bad Date header ($d): no change"; exit 1; }
+t=$(date -u -D "$FMT" -d "$d" +%s 2>/dev/null)
+case $t in '' | *[!0-9]*) say "bad Date header ($d): no change"; exit 1 ;; esac
+[ "$t" -ge $MIN_S ] || { say "Date header before 2026 ($d): no change"; exit 1; }
+now=$(date -u +%s)
+off=$((t - now))
+[ $off -lt 0 ] && off=$((0 - off))
+[ $off -gt $MAX_OFF_S ] || exit 0
+if ! date -u -D "$FMT" -s "$d" >/dev/null; then
+	say "FAIL: the clock was ${off} s off, and date -s failed"
+	exit 1
+fi
+hwclock -w -u 2>/dev/null || say "FAIL: hwclock -w failed: the RTC keeps the old time"
+say "clock set: $d (it was ${off} s off)"

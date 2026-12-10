@@ -24,12 +24,13 @@
 # The file /cfg/update-off stops all updates on this tablet.
 #
 # NT_ROOT is a prefix for each path, NT_NAND the NAND functions, NT_SIG the
-# signature program, and NT_REBOOT the restart command. The PC test
-# (tools/test-nt-update.sh) sets them.
+# signature program, NT_REBOOT the restart command, and NT_CLOCK the clock
+# program (nt-clock). The PC test (tools/test-nt-update.sh) sets them.
 R=${NT_ROOT:-}
 NAND=${NT_NAND:-/bin/nt-nand}
 SIG=${NT_SIG:-/bin/nt-sig}
 REBOOT=${NT_REBOOT:-reboot}
+CLOCK=${NT_CLOCK:-/bin/nt-clock}
 KEY=$R/etc/netthings-update.pub
 CFG=$R/cfg
 FAILED=$CFG/update-failed
@@ -214,6 +215,9 @@ check1() {
 }
 
 check() {
+	# The clock first: a wrong clock gives wrong log times
+	# (REQ-NETTHINGS-022). nt-clock changes nothing when it fails.
+	[ -x "$CLOCK" ] && "$CLOCK" >/dev/null 2>&1
 	lock || { say "another update runs now: no check"; return 1; }
 	check1
 	rc=$?

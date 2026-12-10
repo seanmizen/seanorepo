@@ -10,13 +10,9 @@ bound|renew)
 	: > /etc/resolv.conf; for d in $dns; do echo "nameserver $d" >> /etc/resolv.conf; done
 	echo "$ip" > /tmp/wifi-ip
 	(
-	# The clock: the RTC keeps it on the battery. A clock before 2026 makes
-	# every TLS certificate "not yet valid", so set it from the Date header
-	# of a web server (plain HTTP).
-	if [ "$(date +%Y)" -lt 2026 ]; then
-		d=$(wget -S -q -T 10 -O /dev/null http://seanmizen.com/ 2>&1 | sed -n 's/^ *Date: [A-Za-z]*, //p' | head -n 1)
-		[ -n "$d" ] && date -u -s "$d" -D "%d %b %Y %H:%M:%S GMT" >/dev/null && echo "[udhcpc] clock set: $d" > /dev/kmsg
-	fi
+	# The clock: set it from the Date header of a web server when it is
+	# more than 60 s off, and write it to the RTC (REQ-NETTHINGS-022).
+	/bin/nt-clock >/dev/null 2>&1
 	# The panel's server answers: the health check sends nothing secret
 	# (busybox wget does not verify the certificate). The panel itself
 	# sends the token, over TLS that it verifies.
