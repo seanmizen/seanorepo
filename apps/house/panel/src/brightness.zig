@@ -110,8 +110,6 @@ pub fn draw(c: Canvas, step: u8, pressed: ?u8) void {
     _ = c.text(fonts.t24, box_x0, y, "Dimmer", 1, DIM);
     const b = "Brighter";
     _ = c.text(fonts.t24, W - box_x0 - cv.textWidth(fonts.t24, b, 1), y, b, 1, DIM);
-    const k = "The tablet keeps this setting after a restart.";
-    _ = c.text(fonts.t16, @divTrunc(W - cv.textWidth(fonts.t16, k, 1), 2), H - 48, k, 1, DIM);
 }
 
 // ---- tests ----------------------------------------------------------------------
