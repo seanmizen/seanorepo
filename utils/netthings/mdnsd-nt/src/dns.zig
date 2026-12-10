@@ -190,7 +190,7 @@ pub const Writer = struct {
         try w.put32(ttl);
         const at = w.len;
         try w.put16(0);
-        w.counts[@intFromEnum(s)] += 1;
+        w.counts[@backingInt(s)] += 1;
         return at;
     }
 

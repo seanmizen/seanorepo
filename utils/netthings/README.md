@@ -409,18 +409,31 @@ keeps the step in `/cfg/panel-brightness` and sets it at the start.
 
 ## Find a tablet (mDNS)
 
-Each tablet answers mDNS for `<name>.local` and announces `_ssh._tcp`
-(REQ-NETTHINGS-005). The responder is `mdnsd-nt`, a static Zig program.
+Each tablet answers mDNS for two names (REQ-NETTHINGS-005):
+
+- `<name>.local` (for example `netthings-aaaa.local`), with `_ssh._tcp`.
+  Sean uses this name.
+- `wall-tablet.local`, with `_http._tcp` on port 80. Neighbours use this
+  name. The tablet announces `_http._tcp` only while a program listens on
+  TCP port 80, so a browser finds no service before the tablet has a web
+  page.
+
+The responder is `mdnsd-nt`, a static Zig program.
 
 ```bash
 ssh root@netthings-aaaa.local     # macOS, Linux with avahi/nss-mdns, Windows 10+
 dns-sd -B _ssh._tcp               # macOS: list the tablets
 avahi-browse -rt _ssh._tcp        # Linux: list the tablets, with addresses
+avahi-browse -rt _http._tcp       # Linux: list the tablet web pages
 ```
 
-If an other device has the name, the tablet uses `<name>-2` (then `-3`, and
-so on). The name in use is in `/tmp/mdns-name` on the tablet, and the log
-is `/tmp/mdns.log`. From a second tablet, `mdnsd-nt -q <name>.local` and
+Each name probes by itself (REQ-NETTHINGS-020). If an other device has a name, the tablet uses
+`<name>-2` (then `-3`, and so on) for that name only. Two tablets on one
+network are `wall-tablet.local` and `wall-tablet-2.local`. The names in use
+are in `/tmp/mdns-names` on the tablet, one line for each name that passed
+its probes: `<name> <name in use>`, for example `wall-tablet wall-tablet-2`.
+The panel can read this file to show the real name. The log is
+`/tmp/mdns.log`. From a second tablet, `mdnsd-nt -q <name>.local` and
 `mdnsd-nt -b _ssh._tcp` send one question and show the answers.
 
 WSL in NAT mode gets no mDNS. From WSL, use the Windows side
