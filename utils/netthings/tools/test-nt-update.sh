@@ -36,6 +36,8 @@ for a in wget sha256sum hexdump sed grep stat cut wc head tr date mkdir rm cat s
 done
 for a in flash_erase nandwrite nanddump; do printf '#!/bin/sh\nexit 0\n' > "$T/bin/$a"; chmod +x "$T/bin/$a"; done
 printf '#!/bin/sh\necho reboot >> "%s/rebooted"\n' "$T" > "$T/bin/reboot"; chmod +x "$T/bin/reboot"
+# The clock program (nt-clock): a stub that records each run.
+printf '#!/bin/sh\necho clock >> "%s/clock"\n' "$T" > "$T/bin/nt-clock"; chmod +x "$T/bin/nt-clock"
 
 # ---- the stub NAND: one file for each partition ---------------------------
 mkdir -p "$T/nand"
@@ -90,7 +92,7 @@ fresh() {
 	rm -f "$T/nand/"* "$T/rebooted"
 	echo old-a > "$T/nand/kernel-a"; echo env > "$T/nand/env"; echo env > "$T/nand/env-redund"
 }
-nt() { env -i PATH="$T/bin:/usr/bin:/bin" NT_ROOT="$T/root" NT_NAND="$T/nand.sh" NT_SIG="$T/sig/bin/nt-sig" NT_REBOOT="$T/bin/reboot" "$BB" sh "$N/initramfs/nt-update" "$@"; }
+nt() { env -i PATH="$T/bin:/usr/bin:/bin" NT_ROOT="$T/root" NT_NAND="$T/nand.sh" NT_SIG="$T/sig/bin/nt-sig" NT_REBOOT="$T/bin/reboot" NT_CLOCK="$T/bin/nt-clock" "$BB" sh "$N/initramfs/nt-update" "$@"; }
 # out ARGS: the output of nt-update. Its exit code does not count (pipefail).
 out() { nt "$@" 2>&1 || true; }
 no_write() { [ ! -e "$T/nand/kernel-b" ] && [ ! -e "$T/nand/log" ] && [ ! -e "$T/rebooted" ] && [ ! -e "$T/root/cfg/update-pending" ]; }
@@ -106,6 +108,8 @@ expect "no key passes (updates are off)" 'nt selftest >/dev/null'
 echo "no update"
 fresh; echo "version none" > "$T/srv/api/house/netthings/latest"
 expect "no release: no write" 'nt check >/dev/null && no_write'
+rm -f "$T/clock"; out check >/dev/null
+expect "each check runs nt-clock (REQ-NETTHINGS-022)" '[ "$(cat "$T/clock" 2>/dev/null)" = clock ]'
 fresh; manifest v0.1.3
 expect "an older version: no write" 'out check | grep -q "not newer" && no_write'
 fresh; manifest v0.1.4

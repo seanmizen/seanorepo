@@ -26,12 +26,12 @@ cp /tmp/bb/usr/bin/busybox $R/bin/busybox
 for a in sh ash mount umount mkdir cat echo ls sleep grep sort tr setsid modprobe insmod rmmod lsmod dmesg ip ifconfig \
 	udhcpc ps kill uname head tail vi wc cut sed awk find dd hexdump free top reboot poweroff mknod chmod ln cp mv rm \
 	date watch clear telnetd nc wget route hostname watchdog rmdir sync md5sum stat seq pidof mkfifo cmp \
-	df du touch timeout base64 sha256sum; do
+	df du touch timeout base64 sha256sum hwclock; do
 	ln -sf busybox $R/bin/$a
 done
 ln -sf ../bin/busybox $R/sbin/modprobe; ln -sf ../bin/busybox $R/sbin/insmod; ln -sf ../bin/busybox $R/sbin/udhcpc
 cp /n/initramfs/init $R/init && chmod +x $R/init
-for f in wifi-apply wifi-forget sensor-net nt-install nt-nand nt-promote nt-bootscr nt-update; do cp /n/initramfs/$f $R/bin/$f && chmod +x $R/bin/$f; done
+for f in wifi-apply wifi-forget sensor-net nt-install nt-nand nt-promote nt-bootscr nt-update nt-clock; do cp /n/initramfs/$f $R/bin/$f && chmod +x $R/bin/$f; done
 cp /n/initramfs/modules-load /n/initramfs/bootmap-times $R/etc/
 mkdir -p $R/usr/share/udhcpc && cp /n/initramfs/udhcpc.script $R/usr/share/udhcpc/default.script && chmod +x $R/usr/share/udhcpc/default.script
 cp /o/bin/house-panel /o/bin/bootmapd-nt /o/bin/nt-sig /o/bin/mdnsd-nt $R/bin/ && chmod +x $R/bin/house-panel $R/bin/bootmapd-nt $R/bin/nt-sig $R/bin/mdnsd-nt

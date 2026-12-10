@@ -249,6 +249,20 @@ boot of kernel-a, `nt-bootscr` writes it to `script-redund` and then to
 change to `boot.cmd` over FEL (`uboot/fel-nandboot.cmd`) before it goes to
 a tablet: a bad boot script stops each later boot.
 
+## The clock
+
+The RTC keeps the time on the battery. At each DHCP bind and at each
+update check, `nt-clock` reads the `Date` header of `http://seanmizen.com/`.
+When the clock is more than 60 s off, it sets the clock and writes it to
+the RTC (`hwclock -w`). A missing or bad header changes nothing
+(REQ-NETTHINGS-022). Test it on the PC:
+
+```bash
+tools/test-nt-clock.sh
+```
+
+It needs `busybox` and `python3`.
+
 ## Updates the tablet gets by itself
 
 A tablet in another house is behind that house's router, so Sean cannot
