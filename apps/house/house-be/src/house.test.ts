@@ -674,13 +674,21 @@ describe('web dashboard readings (REQ-HOUSE-015)', () => {
 // ---- netthings tablet updates ----------------------------------------------
 
 const SIG = `${'A'.repeat(86)}==`;
+const URGENT_SIG = `${'B'.repeat(86)}==`;
 const SHA = 'ab'.repeat(32);
 const DL = 'https://github.com/seanmizen/seanorepo/releases/download';
 
 /** A GitHub release of the netthings image, as the releases API gives it. */
 const ghRelease = (
   tag: string,
-  opts: { draft?: boolean; prerelease?: boolean; assets?: boolean } = {},
+  opts: {
+    draft?: boolean;
+    prerelease?: boolean;
+    assets?: boolean;
+    /** Adds kernel.itb.urgent.sig. 'bad': the fake GitHub gives no
+     * signature in it. */
+    urgent?: boolean | 'bad';
+  } = {},
 ) => ({
   tag_name: tag,
   draft: opts.draft ?? false,
@@ -702,6 +710,16 @@ const ghRelease = (
             digest: 'sha256:00',
             browser_download_url: `${DL}/${tag}/kernel.itb.sig`,
           },
+          ...(opts.urgent
+            ? [
+                {
+                  name: 'kernel.itb.urgent.sig',
+                  size: 88,
+                  digest: 'sha256:00',
+                  browser_download_url: `${DL}/${tag}/kernel.itb.urgent.sig${opts.urgent === 'bad' ? '.bad' : ''}`,
+                },
+              ]
+            : []),
         ],
 });
 
@@ -717,6 +735,10 @@ const fakeGitHub = (releases: unknown[]) => {
     }
     if (String(url).endsWith('/kernel.itb.sig'))
       return new Response(`${SIG}\n`);
+    if (String(url).endsWith('/kernel.itb.urgent.sig'))
+      return new Response(`${URGENT_SIG}\n`);
+    if (String(url).endsWith('/kernel.itb.urgent.sig.bad'))
+      return new Response('not a signature\n');
     return new Response('not found', { status: 404 });
   }) as unknown as typeof fetch;
   return { calls, state, fetchFn };
@@ -778,6 +800,41 @@ describe('netthings manifest (REQ-HOUSE-025)', () => {
         '',
       ].join('\n'),
     );
+  });
+
+  test('an urgent release gives its urgent-sig line (REQ-NETTHINGS-023)', async () => {
+    const { app } = netthingsApp([
+      ghRelease('netthings-v0.1.6', { urgent: true }),
+    ]);
+    const res = await app.inject({
+      url: '/api/house/netthings/latest?format=text',
+    });
+    expect(res.body).toBe(
+      [
+        'version v0.1.6',
+        `url ${DL}/netthings-v0.1.6/kernel.itb`,
+        'size 9000000',
+        `sha256 ${SHA}`,
+        `sig ${SIG}`,
+        `urgent-sig ${URGENT_SIG}`,
+        '',
+      ].join('\n'),
+    );
+    const json = await app.inject({ url: '/api/house/netthings/latest' });
+    expect(json.json().urgentSig).toBe(URGENT_SIG);
+  });
+
+  test('a bad urgent signature: the release stays, not urgent', async () => {
+    const { app, warnings } = netthingsApp([
+      ghRelease('netthings-v0.1.6', { urgent: 'bad' }),
+    ]);
+    const res = await app.inject({
+      url: '/api/house/netthings/latest?format=text',
+    });
+    expect(res.body).toContain('version v0.1.6\n');
+    expect(res.body).toContain(`sig ${SIG}\n`);
+    expect(res.body).not.toContain('urgent-sig');
+    expect(warnings.some((w) => w.includes('not urgent'))).toBe(true);
   });
 
   test('no release gives version none', async () => {

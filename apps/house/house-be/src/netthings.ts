@@ -2,6 +2,8 @@
  * The newest netthings tablet image, from the GitHub Releases of the repo
  * (REQ-HOUSE-025). `utils/netthings/release.sh` makes each release: the
  * tag `netthings-vX.Y.Z`, with the assets `kernel.itb` and `kernel.itb.sig`.
+ * An urgent release has the asset `kernel.itb.urgent.sig` too: the tablet
+ * installs it at any time of day (REQ-NETTHINGS-023).
  * The tablets read this manifest with no token, and check the signature
  * themselves (REQ-NETTHINGS-014), so this file trusts nothing that it
  * gives.
@@ -19,6 +21,9 @@ type NetthingsRelease = {
   sha256: string;
   /** The ed25519 signature of the statement, base64. */
   sig: string;
+  /** The ed25519 signature of the statement plus "urgent 1", base64. Only
+   * for an urgent release. */
+  urgentSig?: string;
   publishedAt: string | null;
 };
 
@@ -60,6 +65,7 @@ const manifestText = (r: NetthingsRelease | null): string =>
         `size ${r.size}`,
         `sha256 ${r.sha256}`,
         `sig ${r.sig}`,
+        ...(r.urgentSig ? [`urgent-sig ${r.urgentSig}`] : []),
         '',
       ].join('\n')
     : 'version none\n';
@@ -77,23 +83,40 @@ const createNetthingsReleases = ({
 }): NetthingsReleases => {
   let cached: { at: number; value: NetthingsRelease | null } | null = null;
   let inflight: Promise<NetthingsRelease | null> | null = null;
-  /** The signature of each tag. A release does not change its assets. */
+  /** The signature of each asset URL. A release does not change its
+   * assets. */
   const sigs = new Map<string, string>();
   const headers = {
     accept: 'application/vnd.github+json',
     'user-agent': 'house-be',
   };
 
-  const sigOf = async (tag: string, url: string): Promise<string> => {
-    const known = sigs.get(tag);
+  const sigOf = async (tag: string, asset: Json): Promise<string> => {
+    const url = String(asset.browser_download_url);
+    const known = sigs.get(url);
     if (known) return known;
     const r = await fetchFn(url, { headers: { 'user-agent': 'house-be' } });
-    if (!r.ok) throw new Error(`${tag}: kernel.itb.sig: HTTP ${r.status}`);
+    if (!r.ok) throw new Error(`${tag}: ${asset.name}: HTTP ${r.status}`);
     const sig = (await r.text()).trim();
     if (!SIG.test(sig))
-      throw new Error(`${tag}: kernel.itb.sig is not base64 ed25519`);
-    sigs.set(tag, sig);
+      throw new Error(`${tag}: ${asset.name} is not base64 ed25519`);
+    sigs.set(url, sig);
     return sig;
+  };
+
+  /** The urgent signature, or undefined. A bad one does not stop the
+   * release: the tablet installs it in the night window. */
+  const urgentSigOf = async (
+    tag: string,
+    asset: Json,
+  ): Promise<string | undefined> => {
+    if (!asset) return undefined;
+    try {
+      return await sigOf(tag, asset);
+    } catch (e) {
+      log.warn(`netthings: ${e}: the release is not urgent`);
+      return undefined;
+    }
   };
 
   /** The release `r` as a manifest, or null with a warning when it is not
@@ -106,6 +129,7 @@ const createNetthingsReleases = ({
     const assets: Json[] = Array.isArray(r.assets) ? r.assets : [];
     const itb = assets.find((a) => a?.name === 'kernel.itb');
     const sigAsset = assets.find((a) => a?.name === 'kernel.itb.sig');
+    const urgentAsset = assets.find((a) => a?.name === 'kernel.itb.urgent.sig');
     const digest = DIGEST.exec(String(itb?.digest ?? ''));
     if (!itb || !sigAsset || !digest) {
       log.warn(
@@ -121,13 +145,16 @@ const createNetthingsReleases = ({
       return null;
     }
     try {
+      const sig = await sigOf(tag, sigAsset);
+      const urgentSig = await urgentSigOf(tag, urgentAsset);
       return {
         version,
         tag,
         url: String(itb.browser_download_url),
         size,
         sha256: digest[1],
-        sig: await sigOf(tag, String(sigAsset.browser_download_url)),
+        sig,
+        ...(urgentSig ? { urgentSig } : {}),
         publishedAt: r.published_at ?? null,
       };
     } catch (e) {

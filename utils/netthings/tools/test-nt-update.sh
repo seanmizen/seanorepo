@@ -1,6 +1,6 @@
 #!/bin/bash
 # test-nt-update.sh: test initramfs/nt-update on the PC, with no tablet
-# (REQ-NETTHINGS-014 to REQ-NETTHINGS-018).
+# (REQ-NETTHINGS-014 to REQ-NETTHINGS-018, REQ-NETTHINGS-023).
 #
 # It runs nt-update with busybox sh in a fake root, with stub NAND
 # functions (files in place of partitions), a local HTTP server for the
@@ -64,6 +64,8 @@ for _ in $(seq 50); do busybox wget -q -O /dev/null "http://127.0.0.1:$PORT/kern
 
 # manifest VERSION [KEY] [IMAGE]: a manifest for srv/kernel.itb, signed by
 # KEY (default the test key). IMAGE: the file that the URL gives.
+# URGENT=KEY adds an urgent-sig line, signed by that key. URGENT=junk adds
+# a line that is not base64.
 manifest() {
 	local v=$1 key=${2:-$T/test.key} img=${3:-kernel.itb} size sha
 	size=$(stat -c %s "$T/srv/kernel.itb")
@@ -75,6 +77,12 @@ manifest() {
 		echo "size $size"
 		echo "sha256 $sha"
 		echo "sig $(openssl pkeyutl -sign -inkey "$key" -rawin -in "$T/statement" | base64 -w0)"
+		if [ "${URGENT:-}" = junk ]; then
+			echo "urgent-sig not-a-signature"
+		elif [ -n "${URGENT:-}" ]; then
+			{ cat "$T/statement"; echo "urgent 1"; } > "$T/statement-urgent"
+			echo "urgent-sig $(openssl pkeyutl -sign -inkey "$URGENT" -rawin -in "$T/statement-urgent" | base64 -w0)"
+		fi
 	} > "$T/srv/api/house/netthings/latest"
 }
 
@@ -89,10 +97,16 @@ fresh() {
 	pub "$T/test.key" > "$r/etc/netthings-update.pub"
 	echo "console=tty0 rdinit=/init ${1:-nt.boot=nand}" > "$r/proc/cmdline"
 	echo "ubi0:cfg /cfg ubifs rw 0 0" > "$r/proc/mounts"
+	# nt-clock set the clock from the network in this start.
+	: > "$r/tmp/clock-ok"
 	rm -f "$T/nand/"* "$T/rebooted"
 	echo old-a > "$T/nand/kernel-a"; echo env > "$T/nand/env"; echo env > "$T/nand/env-redund"
 }
-nt() { env -i PATH="$T/bin:/usr/bin:/bin" NT_ROOT="$T/root" NT_NAND="$T/nand.sh" NT_SIG="$T/sig/bin/nt-sig" NT_REBOOT="$T/bin/reboot" NT_CLOCK="$T/bin/nt-clock" "$BB" sh "$N/initramfs/nt-update" "$@"; }
+# The time of each check: NOW (epoch seconds), default 03:00 UTC on
+# 2026-12-10 (GMT), in the night window.
+utc() { date -u -d "$1" +%s; }
+NIGHT=$(utc 2026-12-10T03:00:00Z)
+nt() { env -i PATH="$T/bin:/usr/bin:/bin" NT_NOW="${NOW:-$NIGHT}" NT_ROOT="$T/root" NT_NAND="$T/nand.sh" NT_SIG="$T/sig/bin/nt-sig" NT_REBOOT="$T/bin/reboot" NT_CLOCK="$T/bin/nt-clock" "$BB" sh "$N/initramfs/nt-update" "$@"; }
 # out ARGS: the output of nt-update. Its exit code does not count (pipefail).
 out() { nt "$@" 2>&1 || true; }
 no_write() { [ ! -e "$T/nand/kernel-b" ] && [ ! -e "$T/nand/log" ] && [ ! -e "$T/rebooted" ] && [ ! -e "$T/root/cfg/update-pending" ]; }
@@ -178,6 +192,68 @@ expect "a name with no id: only the version" 'grep -q "GET /api/house/netthings/
 fresh; manifest v0.1.4; echo "netthings v0.1.4+1&x=y 2026" > "$T/root/etc/netthings-version"; : > "$T/http.log"
 nt check >/dev/null || true
 expect "a version with other characters: they are not sent" 'grep -q "GET /api/house/netthings/latest?format=text&id=aaaa&version=v0.1.4%2B1xy " "$T/http.log"'
+
+echo "UK time (REQ-NETTHINGS-023)"
+# uk_is UTC HOUR: nt-update gives the UK hour HOUR at the UTC time.
+uk_is() { [ "$(nt uk-hour "$(utc "$1")")" = "$2" ]; }
+expect "winter: 03:00 UTC is 03:00 GMT" 'uk_is 2026-12-10T03:00:00Z 3'
+expect "summer: 03:00 UTC is 04:00 BST" 'uk_is 2026-07-01T03:00:00Z 4'
+expect "BST starts 2026-03-29 01:00 UTC: 00:59:59 UTC is 00 GMT" 'uk_is 2026-03-29T00:59:59Z 0'
+expect "BST starts 2026-03-29 01:00 UTC: 01:00 UTC is 02 BST" 'uk_is 2026-03-29T01:00:00Z 2'
+expect "the Sunday before (2026-03-22) is GMT" 'uk_is 2026-03-22T03:00:00Z 3'
+expect "BST stops 2026-10-25 01:00 UTC: 00:59:59 UTC is 01 BST" 'uk_is 2026-10-25T00:59:59Z 1'
+expect "BST stops 2026-10-25 01:00 UTC: 01:00 UTC is 01 GMT" 'uk_is 2026-10-25T01:00:00Z 1'
+expect "the Saturday before (2026-10-24) is BST" 'uk_is 2026-10-24T03:00:00Z 4'
+expect "2027: BST starts 03-28, stops 10-31" 'uk_is 2027-03-28T00:59:00Z 0 && uk_is 2027-03-28T01:00:00Z 2 && uk_is 2027-10-31T00:59:00Z 1 && uk_is 2027-10-31T01:00:00Z 1'
+expect "2028 (a leap year): BST starts 03-26, stops 10-29" 'uk_is 2028-03-26T01:00:00Z 2 && uk_is 2028-03-25T01:00:00Z 1 && uk_is 2028-10-29T01:00:00Z 1 && uk_is 2028-10-28T23:00:00Z 0'
+expect "new year: 2026-12-31 23:59:59 UTC is 23" 'uk_is 2026-12-31T23:59:59Z 23 && uk_is 2027-01-01T00:00:00Z 0'
+
+echo "the night window (REQ-NETTHINGS-023)"
+# window UTC: the result of one check of v0.1.5 at the UTC time.
+window() { fresh; manifest v0.1.5; NOW=$(utc "$1") out check; }
+expect "GMT 01:59: it waits, no download" 'window 2026-12-10T01:59:00Z | grep -q "v0.1.5 waits for the night" && no_write'
+expect "GMT 02:00: it installs" 'window 2026-12-10T02:00:00Z | grep -q "v0.1.5 is in kernel-b"'
+expect "GMT 04:59: it installs" 'window 2026-12-10T04:59:00Z | grep -q "v0.1.5 is in kernel-b"'
+expect "GMT 05:00: it waits" 'window 2026-12-10T05:00:00Z | grep -q "waits for the night" && no_write'
+expect "GMT 14:00: it waits" 'window 2026-12-10T14:00:00Z | grep -q "waits for the night" && no_write'
+expect "BST 00:59 UTC (01:59 BST): it waits" 'window 2026-07-01T00:59:00Z | grep -q "waits for the night" && no_write'
+expect "BST 01:00 UTC (02:00 BST): it installs" 'window 2026-07-01T01:00:00Z | grep -q "v0.1.5 is in kernel-b"'
+expect "BST 03:59 UTC (04:59 BST): it installs" 'window 2026-07-01T03:59:00Z | grep -q "v0.1.5 is in kernel-b"'
+expect "BST 04:00 UTC (05:00 BST): it waits" 'window 2026-07-01T04:00:00Z | grep -q "waits for the night" && no_write'
+expect "BST start day, 01:00 UTC (02:00 BST): it installs" 'window 2026-03-29T01:00:00Z | grep -q "is in kernel-b"'
+expect "BST start day, 04:00 UTC (05:00 BST): it waits" 'window 2026-03-29T04:00:00Z | grep -q "waits for the night" && no_write'
+expect "BST stop day, 01:30 UTC (01:30 GMT): it waits" 'window 2026-10-25T01:30:00Z | grep -q "waits for the night" && no_write'
+expect "BST stop day, 04:30 UTC (04:30 GMT): it installs" 'window 2026-10-25T04:30:00Z | grep -q "is in kernel-b"'
+fresh; manifest v0.1.5; : > "$T/http.log"
+NOW=$(utc 2026-12-10T14:00:00Z) out check >/dev/null
+expect "a release that waits is not downloaded" '! grep -q "GET /kernel.itb" "$T/http.log"'
+manifest v0.1.6
+expect "in the window it installs the newest release" 'out check | grep -q "v0.1.6 is in kernel-b"'
+fresh; manifest v0.1.5; rm "$T/root/tmp/clock-ok"
+expect "no clock from the network in this start: it waits in the window" 'out check | grep -q "clock was not set from the network" && no_write'
+fresh; manifest v0.1.5
+expect "check now: it installs at 14:00" 'NOW=$(utc 2026-12-10T14:00:00Z) out check now | grep -q "v0.1.5 is in kernel-b"'
+
+echo "urgent (REQ-NETTHINGS-023)"
+DAY=$(utc 2026-12-10T14:00:00Z)
+fresh; URGENT=$T/test.key manifest v0.1.5
+expect "urgent: it installs at 14:00" 'NOW=$DAY out check > "$T/out" && grep -q "v0.1.5 is urgent" "$T/out" && grep -q "v0.1.5 is in kernel-b" "$T/out"'
+fresh; URGENT=$T/test.key manifest v0.1.5; rm "$T/root/tmp/clock-ok"
+expect "urgent: it installs with no clock from the network" 'NOW=$DAY out check | grep -q "v0.1.5 is in kernel-b"'
+fresh; URGENT=$T/other.key manifest v0.1.5
+expect "an urgent-sig by another key: not urgent, it waits" 'NOW=$DAY out check | grep -q "urgent signature of v0.1.5 is bad" && no_write'
+fresh; URGENT=junk manifest v0.1.5
+expect "an urgent-sig that is not base64: not urgent, it waits" 'NOW=$DAY out check | grep -q "waits for the night" && no_write'
+fresh; manifest v0.1.5; sig=$(sed -n 's/^sig //p' "$T/srv/api/house/netthings/latest"); echo "urgent-sig $sig" >> "$T/srv/api/house/netthings/latest"
+expect "the normal sig as the urgent-sig: not urgent, it waits" 'NOW=$DAY out check | grep -q "waits for the night" && no_write'
+fresh; URGENT=$T/test.key manifest v0.1.5 "$T/other.key"
+expect "urgent with a bad normal sig: no download" 'NOW=$DAY out check | grep -q "signature of v0.1.5 is bad" && no_write'
+fresh; URGENT=$T/test.key manifest v0.1.5; echo "v0.1.5" > "$T/root/cfg/update-failed"
+expect "urgent, but it failed its trial before: no write" 'NOW=$DAY out check | grep -q "failed its trial boot before" && no_write'
+
+echo "the time between checks"
+expect "200 waits are each from 3600 to 4200 s" 'for _ in $(seq 200); do nt next-wait; done | awk "\$1 < 3600 || \$1 > 4200 { b = 1 } END { exit b }"'
+expect "the waits are not all the same" '[ "$(for _ in $(seq 50); do nt next-wait; done | sort -u | wc -l)" -gt 10 ]'
 
 echo "test-nt-update: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ] || { echo "keep: $T"; exit 1; }

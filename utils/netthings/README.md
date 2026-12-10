@@ -267,11 +267,12 @@ It needs `busybox` and `python3`.
 
 A tablet in another house is behind that house's router, so Sean cannot
 SSH to it. The tablet gets each new release by itself
-(REQ-NETTHINGS-013 to REQ-NETTHINGS-017):
+(REQ-NETTHINGS-013 to REQ-NETTHINGS-017, REQ-NETTHINGS-023):
 
 1. After a normal boot of kernel-a, `nt-update daemon` waits for the
-   panel's server to answer. Then it checks, and checks again each 6 h
-   plus a random time of up to 1 h. A trial boot does not check.
+   panel's server to answer. 2 min later it checks, and then it checks
+   again each 1 h plus a random time of up to 10 min. A trial boot does
+   not check.
 2. A check is one GET of `<panel-url>/api/house/netthings/latest?format=text`.
    house-be gives the newest `netthings-vX.Y.Z` GitHub Release
    (REQ-HOUSE-025). The check sends `&id=<id>&version=<version>`, so the
@@ -280,6 +281,9 @@ SSH to it. The tablet gets each new release by itself
    `/cfg/update-failed`.
 3. `nt-sig` checks the ed25519 signature of the statement (version, size,
    SHA-256) with the public key in the image (`/etc/netthings-update.pub`).
+   Then the tablet installs the release only at night (see "The night
+   window"). Else it waits for a check in the window. That check gets
+   the manifest again, so the tablet installs the newest release.
 4. The tablet downloads `kernel.itb` to `/tmp` (RAM), and checks its size,
    its SHA-256 and the FIT header.
 5. It does the steps of `update.sh`: it writes kernel-b and reads it back,
@@ -293,7 +297,30 @@ SSH to it. The tablet gets each new release by itself
 
 A failed download, a bad signature or a failed write changes nothing:
 kernel-a stays. On a tablet, `nt-update status` shows the state, and
-`nt-update check` checks now. The log is in `/tmp/initlog`.
+`nt-update check` checks now (it installs only in the night window).
+`nt-update check now` installs a newer release at any time. The log is in
+`/tmp/initlog`.
+
+### The night window
+
+An install restarts the tablet, so a tablet installs a release only from
+02:00 to 05:00 UK time (REQ-NETTHINGS-023). The image has no time zone
+data: `nt-update` calculates GMT, or BST from 01:00 UTC on the last
+Sunday of March to 01:00 UTC on the last Sunday of October
+(`nt-update uk-hour` shows the UK hour). With hourly checks, each night
+has at least 2 checks in the window.
+
+The tablet installs at night only when `nt-clock` got a good `Date`
+header in this start: `nt-clock` writes `/tmp/clock-ok`. With no such
+file, the clock can be wrong, and a release that is not urgent waits.
+
+An urgent release installs at the next check, at any time and with any
+clock. `release.sh --urgent` signs the statement plus the line
+`urgent 1` (`kernel.itb.urgent.sig`), and house-be gives that signature
+as the manifest line `urgent-sig`. The tablet checks it with the release
+key, so only Sean can make a release urgent. A bad or missing
+`urgent-sig` makes the release not urgent. Tablets from before v0.1.11
+do not read the line: they install each release at their next check.
 
 Tablets with an image from before this change (v0.1.4 and older) have no
 `nt-update`. Give them one update with `update.sh` or `install.sh`.
@@ -322,13 +349,16 @@ On `main`, with no changes, the same as `origin/main`:
 ```bash
 yarn netthings:release v0.1.5          # show what it does, change nothing
 yarn netthings:release v0.1.5 --yes    # tag, build, sign, publish
+yarn netthings:release v0.1.5 --urgent --yes   # the same, urgent
 ```
 
 The script makes the tag `netthings-v0.1.5`, builds at the tag into
 `~/.cache/netthings/out-release-v0.1.5`, signs, pushes the tag, and makes
 the GitHub Release with `kernel.itb` and `kernel.itb.sig`. The release is
 not "Latest" on GitHub. Other pushes to `main` or `release` make no
-tablet update. Each tablet installs the release within about 7 h. The
+tablet update. Each tablet installs the release in the next night window
+(02:00 to 05:00 UK time). With `--urgent`, each tablet installs it at its
+next check, within about 70 min, at any time of day. The
 devices page of the house dashboard shows the version of each tablet that
 has a token (REQ-HOUSE-026).
 

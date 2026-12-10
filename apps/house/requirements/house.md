@@ -491,17 +491,21 @@ the same for each house in the area, so they do not.
 - **Statement:** When a client sends `GET /api/house/netthings/latest`, the
   house backend shall send the newest complete `netthings-vX.Y.Z` GitHub
   Release that is not a draft or a pre-release (version, URL, size,
-  SHA-256 and signature), with no token, and call GitHub at most once in
-  10 minutes.
+  SHA-256, signature, and the urgent signature of an urgent release),
+  with no token, and call GitHub at most once in 10 minutes.
 - **Rationale:** Neighbour tablets have no token, and they update too. The
   tablet checks the signature itself (REQ-NETTHINGS-014), so the route
   gives nothing secret. GitHub's "latest release" belongs to another
   project, so the backend filters the list. GitHub allows 60 calls each
   hour with no token, so the backend keeps its answer for 10 minutes, and
   keeps the last answer when GitHub does not answer. `?format=text` gives
-  the lines that the tablet's shell reads.
+  the lines that the tablet's shell reads. The asset
+  `kernel.itb.urgent.sig` gives the line `urgent-sig` (REQ-NETTHINGS-023).
+  A bad urgent signature does not stop the release: it is then not urgent.
 - **Verification:**
   - Test — `apps/house/house-be/src/house.test.ts` › "the newest complete netthings-v* release, with no token"
+  - Test — `apps/house/house-be/src/house.test.ts` › "an urgent release gives its urgent-sig line (REQ-NETTHINGS-023)"
+  - Test — `apps/house/house-be/src/house.test.ts` › "a bad urgent signature: the release stays, not urgent"
   - Test — `apps/house/house-be/src/house.test.ts` › "GitHub gets one call in each cache time, and an error keeps the last answer"
 - **Relations:** depends-on REQ-NETTHINGS-013
 

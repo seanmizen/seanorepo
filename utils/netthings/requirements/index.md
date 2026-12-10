@@ -27,6 +27,7 @@
 | [`REQ-NETTHINGS-020`](netthings.md#req-netthings-020--a-tablet-takes-a-free-mdns-name-when-an-other-device-has-its-name) | A tablet takes a free mDNS name when an other device has its name | active | functional | P2 | sean |
 | [`REQ-NETTHINGS-021`](netthings.md#req-netthings-021--the-tablet-keeps-the-log-of-its-last-start-up-in-cfg) | The tablet keeps the log of its last start-up in /cfg | active | functional | P2 | sean |
 | [`REQ-NETTHINGS-022`](netthings.md#req-netthings-022--the-tablet-sets-its-clock-from-a-date-header-when-it-is-more-than-60-s-off) | The tablet sets its clock from a Date header when it is more than 60 s off | active | functional | P2 | sean |
+| [`REQ-NETTHINGS-023`](netthings.md#req-netthings-023--the-tablet-installs-an-update-only-at-night-unless-the-release-is-urgent) | The tablet installs an update only at night, unless the release is urgent | active | functional | P2 | sean |
 
 ## Dependency graph
 
@@ -54,6 +55,7 @@ graph TD
   REQ_NETTHINGS_020["REQ-NETTHINGS-020<br/>A tablet takes a free mDNS name when an other device has its name"]
   REQ_NETTHINGS_021["REQ-NETTHINGS-021<br/>The tablet keeps the log of its last start-up in /cfg"]
   REQ_NETTHINGS_022["REQ-NETTHINGS-022<br/>The tablet sets its clock from a Date header when it is more than 60 s off"]
+  REQ_NETTHINGS_023["REQ-NETTHINGS-023<br/>The tablet installs an update only at night, unless the release is urgent"]
   REQ_NETTHINGS_006 -->|refines| REQ_NETTHINGS_004
   REQ_NETTHINGS_012 -->|refines| REQ_NETTHINGS_001
   REQ_NETTHINGS_013 -->|depends-on| REQ_NETTHINGS_007
@@ -67,6 +69,8 @@ graph TD
   REQ_NETTHINGS_020 -->|refines| REQ_NETTHINGS_005
   REQ_NETTHINGS_021 -->|depends-on| REQ_NETTHINGS_001
   REQ_NETTHINGS_022 -->|refines| REQ_NETTHINGS_015
+  REQ_NETTHINGS_023 -->|refines| REQ_NETTHINGS_015
+  REQ_NETTHINGS_023 -->|depends-on| REQ_NETTHINGS_022
 ```
 
 ## Derived reverse links
@@ -77,7 +81,8 @@ graph TD
 - `REQ-NETTHINGS-007` — required-by REQ-NETTHINGS-013
 - `REQ-NETTHINGS-012` — required-by REQ-HOUSE-024, refined-by REQ-NETTHINGS-019
 - `REQ-NETTHINGS-013` — required-by REQ-HOUSE-025, refined-by REQ-NETTHINGS-014
-- `REQ-NETTHINGS-015` — refined-by REQ-NETTHINGS-018, refined-by REQ-NETTHINGS-022
+- `REQ-NETTHINGS-015` — refined-by REQ-NETTHINGS-018, refined-by REQ-NETTHINGS-022, refined-by REQ-NETTHINGS-023
 - `REQ-NETTHINGS-018` — required-by REQ-HOUSE-028
 - `REQ-NETTHINGS-005` — refined-by REQ-NETTHINGS-020
 - `REQ-NETTHINGS-019` — required-by REQ-HOUSE-034
+- `REQ-NETTHINGS-022` — required-by REQ-NETTHINGS-023
