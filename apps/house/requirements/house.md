@@ -685,16 +685,45 @@ the same for each house in the area, so they do not.
   the next start.
 - **Rationale:** The lowest step is not dark. A neighbour can make the wall tablet dimmer at night or
   brighter in a sunny room. The backlight is a PWM backlight with values 0
-  to 10, and 0 is dark. The steps use 2, 4, 6, 8 and 10, so a person cannot
-  make the screen dark and lose the menu. The panel writes `/cfg` (NAND)
+  to 10, and 0 is dark. The steps use 1, 2, 4, 7 and 10, so a person cannot
+  make the screen dark and lose the menu. The low steps are close
+  together, because the eye sees a small change at a low level. The panel writes `/cfg` (NAND)
   only when the step changes. With no file, the backlight stays at the
   kernel default (8 of 10).
 - **Verification:**
   - Test — `apps/house/panel/src/brightness.zig` › "brightness: 5 steps, the lowest step is not dark"
   - Test — `apps/house/panel/src/brightness.zig` › "brightness: the step of a backlight value"
-  - Test — `apps/house/panel/src/brightness.zig` › "brightness: the file in /cfg"
+  - Test — `apps/house/panel/src/brightness.zig` › "brightness: the file in /cfg, old and new"
   - Test — `apps/house/panel/src/brightness.zig` › "brightness: each box is a tap target, and the screen fits"
   - Test — `apps/house/panel/src/menu.zig` › "menu: Brightness sets a step, a slide sets it at once, Close goes back"
   - Inspection — `apps/house/panel/src/main.zig` › `startBrightness`, `keepBrightness`
   - Demonstration — a PNG with `--screen brightness:N`, N from 1 to 5
 - **Relations:** depends-on REQ-HOUSE-019
+
+## REQ-HOUSE-039 — The panel goes to full brightness for 30 s after a tap
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1364
+- **Type:** functional
+- **Priority:** P1
+- **Statement:** When the tick box "Go to full brightness for 30 seconds
+  when the screen is tapped" is on and a person taps the screen, the house
+  panel shall set the backlight to full brightness, do the normal action
+  of the tap, and set the chosen step again 30 s after the last tap.
+- **Rationale:** A dim step is good at night, but it is hard to read the
+  screen at that step. A tap makes the screen easy to read for a short
+  time. The tick box is on by default, and it is below the 5 steps on the
+  Brightness screen. On the Brightness screen the panel shows the chosen
+  step and no boost, so that a person can see the step. The panel keeps
+  the tick box in `/cfg/panel-brightness` (line 2, `boost on` or `boost
+  off`) and writes the file only when it changes. A file with line 1
+  only is good: the boost is then on. The panel writes the backlight only
+  when the value changes.
+- **Verification:**
+  - Test — `apps/house/panel/src/brightness.zig` › "brightness: full brightness for 30 s after the last tap"
+  - Test — `apps/house/panel/src/brightness.zig` › "brightness: the file in /cfg, old and new"
+  - Test — `apps/house/panel/src/menu.zig` › "menu: the tick box turns the boost off and on"
+  - Inspection — `apps/house/panel/src/main.zig` › `runPanel` (the boost at the top of the main loop), `Backlight`
+  - Demonstration — a PNG with `--screen brightness:N` and `--screen brightness:N:off`
+- **Relations:** depends-on REQ-HOUSE-033

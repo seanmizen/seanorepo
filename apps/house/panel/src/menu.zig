@@ -3,7 +3,8 @@
 //!
 //! 1. list: one large row for each item. Tap a row to open it.
 //! 2. about: the name, version and address of this tablet.
-//! 3. brightness: 5 steps for the screen brightness (brightness.zig).
+//! 3. brightness: 5 steps for the screen brightness, and the tick box for
+//!    full brightness after a tap (brightness.zig).
 //!
 //! This file has no I/O: main.zig reads the files, gives the touch events
 //! to Menu, and opens the screen that each item names. So --png can draw
@@ -57,8 +58,9 @@ pub const entries = [_]Entry{
 
 /// `brightness`: a finger set a new step (Info.brightness) and lifted.
 /// main.zig keeps it in /cfg. While the finger moves, main.zig sets the
-/// backlight to Info.brightness.
-pub const Action = enum { none, close, wifi, pong, snake, brightness };
+/// backlight to Info.brightness. `boost`: a tap changed the tick box
+/// (Info.boost). main.zig keeps it in /cfg.
+pub const Action = enum { none, close, wifi, pong, snake, brightness, boost };
 pub const Screen = enum { list, about, brightness };
 
 /// The menu goes back to the panel after this time with no touch.
@@ -100,6 +102,8 @@ pub const Info = struct {
     trains_only: bool = false,
     /// The screen brightness step, 1 to 5 (REQ-HOUSE-033).
     brightness: u8 = 4,
+    /// Full brightness for 30 s after a tap (REQ-HOUSE-039).
+    boost: bool = true,
 };
 
 pub const Menu = struct {
@@ -176,6 +180,11 @@ pub const Menu = struct {
                     if (hit_close.has(up)) m.screen = .list;
                     return .none;
                 }
+                if (bright.tickAt(d)) {
+                    if (!bright.tickAt(up)) return .none;
+                    m.info.boost = !m.info.boost;
+                    return .boost;
+                }
                 return if (m.info.brightness != m.step_at_press) .brightness else .none;
             },
         }
@@ -207,7 +216,7 @@ pub fn draw(m: *const Menu, c: Canvas) void {
             ui.header(c, "Brightness");
             ui.button(c, ui.btn_close, "Close", TEXT, m.isDown(hit_close));
             const p = if (m.down) |d| (if (hit_close.has(d)) null else bright.stepAt(m.at)) else null;
-            bright.draw(c, m.info.brightness, p);
+            bright.draw(c, m.info.brightness, p, m.info.boost, m.isDown(bright.tick_row));
         },
     }
 }
@@ -335,4 +344,20 @@ test "menu: Brightness sets a step, a slide sets it at once, Close goes back" {
     try std.testing.expectEqual(Action.none, tap(&m, 760, 20));
     try std.testing.expect(m.screen == .list);
     try std.testing.expectEqual(5, m.info.brightness);
+}
+
+test "menu: the tick box turns the boost off and on" {
+    var m = Menu.open(.{}, 0);
+    m.screen = .brightness;
+    try std.testing.expect(m.info.boost);
+    const t = bright.tick_row;
+    try std.testing.expectEqual(Action.boost, tap(&m, t.x + 30, t.y + 30));
+    try std.testing.expect(!m.info.boost);
+    try std.testing.expectEqual(4, m.info.brightness);
+    try std.testing.expectEqual(Action.boost, tap(&m, t.x + 300, t.y + 40));
+    try std.testing.expect(m.info.boost);
+    // A press that moves off the row is not a tap.
+    m.press(t.x + 30, t.y + 30, 0);
+    try std.testing.expectEqual(Action.none, m.release(t.x + 30, 20, 0));
+    try std.testing.expect(m.info.boost);
 }

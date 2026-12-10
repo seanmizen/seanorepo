@@ -44,6 +44,7 @@ zig-out/bin/house-panel --png out.png --age 845 --url ...  # the status of 14-mi
 zig-out/bin/house-panel --png out.png --screen menu       # the settings menu
 zig-out/bin/house-panel --png out.png --screen about --version v0.1.0  # About
 zig-out/bin/house-panel --png out.png --screen brightness:2  # the brightness screen at step 2 (1 to 5)
+zig-out/bin/house-panel --png out.png --screen brightness:2:off  # the same, with the tick box off
 zig-out/bin/house-panel --png out.png --screen pong       # a Pong frame, in play
 zig-out/bin/house-panel --png out.png --screen pong-start # Pong before the first touch
 zig-out/bin/house-panel --png out.png --screen snake      # a Snake frame, in play
@@ -84,12 +85,24 @@ panel after 2 minutes with no touch. The WASM view has no menu.
 The Brightness screen has 5 boxes, 1 (dimmer) to 5 (brighter)
 (REQ-HOUSE-033). A tap on a box sets that step. A finger that slides along
 the boxes sets each step on the way. The screen changes at once. The
-steps set the backlight to 2, 4, 6, 8 and 10 of 10
-(`/sys/class/backlight/backlight`). 0 is dark, so no step uses it. When
-the finger lifts on a new step, the panel writes the step to
-`/cfg/panel-brightness` (`--brightness-file`). It writes only when the
-step changes. At the start the panel sets the step in the file. With no
-file, the backlight stays at the kernel default (8 of 10, step 4).
+steps set the backlight to 1, 2, 4, 7 and 10 of 10
+(`/sys/class/backlight/backlight`). 0 is dark, so no step uses it. The
+panel writes the backlight only when the value changes.
+
+Below the boxes is a tick box: "Go to full brightness for 30 seconds when
+the screen is tapped" (REQ-HOUSE-039). It is on by default. When it is
+on, a tap anywhere sets the backlight to 10, and the tap still does its
+normal action. 30 seconds after the last tap, the backlight goes back to
+the chosen step. On the Brightness screen there is no boost: the screen
+shows the chosen step, so that you can see it. A tap on Close also gives
+no boost.
+
+When the finger lifts on a new step, or on the tick box, the panel writes
+the settings to `/cfg/panel-brightness` (`--brightness-file`). It writes
+only when they change. Line 1 is the step, and line 2 is `boost on` or
+`boost off`. An old file with line 1 only is good: the boost is then on.
+At the start the panel sets the step in the file. With no file, the
+backlight stays at the kernel default (8 of 10, step 4).
 
 ## Wi-Fi setup
 
