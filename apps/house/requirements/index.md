@@ -37,6 +37,7 @@
 | [`REQ-HOUSE-030`](house.md#req-house-030--the-backend-gives-the-flags-of-one-tablet-with-no-token) | The backend gives the flags of one tablet with no token | active | functional | P2 | sean |
 | [`REQ-HOUSE-031`](house.md#req-house-031--the-panel-reads-its-flags-at-the-start-and-each-hour) | The panel reads its flags at the start and each hour | active | functional | P2 | sean |
 | [`REQ-HOUSE-032`](house.md#req-house-032--the-panel-shows-where-the-sensor-pairing-button-is) | The panel shows where the sensor pairing button is | active | functional | P2 | sean |
+| [`REQ-HOUSE-033`](house.md#req-house-033--the-panel-sets-the-screen-brightness-in-5-steps) | The panel sets the screen brightness in 5 steps | active | functional | P2 | sean |
 
 ## Dependency graph
 
@@ -74,6 +75,7 @@ graph TD
   REQ_HOUSE_030["REQ-HOUSE-030<br/>The backend gives the flags of one tablet with no token"]
   REQ_HOUSE_031["REQ-HOUSE-031<br/>The panel reads its flags at the start and each hour"]
   REQ_HOUSE_032["REQ-HOUSE-032<br/>The panel shows where the sensor pairing button is"]
+  REQ_HOUSE_033["REQ-HOUSE-033<br/>The panel sets the screen brightness in 5 steps"]
   REQ_NETTHINGS_012["REQ-NETTHINGS-012<br/>The tablet can forget its Wi-Fi network"]
   REQ_NETTHINGS_013["REQ-NETTHINGS-013<br/>Only a signed tag release updates the tablets"]
   REQ_NETTHINGS_018["REQ-NETTHINGS-018<br/>Each update check sends the tablet id and version"]
@@ -104,6 +106,7 @@ graph TD
   REQ_HOUSE_030 -->|depends-on| REQ_HOUSE_029
   REQ_HOUSE_031 -->|depends-on| REQ_HOUSE_030
   REQ_HOUSE_032 -->|depends-on| REQ_HOUSE_021
+  REQ_HOUSE_033 -->|depends-on| REQ_HOUSE_019
 ```
 
 ## Derived reverse links
@@ -113,7 +116,7 @@ graph TD
 - `REQ-HOUSE-007` — required-by REQ-HOUSE-015, required-by REQ-HOUSE-029
 - `REQ-HOUSE-010` — required-by REQ-HOUSE-016
 - `REQ-HOUSE-011` — required-by REQ-HOUSE-012
-- `REQ-HOUSE-019` — required-by REQ-HOUSE-020
+- `REQ-HOUSE-019` — required-by REQ-HOUSE-020, required-by REQ-HOUSE-033
 - `REQ-HOUSE-021` — required-by REQ-HOUSE-032
 - `REQ-HOUSE-022` — required-by REQ-HOUSE-023
 - `REQ-HOUSE-025` — required-by REQ-HOUSE-026
