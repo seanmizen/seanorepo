@@ -56,7 +56,7 @@ pub const Net = struct {
 };
 
 pub const Screen = enum { list, entry, connecting, result, forget, forgetting };
-const Layer = enum { lower, upper, sym };
+pub const Layer = enum { lower, upper, sym };
 const Field = enum { ssid, psk };
 
 pub const Action = enum { none, close, rescan, connect, forget };
@@ -84,7 +84,7 @@ const btn_connect: Rect = .{ .x = 632, .y = 8, .w = 160, .h = 38 };
 /// The two buttons of the forget screen and of a failed result.
 const btn_left: Rect = .{ .x = 220, .y = 330, .w = 170, .h = 52 };
 const btn_right: Rect = .{ .x = 410, .y = 330, .w = 170, .h = 52 };
-const kb_y = 228;
+pub const kb_y = 228;
 const key_pitch = 50;
 /// A finger that moves more than this is a drag, not a tap.
 pub const drag_px = 12;
@@ -112,9 +112,7 @@ pub const Setup = struct {
     ssid_len: usize = 0,
     psk: [63]u8 = undefined,
     psk_len: usize = 0,
-    layer: Layer = .lower,
-    caps: bool = false,
-    last_shift_ms: i64 = -10_000,
+    kb: Keyboard = .{},
     show: bool = false,
 
     /// The saved network (/tmp/wifi-ssid), and its address when it is in
@@ -267,8 +265,7 @@ pub const Setup = struct {
             if (!s.nets[0].in_range) return .none;
         }
         s.psk_len = 0;
-        s.layer = .lower;
-        s.caps = false;
+        s.kb = .{};
         s.show = false;
         if (r == s.n) {
             s.hidden = true;
@@ -319,42 +316,18 @@ pub const Setup = struct {
             s.field = .psk;
             return .none;
         }
-        var keys: [48]Key = undefined;
-        const n = layout(s, &keys);
-        for (keys[0..n]) |k| if (k.r.has(p)) {
-            s.typeKey(k, now_ms);
-            break;
-        };
+        if (s.kb.keyAt(p)) |k| s.typeKey(k, now_ms);
         return .none;
     }
 
     fn typeKey(s: *Setup, k: Key, now_ms: i64) void {
-        switch (k.kind) {
-            .char => {
-                s.append(k.ch);
-                if (s.layer == .upper and !s.caps) s.layer = .lower;
-            },
-            .space => s.append(' '),
+        switch (s.kb.key(k, now_ms)) {
+            .none => {},
+            .char => |ch| s.append(ch),
             .del => {
                 if (s.field == .ssid) {
                     if (s.ssid_len > 0) s.ssid_len -= 1;
                 } else if (s.psk_len > 0) s.psk_len -= 1;
-            },
-            .shift => {
-                if (s.layer == .upper and !s.caps and now_ms - s.last_shift_ms < 500) {
-                    s.caps = true;
-                } else if (s.layer == .upper) {
-                    s.layer = .lower;
-                    s.caps = false;
-                } else {
-                    s.layer = .upper;
-                    s.caps = false;
-                }
-                s.last_shift_ms = now_ms;
-            },
-            .layer => {
-                s.layer = if (s.layer == .sym) .lower else .sym;
-                s.caps = false;
             },
         }
     }
@@ -496,15 +469,82 @@ fn unescape(out: *[32]u8, in: []const u8) usize {
 
 // ---- the keyboard -------------------------------------------------------------
 
-const KeyKind = enum { char, shift, del, layer, space };
-const Key = struct { r: Rect, kind: KeyKind, ch: u8 = 0, label: []const u8 = "" };
+pub const KeyKind = enum { char, shift, del, layer, space };
+pub const Key = struct { r: Rect, kind: KeyKind, ch: u8 = 0, label: []const u8 = "" };
 
 const rows_lower = [_][]const u8{ "1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm" };
 const rows_upper = [_][]const u8{ "1234567890", "QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM" };
 const rows_sym = [_][]const u8{ "!@#$%^&*()", "-_=+[]{}\\|", ";:'\",.<>/", "?`~" };
 
-fn layout(s: *const Setup, out: *[48]Key) usize {
-    const rs = switch (s.layer) {
+/// The on-screen keyboard in the lower part of the screen (from y = kb_y).
+/// The Wi-Fi password entry and the sensor name entry (pairing.zig) use it.
+pub const Keyboard = struct {
+    layer: Layer = .lower,
+    caps: bool = false,
+    last_shift_ms: i64 = -10_000,
+
+    /// What a key gives to the text field.
+    pub const Out = union(enum) { none, char: u8, del };
+
+    /// The key at `p`, or null.
+    pub fn keyAt(kb: *const Keyboard, p: [2]i32) ?Key {
+        var keys: [48]Key = undefined;
+        const n = layout(kb.layer, &keys);
+        for (keys[0..n]) |k| if (k.r.has(p)) return k;
+        return null;
+    }
+
+    /// Use key `k`. Shift is one capital letter, two shifts in 0.5 s are
+    /// caps lock.
+    pub fn key(kb: *Keyboard, k: Key, now_ms: i64) Out {
+        switch (k.kind) {
+            .char => {
+                if (kb.layer == .upper and !kb.caps) kb.layer = .lower;
+                return .{ .char = k.ch };
+            },
+            .space => return .{ .char = ' ' },
+            .del => return .del,
+            .shift => {
+                if (kb.layer == .upper and !kb.caps and now_ms - kb.last_shift_ms < 500) {
+                    kb.caps = true;
+                } else if (kb.layer == .upper) {
+                    kb.layer = .lower;
+                    kb.caps = false;
+                } else {
+                    kb.layer = .upper;
+                    kb.caps = false;
+                }
+                kb.last_shift_ms = now_ms;
+            },
+            .layer => {
+                kb.layer = if (kb.layer == .sym) .lower else .sym;
+                kb.caps = false;
+            },
+        }
+        return .none;
+    }
+
+    /// Draw the keys. `down` and `at`: the finger, for the pressed key.
+    pub fn draw(kb: *const Keyboard, c: Canvas, down: ?[2]i32, at: [2]i32) void {
+        var keys: [48]Key = undefined;
+        const n = layout(kb.layer, &keys);
+        for (keys[0..n]) |k| {
+            const pressed = if (down) |d| k.r.has(d) and k.r.has(at) else false;
+            const special = k.kind != .char;
+            c.fill(k.r.x, k.r.y, k.r.w, k.r.h, if (pressed) KEY_DOWN else if (special) CARD else KEY);
+            var one: [1]u8 = .{k.ch};
+            const t: []const u8 = if (k.kind == .char) &one else k.label;
+            var col: u32 = TEXT;
+            if (k.kind == .shift and kb.layer == .upper) col = ACCENT;
+            const tw = cv.textWidth(fonts.t24, t, 1);
+            _ = c.text(fonts.t24, k.r.x + @divTrunc(k.r.w - tw, 2), k.r.y + 12, t, 1, col);
+            if (k.kind == .shift and kb.caps) c.fill(k.r.x + 44, k.r.y + 38, 30, 3, ACCENT);
+        }
+    }
+};
+
+fn layout(layer: Layer, out: *[48]Key) usize {
+    const rs = switch (layer) {
         .lower => rows_lower,
         .upper => rows_upper,
         .sym => rows_sym,
@@ -525,13 +565,13 @@ fn layout(s: *const Setup, out: *[48]Key) usize {
     }
     const y3: i32 = kb_y + 3 * key_pitch;
     const y4: i32 = kb_y + 4 * key_pitch;
-    if (s.layer != .sym) {
+    if (layer != .sym) {
         out[n] = .{ .r = .{ .x = 1, .y = y3, .w = 118, .h = kh }, .kind = .shift, .label = "\u{2191}" };
         n += 1;
     }
     out[n] = .{ .r = .{ .x = 681, .y = y3, .w = 118, .h = kh }, .kind = .del, .label = "\u{2190}" };
     n += 1;
-    out[n] = .{ .r = .{ .x = 1, .y = y4, .w = 158, .h = kh }, .kind = .layer, .label = if (s.layer == .sym) "abc" else "?123" };
+    out[n] = .{ .r = .{ .x = 1, .y = y4, .w = 158, .h = kh }, .kind = .layer, .label = if (layer == .sym) "abc" else "?123" };
     n += 1;
     out[n] = .{ .r = .{ .x = 161, .y = y4, .w = 478, .h = kh }, .kind = .space, .label = "space" };
     n += 1;
@@ -736,20 +776,7 @@ fn drawEntry(s: *const Setup, c: Canvas, now_ms: i64) void {
         _ = c.text(fonts.t16, 26, 156, hint, 1, DIM);
     }
 
-    var keys: [48]Key = undefined;
-    const n = layout(s, &keys);
-    for (keys[0..n]) |k| {
-        const pressed = isDown(s, k.r);
-        const special = k.kind != .char;
-        c.fill(k.r.x, k.r.y, k.r.w, k.r.h, if (pressed) KEY_DOWN else if (special) CARD else KEY);
-        var one: [1]u8 = .{k.ch};
-        const t: []const u8 = if (k.kind == .char) &one else k.label;
-        var col: u32 = TEXT;
-        if (k.kind == .shift and s.layer == .upper) col = ACCENT;
-        const tw = cv.textWidth(fonts.t24, t, 1);
-        _ = c.text(fonts.t24, k.r.x + @divTrunc(k.r.w - tw, 2), k.r.y + 12, t, 1, col);
-        if (k.kind == .shift and s.caps) c.fill(k.r.x + 44, k.r.y + 38, 30, 3, ACCENT);
-    }
+    s.kb.draw(c, if (s.dragged) null else s.down, s.at);
 }
 
 fn drawConnecting(s: *const Setup, c: Canvas, now_ms: i64) void {
@@ -840,8 +867,6 @@ test "conf: hex SSID, quoted password, open network" {
 
 test "keyboard: shift is one letter, double shift is caps lock" {
     var s: Setup = .{ .screen = .entry, .secure = true };
-    var keys: [48]Key = undefined;
-    _ = layout(&s, &keys);
     const shift: Key = .{ .r = .{ .x = 0, .y = 0, .w = 0, .h = 0 }, .kind = .shift };
     s.typeKey(shift, 0);
     s.typeKey(.{ .r = shift.r, .kind = .char, .ch = 'A' }, 100);
@@ -849,9 +874,9 @@ test "keyboard: shift is one letter, double shift is caps lock" {
     try std.testing.expectEqualStrings("Ab", s.psk[0..s.psk_len]);
     s.typeKey(shift, 1000);
     s.typeKey(shift, 1200);
-    try std.testing.expect(s.caps);
+    try std.testing.expect(s.kb.caps);
     s.typeKey(.{ .r = shift.r, .kind = .char, .ch = 'C' }, 1300);
-    try std.testing.expect(s.layer == .upper);
+    try std.testing.expect(s.kb.layer == .upper);
 }
 
 test "list: a drag scrolls and is not a tap" {

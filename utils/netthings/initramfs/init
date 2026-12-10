@@ -289,6 +289,17 @@ if [ -n "$BMPID" ]; then
 	log "bootmap: stage 3 done"
 fi
 
+# The log of this start-up, in /cfg (REQ-NETTHINGS-021): one write, 60 s
+# after the start. The log of the start before moves to prev-boot.log
+# first, so that it explains an unexpected power-off or restart. Each file
+# is at most 64 KB, and the next start overwrites them.
+if grep -q " /cfg " /proc/mounts; then
+	( sleep 60
+	[ -f /cfg/last-boot.log ] && mv /cfg/last-boot.log /cfg/prev-boot.log
+	{ dmesg | head -c 49152; echo "---- panel.log"; tail -c 12288 /tmp/panel.log 2>/dev/null; } > /cfg/last-boot.log
+	sync ) &
+fi
+
 # ---- The house panel --------------------------------------------------------
 # It draws on fb0. It reads the server from /etc/panel-url and the kiosk
 # token from /cfg/panel-token. With no token it shows the public view.

@@ -34,6 +34,19 @@
 //!                                               (/cfg/panel-brightness)
 //!   house-panel --png out.png --show-id aaaa    draw the tablet id (the
 //!                                               flag show-id)
+//!   house-panel --png out.png --screen sensors|sensors-empty|sensors-many|sensor-rename|sensor-remove|sensor-clear
+//!                                               draw the Sensors screen
+//!   house-panel --png out.png --screen pair-scanning|pair-not-found|pair-connecting|pair-name|pair-waiting|pair-waiting-long|pair-done|pair-failed|pair-no-wifi
+//!                                               draw a screen of "Add sensor"
+//!   house-panel --png out.png --screen panel-sensors:N[:G]
+//!                                               the panel with N demo sensors
+//!                                               and no server data (group G
+//!                                               of the cards)
+//!   house-panel --sensors-file F --history-file F
+//!                                               keep this tablet's sensors in
+//!                                               F (/cfg/sensors.json) and
+//!                                               their history in F
+//!                                               (/cfg/sensor-history.bin)
 //!
 //! A tap on a room card shows that card's next metric, and a tap on the
 //! District box shows its next page (REQ-HOUSE-011). The auto button (top
@@ -50,6 +63,12 @@
 //!
 //! Snake keeps this tablet's best score in --best-file. No score goes to a
 //! server (REQ-HOUSE-023).
+//!
+//! Sensors (REQ-HOUSE-034 to REQ-HOUSE-038): the Sensors row of the menu
+//! adds, renames and removes the tablet's Shelly H&T sensors
+//! (sensor_screen.zig, pairing.zig). The panel receives their readings on
+//! port sensors.port (`Hub`), and shows them as room cards. The readings
+//! stay on the tablet.
 //!
 //! With --base, the panel reads this tablet's flags (flags.zig) from
 //! /api/house/netthings/config at the start and then each hour, with the
@@ -74,6 +93,9 @@ const snake = @import("snake.zig");
 const flags = @import("flags.zig");
 const sensor_guide = @import("sensor_guide.zig");
 const bright = @import("brightness.zig");
+const sensors = @import("sensors.zig");
+const pairing = @import("pairing.zig");
+const sensor_screen = @import("sensor_screen.zig");
 
 const fetch_every_s = 30;
 const rotate_s = 12;
@@ -145,6 +167,11 @@ pub fn main(init: std.process.Init) !void {
     var best_file: [:0]const u8 = "/cfg/snake-best";
     var flags_file: [:0]const u8 = "/cfg/panel-flags.json";
     var brightness_file: [:0]const u8 = "/cfg/panel-brightness";
+    var sensors_file: [:0]const u8 = "/cfg/sensors.json";
+    var history_file: [:0]const u8 = "/cfg/sensor-history.bin";
+    // A developer tool: give a JSON file of history to the running panel
+    // (REQ-HOUSE-047).
+    var import_file: ?[:0]const u8 = null;
     var png_id: []const u8 = "";
     var fb_path: [:0]const u8 = "/dev/fb0";
     var png_out: ?[]const u8 = null;
@@ -188,6 +215,15 @@ pub fn main(init: std.process.Init) !void {
         } else if (i + 1 < args.len and std.mem.eql(u8, a, "--brightness-file")) {
             i += 1;
             brightness_file = args[i];
+        } else if (i + 1 < args.len and std.mem.eql(u8, a, "--sensors-file")) {
+            i += 1;
+            sensors_file = args[i];
+        } else if (i + 1 < args.len and std.mem.eql(u8, a, "--import-history")) {
+            i += 1;
+            import_file = args[i];
+        } else if (i + 1 < args.len and std.mem.eql(u8, a, "--history-file")) {
+            i += 1;
+            history_file = args[i];
         } else if (i + 1 < args.len and std.mem.eql(u8, a, "--show-id")) {
             i += 1;
             png_id = args[i];
@@ -230,6 +266,8 @@ pub fn main(init: std.process.Init) !void {
     var src: Source = .{ .url = url, .version = hello_version };
     if (base) |b| src.init(b, token_file.ptr);
 
+    if (import_file) |f| return importHistory(f, sensors_file);
+
     if (bench) {
         try benchPong(gpa);
         return benchSnake(gpa);
@@ -253,6 +291,8 @@ pub fn main(init: std.process.Init) !void {
         } else if (std.mem.eql(u8, which, "snake-over")) {
             var g = snake.demoOver(0);
             g.drawAll(c);
+        } else if (demoSensors(c, which, version)) {
+            // A screen of the sensors (REQ-HOUSE-034 to REQ-HOUSE-037).
         } else if (std.mem.startsWith(u8, which, "sensor-guide")) {
             // "sensor-guide:N": frame N, 1 to n_frames (the default is 1),
             // with a demo status line.
@@ -318,7 +358,7 @@ pub fn main(init: std.process.Init) !void {
         return;
     }
 
-    try runPanel(gpa, &client, &src, fb_path, version, best_file, flags_file, brightness_file);
+    try runPanel(gpa, &client, &src, fb_path, version, best_file, flags_file, brightness_file, sensors_file, history_file);
 }
 
 /// Time Snake frames on this machine, as benchPong does. A simple player
@@ -859,6 +899,486 @@ fn openSetup() setup.Setup {
     return su;
 }
 
+// ---- sensors: the store, the receiver, the visits ------------------------------
+
+fn wallS() i64 {
+    var ts: linux.timespec = undefined;
+    _ = linux.clock_gettime(.REALTIME, &ts);
+    return @intCast(ts.sec);
+}
+
+/// The home network, from the wpa_supplicant file of the tablet.
+fn readHome() ?sensors.Home {
+    var b: [2048]u8 = undefined;
+    const conf = readSmall("/etc/wpa.conf", &b) orelse return null;
+    return sensors.homeFromConf(conf);
+}
+
+// ---- the developer import (REQ-HOUSE-047) ------------------------------------
+
+/// The running panel takes this file, adds it to the history, and writes
+/// import_result. /tmp is RAM: no flash write for the hand-over.
+const import_req = "/tmp/sensor-import.json";
+const import_result = "/tmp/sensor-import.result";
+const import_max = 8 << 20;
+
+/// `--import-history FILE`: check the JSON, give it to the running panel,
+/// and wait at most 20 s for its answer. A panel that does not run takes
+/// the file when it starts (before a restart: /tmp is RAM).
+fn importHistory(file: [:0]const u8, sensors_file: [:0]const u8) !void {
+    const buf = try std.heap.page_allocator.alloc(u8, import_max + 1);
+    defer std.heap.page_allocator.free(buf);
+    const json = readRaw(file, buf) orelse {
+        std.debug.print("house-panel: cannot read {s}\n", .{file});
+        std.process.exit(1);
+    };
+    if (json.len > import_max) {
+        std.debug.print("house-panel: {s} is larger than 8 MB\n", .{file});
+        std.process.exit(1);
+    }
+    // Check the file before the panel gets it, with a copy of the paired
+    // sensors.
+    var check: sensors.Store = .{};
+    var sb: [8192]u8 = undefined;
+    if (readSmall(sensors_file, &sb)) |sj| check.load(sj);
+    const r = check.importJson(std.heap.page_allocator, json, wallS()) catch |e| {
+        std.debug.print("house-panel: {s} is not a correct import file: {s}\n", .{ file, @errorName(e) });
+        std.process.exit(1);
+    };
+    logUnmatched(&r);
+    std.debug.print("house-panel: {d} series, {d} points in the last 48 h for the paired sensors\n", .{ r.series, r.points });
+    if (r.series == 0) {
+        std.debug.print("house-panel: no series is for a paired sensor. Nothing to import.\n", .{});
+        std.process.exit(1);
+    }
+    _ = linux.unlink(import_result);
+    if (!writeAtomic(import_req, json)) std.process.exit(1);
+    var k: usize = 0;
+    while (k < 40) : (k += 1) {
+        sleepMs(500);
+        var rb: [256]u8 = undefined;
+        if (readSmall(import_result, &rb)) |ans| {
+            std.debug.print("house-panel: the panel says: {s}\n", .{ans});
+            _ = linux.unlink(import_result);
+            return;
+        }
+    }
+    std.debug.print("house-panel: no answer from the panel in 20 s. The panel takes " ++ import_req ++ " when it starts.\n", .{});
+}
+
+/// One log line for each series with no paired sensor.
+fn logUnmatched(r: *const sensors.ImportResult) void {
+    for (r.unmatched[0..r.n_unmatched]) |*u| {
+        std.debug.print("house-panel: import: no paired sensor has the label \"{s}\": skipped\n", .{u.get()});
+    }
+}
+
+/// The most room cards: the tablet's sensors and the server's rooms.
+const max_cards = sensors.max_sensors + 8;
+
+/// The tablet's own sensors (REQ-HOUSE-034 to REQ-HOUSE-038).
+const Hub = struct {
+    store: sensors.Store = .{},
+    cards: sensors.Cards = undefined,
+    flush: sensors.Flush = .{},
+    file: [:0]const u8,
+    hist_file: [:0]const u8,
+    /// The receiver: a TCP socket on sensors.port, or -1.
+    listen_fd: i32 = -1,
+    /// The time zone of the last server data, for a clock with no server.
+    tz_offset_min: i32 = 0,
+
+    /// A visit (`sensor-net send`) to sensor `visit` runs.
+    visit: ?usize = null,
+    visit_ms: i64 = 0,
+    visit_ip: sensors.Ip = .{},
+    visit_ap: bool = false,
+    next_visit_ms: i64 = 0,
+    /// A reading came from this sensor: it is awake now.
+    awake: [sensors.max_sensors]bool = @splat(false),
+    tablet_ip: sensors.Ip = .{},
+    next_ip_ms: i64 = 0,
+    /// The developer import: the next check, and a new import to show.
+    next_import_ms: i64 = 0,
+    imported: bool = false,
+
+    const send_req = "/tmp/sensor-send.req";
+    const send_result = "/tmp/sensor-send.result";
+    /// A visit to a sensor with an old tablet address, this often.
+    const visit_every_ms: i64 = 20 * 1000;
+    const visit_limit_ms: i64 = 60 * 1000;
+
+    fn init(h: *Hub) void {
+        var b: [8192]u8 = undefined;
+        if (readSmall(h.file, &b)) |json| h.store.load(json);
+        if (h.store.n > 0) {
+            const hb = std.heap.page_allocator.alloc(u8, sensors.Store.hist_size) catch return h.listen();
+            defer std.heap.page_allocator.free(hb);
+            if (readRaw(h.hist_file, hb)) |data| h.store.loadHistory(data);
+            std.debug.print("house-panel: {d} sensor(s) from {s}\n", .{ h.store.n, h.file });
+        }
+        h.listen();
+    }
+
+    /// Listen on sensors.port. The image has no firewall, and nothing
+    /// else uses the port (REQ-HOUSE-036).
+    fn listen(h: *Hub) void {
+        const rc = linux.socket(linux.AF.INET, linux.SOCK.STREAM | linux.SOCK.NONBLOCK | linux.SOCK.CLOEXEC, 0);
+        if (linux.errno(rc) != .SUCCESS) return;
+        const fd: i32 = @intCast(rc);
+        const one: u32 = 1;
+        _ = linux.setsockopt(fd, linux.SOL.SOCKET, linux.SO.REUSEADDR, @ptrCast(&one), 4);
+        const addr: linux.sockaddr.in = .{ .port = std.mem.nativeToBig(u16, sensors.port), .addr = 0 };
+        if (linux.errno(linux.bind(fd, @ptrCast(&addr), @sizeOf(linux.sockaddr.in))) != .SUCCESS or
+            linux.errno(linux.listen(fd, 8)) != .SUCCESS)
+        {
+            std.debug.print("house-panel: sensors: cannot listen on port {d}\n", .{sensors.port});
+            _ = linux.close(fd);
+            return;
+        }
+        h.listen_fd = fd;
+        std.debug.print("house-panel: sensors: listening on port {d}\n", .{sensors.port});
+    }
+
+    /// Take the readings that wait. True when one of them is new.
+    fn poll(h: *Hub, now_s: i64) bool {
+        if (h.listen_fd < 0) return false;
+        var got = false;
+        var k: usize = 0;
+        while (k < 4) : (k += 1) {
+            var peer: linux.sockaddr.in = undefined;
+            var len: linux.socklen_t = @sizeOf(linux.sockaddr.in);
+            const rc = linux.accept4(h.listen_fd, @ptrCast(&peer), &len, linux.SOCK.CLOEXEC);
+            if (linux.errno(rc) != .SUCCESS) break;
+            const fd: i32 = @intCast(rc);
+            defer _ = linux.close(fd);
+            // The sensor sends the request at once. Wait at most 0.5 s.
+            const tv: linux.timeval = .{ .sec = 0, .usec = 500_000 };
+            _ = linux.setsockopt(fd, linux.SOL.SOCKET, linux.SO.RCVTIMEO, @ptrCast(&tv), @sizeOf(linux.timeval));
+            var buf: [2048]u8 = undefined;
+            var n: usize = 0;
+            while (n < buf.len) {
+                const r = linux.read(fd, buf[n..].ptr, buf.len - n);
+                if (linux.errno(r) != .SUCCESS or r == 0) break;
+                n += r;
+                if (std.mem.indexOf(u8, buf[0..n], "\r\n\r\n") != null) break;
+            }
+            const a: [4]u8 = @bitCast(peer.addr);
+            var ipb: [16]u8 = undefined;
+            const ip = std.fmt.bufPrint(&ipb, "{d}.{d}.{d}.{d}", .{ a[0], a[1], a[2], a[3] }) catch "";
+            const rep = sensors.parseRequest(buf[0..n]);
+            const i: ?usize = if (rep) |r| h.store.find(r.id) else null;
+            const ans = sensors.response(i != null);
+            _ = linux.write(fd, ans.ptr, ans.len);
+            const idx = i orelse {
+                std.debug.print("house-panel: sensors: not a reading of this tablet from {s}\n", .{ip});
+                continue;
+            };
+            // The readings stay on the tablet (REQ-HOUSE-035): the log
+            // has the name, not the values.
+            h.store.record(idx, rep.?.reading, now_s, ip);
+            h.flush.dirty = true;
+            h.awake[idx] = true;
+            got = true;
+            std.debug.print("house-panel: sensors: reading of {s}\n", .{h.store.items[idx].name.get()});
+        }
+        return got;
+    }
+
+    /// The store changed (a pairing, a rename, a remove): write it now.
+    /// The history of a removed sensor goes at the next history write.
+    fn storeChanged(h: *Hub) void {
+        var b: [4096]u8 = undefined;
+        var w: std.Io.Writer = .fixed(&b);
+        h.store.save(&w) catch return;
+        if (writeAtomic(h.file, w.buffered())) std.debug.print("house-panel: sensors: saved {d}\n", .{h.store.n});
+        h.flush.dirty = true;
+    }
+
+    /// Write the history to /cfg now.
+    fn saveHistory(h: *Hub, now_s: i64) void {
+        h.flush.done(now_s);
+        const hb = std.heap.page_allocator.alloc(u8, sensors.Store.hist_size) catch return;
+        defer std.heap.page_allocator.free(hb);
+        var w: std.Io.Writer = .fixed(hb);
+        h.store.saveHistory(&w) catch return;
+        _ = writeAtomic(h.hist_file, w.buffered());
+    }
+
+    /// A developer import waits in /tmp (REQ-HOUSE-047): add it, write
+    /// the store and the history, and answer. True when the store changed.
+    fn checkImport(h: *Hub, now_s: i64) bool {
+        const st = linux.access(import_req, linux.F_OK);
+        if (linux.errno(st) != .SUCCESS) return false;
+        const buf = std.heap.page_allocator.alloc(u8, import_max + 1) catch return false;
+        defer std.heap.page_allocator.free(buf);
+        const json = readRaw(import_req, buf) orelse return false;
+        _ = linux.unlink(import_req);
+        var ab: [160]u8 = undefined;
+        const ans = if (h.store.importJson(std.heap.page_allocator, json, now_s)) |r| blk: {
+            logUnmatched(&r);
+            break :blk std.fmt.bufPrint(&ab, "ok: {d} series, {d} points added ({d} series and {d} points skipped)", .{ r.series, r.points, r.skipped_series, r.skipped_points }) catch "ok";
+        } else |e| std.fmt.bufPrint(&ab, "fail: {s}", .{@errorName(e)}) catch "fail";
+        std.debug.print("house-panel: sensors: import: {s}\n", .{ans});
+        _ = writeSmall(import_result, ans);
+        h.storeChanged();
+        h.saveHistory(now_s);
+        return true;
+    }
+
+    /// The writes of the history, and the visits to the sensors.
+    fn tick(h: *Hub, now_ms: i64, now_s: i64, off_home: bool) void {
+        if (h.flush.due(now_s)) h.saveHistory(now_s);
+        if (now_ms >= h.next_import_ms) {
+            h.next_import_ms = now_ms + 2000;
+            if (h.checkImport(now_s)) h.imported = true;
+        }
+        if (now_ms >= h.next_ip_ms) {
+            h.next_ip_ms = now_ms + 5000;
+            var ib: [32]u8 = undefined;
+            h.tablet_ip.set(readSmall("/tmp/wifi-ip", &ib) orelse "");
+        }
+        if (off_home) return;
+        h.checkVisit(now_ms);
+        if (h.visit == null) h.startVisit(now_ms);
+    }
+
+    /// The end of a visit: the sensor has the tablet's address now, and
+    /// its setup network is off.
+    fn checkVisit(h: *Hub, now_ms: i64) void {
+        const i = h.visit orelse return;
+        var rb: [64]u8 = undefined;
+        const r = readSmall(send_result, &rb) orelse {
+            if (now_ms - h.visit_ms > visit_limit_ms) h.visit = null;
+            return;
+        };
+        _ = linux.unlink(send_result);
+        h.visit = null;
+        std.debug.print("house-panel: sensors: visit: {s}\n", .{r});
+        if (!std.mem.eql(u8, r, "ok") or i >= h.store.n) return;
+        const x = &h.store.items[i];
+        x.hook_ip.set(h.visit_ip.get());
+        if (h.visit_ap) x.ap_off = true;
+        h.storeChanged();
+    }
+
+    /// Visit a sensor that needs it (sensors.needsRebind) when it is
+    /// awake: at once after its reading. For an old tablet address, also
+    /// each visit_every_ms: the sensor answers only while it is awake
+    /// (REQ-HOUSE-036).
+    fn startVisit(h: *Hub, now_ms: i64) void {
+        const ip = h.tablet_ip.get();
+        for (h.store.items[0..h.store.n], 0..) |*x, i| {
+            const awake = h.awake[i];
+            h.awake[i] = false;
+            if (x.ip.len == 0 or !sensors.needsRebind(x, ip)) continue;
+            const moved = !x.hook_ip.eql(ip);
+            if (!awake and !(moved and now_ms >= h.next_visit_ms)) continue;
+            var b: [2048]u8 = undefined;
+            var w: std.Io.Writer = .fixed(&b);
+            sensors.rpcRebind(&w, x, ip) catch continue;
+            if (!writeSmall(send_req, w.buffered())) continue;
+            _ = linux.unlink(send_result);
+            var cb: [128]u8 = undefined;
+            const cmd = std.fmt.bufPrintSentinel(&cb, "/bin/sensor-net send {s} " ++ send_req, .{x.ip.get()}, 0) catch continue;
+            spawnSh(cmd);
+            h.visit = i;
+            h.visit_ms = now_ms;
+            h.visit_ip.set(ip);
+            h.visit_ap = !x.ap_off;
+            h.next_visit_ms = now_ms + visit_every_ms;
+            std.debug.print("house-panel: sensors: visit {s}\n", .{x.name.get()});
+            return;
+        }
+    }
+
+    /// The dashboard to show: the sensors as the first room cards. `d` is
+    /// the server data, or null. With no sensors, `d`.
+    fn withSensors(h: *Hub, d: ?*const model.Dashboard, out: *model.Dashboard, rooms: *[max_cards]model.Room, now_s: i64) ?*const model.Dashboard {
+        if (d) |x| h.tz_offset_min = x.tz_offset_min;
+        if (h.store.n == 0) return d;
+        out.* = if (d) |x| x.* else .{ .now = now_s, .tz_offset_min = h.tz_offset_min };
+        const own = h.cards.build(&h.store, now_s, out.now, out.history_hours);
+        var n: usize = 0;
+        for (own) |r| {
+            if (n == rooms.len) break;
+            rooms[n] = r;
+            n += 1;
+        }
+        for (out.rooms) |r| {
+            if (n == rooms.len) break;
+            rooms[n] = r;
+            n += 1;
+        }
+        out.rooms = rooms[0..n];
+        return out;
+    }
+};
+
+/// A whole file into `buf` (binary, no trim); null when it does not exist.
+fn readRaw(path: [*:0]const u8, buf: []u8) ?[]const u8 {
+    const rc = linux.open(path, .{ .ACCMODE = .RDONLY, .CLOEXEC = true }, 0);
+    if (linux.errno(rc) != .SUCCESS) return null;
+    const fd: i32 = @intCast(rc);
+    defer _ = linux.close(fd);
+    var n: usize = 0;
+    while (n < buf.len) {
+        const r = linux.read(fd, buf[n..].ptr, buf.len - n);
+        if (linux.errno(r) != .SUCCESS or r == 0) break;
+        n += r;
+    }
+    return buf[0..n];
+}
+
+/// The network steps of "Add sensor" on the tablet: `iw` for the scan,
+/// and `sensor-net setup` (utils/netthings/initramfs) for the rest.
+const RealNet = struct {
+    const scan_out = "/tmp/sensor-scan.txt";
+    const setup_req = "/tmp/sensor-net.req";
+    const setup_result = "/tmp/sensor-net.result";
+
+    fn net(r: *RealNet) pairing.Net {
+        return .{ .ptr = r, .vtable = &.{ .startScan = scan, .scanResult = scanResult, .startSetup = startSetup, .setupProgress = setupProgress } };
+    }
+
+    fn scan(_: *anyopaque) void {
+        _ = linux.unlink(scan_out);
+        spawnSh("iw dev wlan0 scan > /tmp/sensor-scan.tmp 2>&1; mv /tmp/sensor-scan.tmp " ++ scan_out);
+    }
+
+    fn scanResult(_: *anyopaque, buf: []u8) ?[]const u8 {
+        const text = readSmall(scan_out, buf) orelse return null;
+        _ = linux.unlink(scan_out);
+        return text;
+    }
+
+    fn startSetup(_: *anyopaque, ssid: []const u8, requests: []const u8) bool {
+        // The name is "ShellyHTG3-" and 12 hex digits (sensors.idFromSsid),
+        // so it is safe in the shell command.
+        if (sensors.idFromSsid(ssid) == null) return false;
+        _ = linux.unlink(setup_result);
+        if (!writeSmall(setup_req, requests)) return false;
+        var cb: [128]u8 = undefined;
+        const cmd = std.fmt.bufPrintSentinel(&cb, "/bin/sensor-net setup {s} " ++ setup_req, .{ssid}, 0) catch return false;
+        spawnSh(cmd);
+        std.debug.print("house-panel: sensor setup: {s}\n", .{ssid});
+        return true;
+    }
+
+    fn setupProgress(_: *anyopaque, buf: []u8) []const u8 {
+        return readSmall(setup_result, buf) orelse "";
+    }
+};
+
+// ---- sensors: the --png screens -----------------------------------------------
+
+/// Demo sensors for the --png screens: made-up names, and 48 h of
+/// made-up reports (a change of 0.5 C or 5 %, or one each 2 hours).
+fn demoStore(store: *sensors.Store, n: usize, now_s: i64) void {
+    const names = [_][]const u8{ "Living room", "Bedroom", "Kitchen", "Bathroom", "Hall", "Study", "Loft" };
+    store.* = .{};
+    for (0..@min(n, sensors.max_sensors)) |k| {
+        var ib: [12]u8 = undefined;
+        _ = std.fmt.bufPrint(&ib, "{x:0>12}", .{k + 1}) catch unreachable;
+        var nb: [24]u8 = undefined;
+        const name = if (k < names.len) names[k] else std.fmt.bufPrint(&nb, "Sensor {d}", .{k + 1}) catch "x";
+        const i = store.add(sensors.parseId(&ib).?, name, "10.9.8.154").?;
+        store.items[i].ap_off = true;
+        var t: i64 = now_s - 48 * 3600;
+        var last_t: f32 = -100;
+        var last_h: f32 = -100;
+        var last_s: i64 = 0;
+        const kf: f32 = @floatFromInt(k);
+        while (t <= now_s - 300) : (t += 60) {
+            const x: f32 = @as(f32, @floatFromInt(@mod(t, 86400))) / 86400.0 * 2 * std.math.pi;
+            const kk = @mod(kf, 4);
+            const temp = 19.5 + kk - 1.5 * kk * 0.5 + 2.2 * @sin(x - 1.9 + kf * 0.4);
+            const hum = 52 - 6 * @sin(x - 1.2) + 3 * kk;
+            if (@abs(temp - last_t) >= 0.5 or @abs(hum - last_h) >= 5 or t - last_s >= 2 * 3600) {
+                store.record(i, .{ .t = @round(temp * 10) / 10, .h = @round(hum), .battery = @intCast(90 - k * 7) }, t, "10.9.8.60");
+                last_t = temp;
+                last_h = hum;
+                last_s = t;
+            }
+        }
+    }
+}
+
+/// Draw a --screen of the sensors. False when `which` is not one.
+fn demoSensors(c: cv.Canvas, which: []const u8, version: []const u8) bool {
+    const now_s: i64 = 1_796_000_000;
+    const now_ms: i64 = 1000;
+    const S = struct {
+        var store: sensors.Store = .{};
+        var cards: sensors.Cards = undefined;
+    };
+    const store = &S.store;
+    if (std.mem.startsWith(u8, which, "panel-sensors")) {
+        // ":N" gives N sensors. ":N:G" shows group G of the cards.
+        var it = std.mem.splitScalar(u8, which, ':');
+        _ = it.next();
+        const n = std.fmt.parseInt(usize, it.next() orelse "1", 10) catch 1;
+        const g = std.fmt.parseInt(usize, it.next() orelse "0", 10) catch 0;
+        demoStore(store, n, now_s);
+        var d: model.Dashboard = .{ .now = now_s };
+        d.rooms = S.cards.build(store, now_s, now_s, d.history_hours);
+        view.draw(c, &d, .{ .local_s = now_s, .server_now = now_s, .version = version, .group = g });
+        return true;
+    }
+    if (std.mem.startsWith(u8, which, "sensor")) {
+        var u = sensor_screen.Ui.open(0);
+        const many = std.mem.eql(u8, which, "sensors-many");
+        demoStore(store, if (std.mem.eql(u8, which, "sensors-empty")) 0 else if (many) 6 else 2, now_s);
+        if (many) u.page = 1;
+        if (std.mem.eql(u8, which, "sensor-rename")) {
+            u.screen = .rename;
+            u.sel = 1;
+            u.entry = pairing.NameEntry.init("Bedroo");
+        } else if (std.mem.eql(u8, which, "sensor-remove")) {
+            u.screen = .remove;
+            u.sel = 1;
+        } else if (std.mem.eql(u8, which, "sensor-clear")) {
+            u.screen = .clear;
+        } else if (!std.mem.eql(u8, which, "sensors") and !std.mem.eql(u8, which, "sensors-empty") and !many) return false;
+        sensor_screen.draw(&u, c, now_ms, now_s, store);
+        return true;
+    }
+    if (!std.mem.startsWith(u8, which, "pair-")) return false;
+    var home: sensors.Home = .{};
+    home.ssid.set("example-net");
+    home.pass.set("example-password");
+    demoStore(store, 1, now_s);
+    var p = pairing.Pairing.start(home, "10.9.8.154", 0);
+    const ph = which["pair-".len..];
+    if (std.mem.eql(u8, ph, "scanning")) {
+        // The guide at its last frame.
+    } else if (std.mem.eql(u8, ph, "not-found")) {
+        p.status = .not_found;
+    } else if (std.mem.eql(u8, ph, "connecting")) {
+        p.phase = .connecting;
+        p.setup_ms = 0;
+        p.progress.joined = true;
+    } else if (std.mem.eql(u8, ph, "name")) {
+        p.phase = .naming;
+        p.entry = pairing.NameEntry.init(store.defaultName());
+    } else if (std.mem.eql(u8, ph, "waiting")) {
+        p.phase = .waiting;
+    } else if (std.mem.eql(u8, ph, "waiting-long")) {
+        // No reading after 31 s.
+        p.phase = .waiting;
+        p.wait_ms = 2400 - 31_000;
+    } else if (std.mem.eql(u8, ph, "done")) {
+        p.phase = .done;
+        p.index = 0;
+    } else if (std.mem.eql(u8, ph, "failed")) {
+        p.phase = .home_fail;
+    } else if (std.mem.eql(u8, ph, "no-wifi")) {
+        p.phase = .no_wifi;
+    } else return false;
+    pairing.draw(&p, c, if (p.phase == .scanning) sensor_guide.frameStart(sensor_guide.press_frame) + 100 else 2400, store);
+    return true;
+}
+
 // ---- main loop ----------------------------------------------------------------
 
 /// Copy to the framebuffer, row by row (its stride may differ).
@@ -974,7 +1494,7 @@ fn writeAtomic(path: [:0]const u8, data: []const u8) bool {
     return true;
 }
 
-fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_path: [:0]const u8, version: []const u8, best_file: [:0]const u8, flags_file: [:0]const u8, brightness_file: [:0]const u8) !void {
+fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_path: [:0]const u8, version: []const u8, best_file: [:0]const u8, flags_file: [:0]const u8, brightness_file: [:0]const u8, sensors_file: [:0]const u8, history_file: [:0]const u8) !void {
     const fb = try openFb(fb_path);
     // The screen brightness that this tablet keeps (REQ-HOUSE-033), and
     // full brightness for 30 s after a tap (REQ-HOUSE-039).
@@ -1007,8 +1527,11 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
     var step: usize = 0;
     var last_rotate = nowS();
     var auto = false;
-    var page: [view.max_rooms]usize = .{ 0, 0, 0 };
+    var page: [view.max_rooms]usize = @splat(0);
     var district: usize = 0;
+    // The group of cards on show, with more cards than fit in a row
+    // (REQ-HOUSE-037).
+    var group: usize = 0;
 
     // Wi-Fi setup: open at the start when init found no working Wi-Fi.
     var su: ?setup.Setup = null;
@@ -1026,6 +1549,15 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
     var game: ?pong.Game = null;
     var sn: ?snake.Game = null;
     var su_from_menu = false;
+    // The sensors of this tablet (REQ-HOUSE-034): the store, the receiver,
+    // and the Sensors screen.
+    const hub = try gpa.create(Hub);
+    hub.* = .{ .file = sensors_file, .hist_file = history_file };
+    hub.init();
+    var sx: ?sensor_screen.Ui = null;
+    var real_net: RealNet = .{};
+    var merged: model.Dashboard = undefined;
+    var merged_rooms: [max_cards]model.Room = undefined;
 
     while (true) {
         // Any tap gives full brightness for 30 s, and the tap still does
@@ -1039,6 +1571,8 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
             bl.set(boost.backlight(bright_now.step, bl.max, ms));
         }
 
+        // Readings first: the sensor waits for the answer (REQ-HOUSE-036).
+        const got_reading = hub.poll(wallS());
         // Pong first: it skips the fetch, which can stop the loop for
         // seconds. The panel fetches when the game ends.
         if (game) |*g| {
@@ -1096,9 +1630,18 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
         }
 
         const now = nowS();
-        var dirty = false;
+        var dirty = got_reading;
+        const wall = wallS();
+        // No fetch while the tablet is on the sensor's setup network: the
+        // client would wait for a server that it cannot reach.
+        const off_home = if (sx) |*x| x.offHome() else false;
+        hub.tick(nowMs(), wall, off_home);
+        if (hub.imported) {
+            hub.imported = false;
+            dirty = true;
+        }
 
-        if (now - last_try >= fetch_every_s) {
+        if (!off_home and now - last_try >= fetch_every_s) {
             last_try = now;
             if (fetch(gpa, client, src)) |d| {
                 if (data) |*old| old.arena.deinit();
@@ -1106,7 +1649,7 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
                 dirty = true;
             } else |err| std.debug.print("house-panel: fetch failed: {s}\n", .{@errorName(err)});
         }
-        {
+        if (!off_home) {
             const shown = cfg.flags;
             cfg.refresh(client, src, now);
             if (!std.meta.eql(shown, cfg.flags)) dirty = true;
@@ -1117,8 +1660,14 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
             step += 1;
             dirty = true;
         }
+        // The dashboard on show: the tablet's own sensors first, then the
+        // rooms of the server.
+        const shown_dash: ?*const model.Dashboard = hub.withSensors(if (data) |*d| &d.dash else null, &merged, &merged_rooms, wall);
         if (auto) {
-            if (data) |*d| view.autoPages(&d.dash, step, &page);
+            if (shown_dash) |d| {
+                view.autoPages(d, step, &page);
+                group = view.autoGroup(d.rooms.len, step);
+            }
             district = step;
         }
 
@@ -1194,6 +1743,66 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
             dirty = true;
         }
 
+        // The Sensors screen (REQ-HOUSE-037), from the menu.
+        if (sx) |*x| {
+            x.tick(ms, wall, &hub.store, real_net.net());
+            if (x.changed) {
+                x.changed = false;
+                hub.storeChanged();
+            }
+            for (ptrs[0..nptr]) |*p| {
+                const t = pollTouch(p, view.W, view.H);
+                if (t.down) |d| x.press(d[0], d[1], ms);
+                if (t.move) |mv| x.move(mv[0], mv[1], ms);
+                if (t.up) |u| {
+                    const a = x.release(u[0], u[1], ms, &hub.store);
+                    if (x.changed) {
+                        x.changed = false;
+                        hub.storeChanged();
+                    }
+                    // Delete all readings: RAM now, and /cfg now
+                    // (REQ-HOUSE-046).
+                    if (x.cleared) {
+                        x.cleared = false;
+                        hub.saveHistory(wall);
+                        std.debug.print("house-panel: sensors: all readings deleted\n", .{});
+                    }
+                    switch (a) {
+                        .none => {},
+                        .close => {
+                            sx = null;
+                            mn = openMenu(src, version, bright_now, ms);
+                            break;
+                        },
+                        // Done after a pairing: the home screen
+                        // (REQ-HOUSE-034).
+                        .home => {
+                            sx = null;
+                            mn = null;
+                            break;
+                        },
+                        .add => {
+                            var ib: [32]u8 = undefined;
+                            x.startPair(readHome(), readSmall("/tmp/wifi-ip", &ib) orelse "", ms);
+                            std.debug.print("house-panel: add sensor\n", .{});
+                        },
+                    }
+                }
+            }
+            if (sx) |*y| {
+                if (y.idle(ms)) {
+                    sx = null;
+                } else {
+                    sensor_screen.draw(y, c, ms, wall, &hub.store);
+                    blit(fb, back);
+                    sleepMs(33);
+                    continue;
+                }
+            }
+            if (mn != null) continue;
+            dirty = true;
+        }
+
         if (mn) |*m| {
             // A tap that starts on the Brightness screen gives no boost,
             // also the tap on Close.
@@ -1212,6 +1821,11 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
                         mn = null;
                         su = openSetup();
                         su_from_menu = true;
+                        break;
+                    },
+                    .sensors => {
+                        mn = null;
+                        sx = sensor_screen.Ui.open(ms);
                         break;
                     },
                     .pong => {
@@ -1253,7 +1867,7 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
                     continue;
                 }
             }
-            if (su != null or game != null or sn != null) continue;
+            if (su != null or game != null or sn != null or sx != null) continue;
             dirty = true;
         }
 
@@ -1291,9 +1905,17 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
                 last_rotate = now;
                 continue;
             }
-            if (data) |d| {
-                const n = @min(d.dash.rooms.len, view.max_rooms);
-                for (0..n) |k| {
+            if (shown_dash) |d| {
+                const n = d.rooms.len;
+                if (view.groups(n) > 1) {
+                    const pr = view.pagerRect();
+                    if (t[0] >= pr[0] and t[0] < pr[0] + pr[2] and t[1] >= pr[1] and t[1] < pr[1] + pr[3]) {
+                        group += 1;
+                        auto = false;
+                        continue;
+                    }
+                }
+                for (0..view.shownRooms(d.rooms, group).len) |k| {
                     const r = view.cardRect(k, n);
                     if (t[0] >= r[0] and t[0] < r[0] + r[2] and t[1] >= r[1] and t[1] < r[1] + r[3]) {
                         page[k] += 1;
@@ -1310,15 +1932,17 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
 
         if (dirty or now != last_drawn) {
             last_drawn = now;
-            var st: view.State = .{ .local_s = 0, .page = page, .district = district, .auto = auto, .version = version, .tablet_id = cfg.shownId() };
-            var dp: ?*const model.Dashboard = null;
+            var st: view.State = .{ .local_s = 0, .page = page, .group = group, .district = district, .auto = auto, .version = version, .tablet_id = cfg.shownId() };
             if (data) |*d| {
                 st.local_s = d.dash.now + (now - d.at) + @as(i64, d.dash.tz_offset_min) * 60;
                 st.data_age_s = now - d.at;
                 st.server_now = d.dash.now + (now - d.at);
-                dp = &d.dash;
+            } else if (shown_dash) |d| {
+                // Sensors and no server data: the tablet's own clock.
+                st.local_s = wall + @as(i64, d.tz_offset_min) * 60;
+                st.server_now = wall;
             }
-            view.draw(c, dp, st);
+            view.draw(c, shown_dash, st);
             blit(fb, back);
         }
         sleepMs(50);

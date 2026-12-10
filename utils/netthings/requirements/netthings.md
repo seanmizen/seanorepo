@@ -359,6 +359,28 @@ settings on its NAND. One script installs a tablet from a PC.
   - Demonstration — `mdnsd-nt -b _ssh._tcp` from a second tablet
 - **Relations:** refines REQ-NETTHINGS-003
 
+## REQ-NETTHINGS-019 — The image joins a sensor's setup network and comes back
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1358
+- **Type:** functional
+- **Priority:** P1
+- **Statement:** When the panel runs `sensor-net setup`, the netthings
+  image shall join the open setup network of the sensor, send the
+  requests of the panel to the sensor, and then join the saved home
+  network again, with a request for its old address.
+- **Rationale:** "Add sensor" (REQ-HOUSE-034) gives the sensor the home
+  Wi-Fi. The tablet has one Wi-Fi radio, so it leaves the home network
+  for up to a minute. On the setup network, udhcpc sets the address only.
+  The script always ends with `home ok <address>` or `home fail`. The
+  request file holds the Wi-Fi password, so the script removes it.
+  `sensor-net send` sends requests to a sensor on the home network.
+- **Verification:** Inspection — `utils/netthings/initramfs/sensor-net`,
+  `utils/netthings/initramfs/build-initramfs.sh`. On a tablet: add a
+  sensor, and see the tablet back on the home network.
+- **Relations:** refines REQ-NETTHINGS-012
+
 ## REQ-NETTHINGS-020 — A tablet takes a free mDNS name when an other device has its name
 
 - **Status:** active
@@ -380,3 +402,21 @@ settings on its NAND. One script installs a tablet from a PC.
   - Test — `utils/netthings/mdnsd-nt/src/main.zig` › "a third tablet takes wall-tablet-3 (REQ-NETTHINGS-020)"
   - Test — `utils/netthings/mdnsd-nt/src/main.zig` › "two tablets probe wall-tablet at the same time: the larger address keeps it (REQ-NETTHINGS-020)"
 - **Relations:** refines REQ-NETTHINGS-005
+
+## REQ-NETTHINGS-021 — The tablet keeps the log of its last start-up in /cfg
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1367
+- **Type:** functional
+- **Priority:** P2
+- **Statement:** At 60 s after a start, the netthings image shall move
+  `/cfg/last-boot.log` to `/cfg/prev-boot.log` and write the log of the
+  start (at most 64 KB) to `/cfg/last-boot.log`.
+- **Rationale:** The kernel log is in RAM only. After a power-off, it is gone. A
+  tablet once turned off with no known cause. With this file, the next
+  start can show what happened. One small write at each start does not
+  wear the NAND.
+- **Verification:**
+  - Inspection — `utils/netthings/initramfs/init` › "The log of this start-up"
+- **Relations:** depends-on REQ-NETTHINGS-001

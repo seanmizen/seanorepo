@@ -19,6 +19,9 @@ same `view.zig` as WebAssembly, so both show the same pixels.
 | `src/snake.zig` | Snake for one player, with the best score of the tablet. |
 | `src/flags.zig` | The flags of this tablet, from `/api/house/netthings/config`. |
 | `src/sensor_guide.zig` | The animation that shows where the sensor pairing button is. |
+| `src/sensors.zig` | The tablet's own sensors: the store, the history, the readings, the Shelly requests. |
+| `src/pairing.zig` | "Add sensor": the pairing steps and their screens. |
+| `src/sensor_screen.zig` | The Sensors screen: the list, Change label, Remove. |
 | `src/sensor_guide_art.*` | The frames of the guide, made by `tools/svg2zig.mjs` from `art/`. Do not edit. |
 | `src/main.zig` | The tablet: fetch, framebuffer, touch, the main loop. |
 | `src/wasm.zig` | The web page: the view as WebAssembly exports. |
@@ -36,7 +39,7 @@ Zig 0.17.0 (`build.zig.zon`).
 zig build                                  # zig-out/bin/house-panel (this machine)
 zig build -Dtarget=arm-linux-musleabihf -Dcpu=cortex_a7 -Doptimize=small   # the tablet
 zig build wasm -Doptimize=small            # zig-out/web/house-panel.wasm
-zig build test                             # the tests of view, setup, menu, pong, snake, sensor_guide and brightness
+zig build test                             # the tests of view, setup, menu, pong, snake, flags, sensor_guide, brightness and the sensors
 zig-out/bin/house-panel --png out.png --url http://127.0.0.1:4131/api/house/public
 zig-out/bin/house-panel --png out.png --auto --page 2 --url ...  # the auto button on, the third metric
 zig-out/bin/house-panel --png out.png --version v0.1.0 --url ...  # the version line under the status
@@ -53,6 +56,9 @@ zig-out/bin/house-panel --png out.png --screen snake      # a Snake frame, in pl
 zig-out/bin/house-panel --png out.png --screen snake-start # Snake before the first touch
 zig-out/bin/house-panel --png out.png --screen snake-over # the game-over screen, with the top 10
 zig-out/bin/house-panel --png out.png --screen sensor-guide:11 # frame 11 (1 to 11) of the sensor guide
+zig-out/bin/house-panel --png out.png --screen sensors    # the Sensors screen (also sensors-empty, sensors-many, sensor-rename, sensor-remove)
+zig-out/bin/house-panel --png out.png --screen pair-scanning # "Add sensor" (also pair-not-found, -connecting, -name, -waiting, -done, -failed, -no-wifi)
+zig-out/bin/house-panel --png out.png --screen panel-sensors:5:1 # the panel with 5 demo sensors, the second group of cards
 zig-out/bin/house-panel --png out.png --setup list        # a Wi-Fi setup screen
 zig-out/bin/house-panel --png out.png --setup forget      # "Forget example-net?"
 zig-out/bin/house-panel --png out.png --setup list-away   # the saved network is not in range
@@ -87,7 +93,8 @@ bottom right. To add a flag, see the comment at the top of `src/flags.zig`.
 
 ## Settings menu
 
-The menu has one row for each item: Wi-Fi, Brightness, About and Games.
+The menu has one row for each item: Wi-Fi, Brightness, Sensors, About
+and Games.
 Games is the last row. It opens the Games screen, with Pong and Snake. To
 add an item, add one line to `entries` (see the comment at the top of
 `src/menu.zig`). The menu goes back to the panel after 2 minutes with no
@@ -209,11 +216,13 @@ for less (`frame_ms`):
 11. The same view with no cover, a red circle and a red arrow on the
     black button.
 
-Only frame 11 has words, under the animation: "Remove the back cover of
-the sensor. Press the black button once." The art has no text labels.
-Frame 11 stays for 8 s, then the animation plays again. A tap plays it
-again at once. Close goes back.
-The menu does not open the guide yet. The WASM view does not have it.
+Each frame has the words under the animation: "Remove the back cover of
+the sensor. Press the black button once." Only frame 11 adds "Tap to see
+the animation again." The art has no text labels. Frame 11 stays for
+8 s, then the animation plays again. A tap plays it again at once. Close
+goes back.
+"Add sensor" shows the guide, with its status line at the top. The WASM
+view does not have it.
 
 The art is original flat cartoon art, with no photo and no logo. To
 change it:
@@ -232,6 +241,115 @@ the result picture of 240 x 240) as pairs of bytes (run, index). The
 art is about 140 KB. Commit the
 `.svg`, `.zig` and `.bin` files, so `zig build` needs no SVG tool.
 `--preview DIR` also writes the resvg render of each frame.
+
+## Sensors
+
+A neighbour adds Shelly H&T Gen3 thermometers from the tablet, with no app
+(REQ-HOUSE-034). The readings stay on the tablet (REQ-HOUSE-035). Nothing
+about a sensor goes to the house server. `SHELLY.md` has the Shelly API
+that the panel uses, with links, and what the hardware test must check.
+
+Settings, then Sensors, shows the sensors, each with Change label and
+Remove. Under "+ Add sensor": "You need to remove the back cover from the
+sensor."
+Remove asks `Remove <name>?` (Cancel, Remove). "+ Add sensor" starts the
+pairing:
+
+1. "Scanning for your sensor...", with the sensor guide under it. The
+   tablet scans for a `ShellyHTG3-...` network each 4 s. After 4 minutes:
+   "Sensor not found. Press the black button once more." The scan goes on.
+   Close stops it.
+2. "Sensor found. Connecting...". `/bin/sensor-net setup` joins the
+   sensor's setup network, sends the requests, and joins the home Wi-Fi
+   again. The tablet is off the home Wi-Fi for up to a minute. The panel
+   fetches nothing in this time, and the screen has no Close.
+   The last request restarts the sensor (`Shelly.Reboot`): the sensor
+   joins the home Wi-Fi only after a restart.
+3. "Which room is this sensor in?". The field starts with "Kitchen".
+   Under the field: "Type the room name. For example: Bedroom."
+4. "Waiting for the first reading...". After 30 s it also says "Try
+   pressing the black button once more." The waiting goes on.
+5. "Done. The sensor is paired - you may put it back together now.",
+   under it a note that the sensor can still show "SET" for a short
+   time, then the reading. The Done button goes to the home screen.
+
+At the bottom of the Sensors screen, "Delete all readings on this tablet"
+asks "Delete all readings? This cannot be undone." (Cancel, Delete).
+Delete removes the history and the last reading of each sensor, in RAM
+and in `/cfg` at once. The sensors stay paired (REQ-HOUSE-046).
+
+A tablet keeps up to 12 sensors. One sensor gets one wide card. More
+sensors get cards in a row, 3 at a time, so that each card stays
+readable. With more than 3 cards, dots under the cards show the group. A
+tap on the dots shows the next group. In auto mode, each step shows the
+next group, and the kind of reading changes after the last group. The
+Sensors screen shows 4 sensors on each page, with page buttons. The
+sensors come before the rooms of the server. With no server data, the panel shows the sensors with the tablet's
+own clock.
+
+The panel receives the readings on TCP port 8780, at
+`GET /api/sensor?id=<12 hex>&t=<C>&h=<%>&b=<%>`. It answers 200 for a
+sensor of this tablet, and 404 for other requests. It keeps a sensor's
+address from its last reading. When the tablet gets a new address, it
+sends the new address to each sensor at the next time that the sensor is
+awake (REQ-HOUSE-036, see `SHELLY.md`).
+
+The files, in `/cfg`:
+
+| File | Content | Written |
+|---|---|---|
+| `sensors.json` (`--sensors-file`) | The ids, the names, the tablet address in each sensor's webhooks, and if the setup network is off | Only when it changes: a pairing, a rename, a remove, a visit, an import |
+| `sensor-history.bin` (`--history-file`) | 48 h of 15-minute buckets for each sensor, and the last reading. About 0.8 KB for each sensor. | At most once each 5 minutes, after a change (REQ-HOUSE-038) |
+
+The history is 48 hours only, for now. Years of storage are a later
+change. The history stays in RAM. A power cut loses at most the readings of 5
+minutes. The large UBI volume for sensor data does not exist yet, so the history is a
+small file in `/cfg`, with 48 hours only. The sensor reports only a
+change, so a bucket with no report keeps the value of the last report
+when the gap is less than 2.5 hours. A longer gap shows as hatch.
+
+### Developer tool: import a history
+
+For a demo, `house-panel --import-history FILE` adds a history from a
+JSON file to the sensors that are paired with the tablet (REQ-HOUSE-047).
+It adds no sensor. This is not for neighbours.
+
+```json
+{"series":[{"name":"Kitchen","metric":"temp","points":[[1800000000,20.5],[1800000900,20.7]]},
+           {"name":"Kitchen","id":"a8032ab636ec","metric":"humidity","points":[[1800000000,52]]}]}
+```
+
+- `metric` is `temp` (degrees C, -40 to 85) or `humidity` (%, 0 to 100).
+  A series with another metric is skipped.
+- `points` are `[Unix seconds, value]`, in any order. The history keeps
+  48 hours of 15-minute buckets: each bucket keeps its last point. The
+  tool skips points older than 48 hours, points in the future and values
+  out of range. The newest point is also the last reading.
+- A series goes to the paired sensor with its `id` (12 hex digits,
+  optional), or else to the paired sensor with `name` as its label
+  (capitals and small letters are the same). A series with no paired
+  sensor is skipped, with a log line that gives its name. "Delete all
+  readings" deletes the imported readings too.
+- The file can be at most 8 MB.
+
+On the tablet (over SSH), with the panel running. The image has no
+`scp`, so `cat` copies the file:
+
+```sh
+ssh root@<tablet> 'cat > /tmp/history.json' < history.json
+ssh root@<tablet> house-panel --import-history /tmp/history.json
+```
+
+The tool checks the file against `/cfg/sensors.json` and prints the
+series that it skips. With no series for a paired sensor, it stops. Else
+it copies the file to `/tmp/sensor-import.json`
+(RAM). The running panel checks for that file each 2 s. It adds the
+series, writes `sensors.json` and `sensor-history.bin` at once, removes
+the file, and writes its answer to `/tmp/sensor-import.result`. The tool
+waits at most 20 s and prints the answer. The panel does not stop, and
+only the panel writes the files in `/cfg`. If the panel does not run,
+it takes the file when it starts (a restart of the tablet erases
+`/tmp`).
 
 ## Where it came from
 
