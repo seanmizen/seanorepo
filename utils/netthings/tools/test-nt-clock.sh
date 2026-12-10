@@ -35,21 +35,23 @@ chmod +x "$T/bin/date" "$T/bin/hwclock" "$T/stub/wget"
 # run NOW DATE [real]: run nt-clock. The clock gives NOW (epoch seconds),
 # and the server gives the Date header DATE.
 run() {
-	rm -f "$T/log"
+	rm -f "$T/log" "$T/clock-ok"
 	local p="$T/stub:$T/bin"
 	[ "${3:-}" = real ] && { ln -sf "$BB" "$T/bin/wget"; p="$T/bin"; }
-	env -i PATH="$p" NOW="$1" DATE="$2" NT_CLOCK_URL="${URL:-http://127.0.0.1:1/}" "$BB" sh "$N/initramfs/nt-clock" >/dev/null 2>&1 || true
+	env -i PATH="$p" NOW="$1" DATE="$2" NT_CLOCK_URL="${URL:-http://127.0.0.1:1/}" NT_CLOCK_OK="$T/clock-ok" "$BB" sh "$N/initramfs/nt-clock" >/dev/null 2>&1 || true
 	rm -f "$T/bin/wget"
 }
-set_to() { grep -qF "date -u -D %d %b %Y %H:%M:%S GMT -s $1" "$T/log" && grep -q '^hwclock -w' "$T/log"; }
-no_set() { [ ! -e "$T/log" ]; }
+set_to() { grep -qF "date -u -D %d %b %Y %H:%M:%S GMT -s $1" "$T/log" && grep -q '^hwclock -w' "$T/log" && [ -e "$T/clock-ok" ]; }
+# no_set: no change. A good header writes clock-ok (REQ-NETTHINGS-023).
+no_set() { [ ! -e "$T/log" ] && [ -e "$T/clock-ok" ]; }
+no_header() { [ ! -e "$T/log" ] && [ ! -e "$T/clock-ok" ]; }
 
 H='10 Dec 2026 12:00:00 GMT'
 S=$("$BB" date -u -D '%d %b %Y %H:%M:%S GMT' -d "$H" +%s)
 
 echo "the clock is wrong"
 run $((S + 86400)) "Thu, $H"
-expect "1 day fast: set, and written to the RTC" "set_to '$H'"
+expect "1 day fast: set, and written to the RTC, clock-ok" "set_to '$H'"
 run $((S - 86400)) "Thu, $H"
 expect "1 day slow: set, and written to the RTC" "set_to '$H'"
 run $((S + 61)) "Thu, $H"
@@ -59,7 +61,7 @@ expect "a year before 2026: set" "set_to '$H'"
 
 echo "the clock is correct"
 run "$S" "Thu, $H"
-expect "0 s off: no change" no_set
+expect "0 s off: no change, clock-ok" no_set
 run $((S + 60)) "Thu, $H"
 expect "60 s fast: no change" no_set
 run $((S - 60)) "Thu, $H"
@@ -67,21 +69,21 @@ expect "60 s slow: no change" no_set
 
 echo "a missing or bad header"
 run $((S + 86400)) ""
-expect "no Date header: no change" no_set
+expect "no Date header: no change" no_header
 run $((S + 86400)) "Thu, 99 Dec 2026 12:00:00 GMT"
-expect "day 99: no change" no_set
+expect "day 99: no change" no_header
 run $((S + 86400)) "Thu, 10 Foo 2026 12:00:00 GMT"
-expect "a bad month: no change" no_set
+expect "a bad month: no change" no_header
 run $((S + 86400)) "Thu, 10 Dec 2026 12:00 GMT"
-expect "no seconds: no change" no_set
+expect "no seconds: no change" no_header
 run $((S + 86400)) "Thu, 10 Dec 2026 12:00:00 UTC"
-expect "not GMT: no change" no_set
+expect "not GMT: no change" no_header
 run $((S + 86400)) "Thu, 10 Dec 2026 12:00:00 GMT; rm -rf /"
-expect "extra text: no change" no_set
+expect "extra text: no change" no_header
 run $((S + 86400)) "Thu, 10 Dec 2025 12:00:00 GMT"
-expect "a time before 2026: no change" no_set
+expect "a time before 2026: no change" no_header
 run $((S + 86400)) "garbage"
-expect "no day name: no change" no_set
+expect "no day name: no change" no_header
 
 echo "the real busybox wget"
 PORT=$((20000 + RANDOM % 20000))
@@ -95,7 +97,7 @@ expect "1 day fast: set from the server's Date header" "grep -q '^date -u -D .* 
 URL="http://127.0.0.1:$PORT/" run "$(date -u +%s)" "" real
 expect "correct: no change" no_set
 URL="http://127.0.0.1:1/" run $(($(date -u +%s) + 86400)) "" real
-expect "no server: no change" no_set
+expect "no server: no change, no clock-ok" no_header
 
 echo "test-nt-clock: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

@@ -5,16 +5,24 @@
 #   yarn netthings:release --make-key        make the release key (once)
 #   yarn netthings:release v0.1.5            show what it does, change nothing
 #   yarn netthings:release v0.1.5 --yes      tag, build, sign, publish
+#   yarn netthings:release v0.1.5 --urgent --yes
+#                                            the same, and the tablets
+#                                            install it at the next check
 #
 # With --yes it does these steps:
 #   1. It makes the tag netthings-v0.1.5 on HEAD (main, the same as origin).
 #   2. It builds the image at the tag, into ~/.cache/netthings/out-release-v0.1.5.
 #   3. It signs the statement "version, size, sha256" of kernel.itb with the
 #      release key (ed25519).
+#      With --urgent, it also signs the statement plus the line "urgent 1"
+#      (kernel.itb.urgent.sig, REQ-NETTHINGS-023).
 #   4. It pushes the tag and makes the GitHub Release netthings-v0.1.5 with
-#      kernel.itb and kernel.itb.sig. The release is not "Latest".
+#      kernel.itb and kernel.itb.sig (and kernel.itb.urgent.sig). The
+#      release is not "Latest".
 # house-be gives the newest such release to the tablets
-# (/api/house/netthings/latest). Each tablet checks each 6 h.
+# (/api/house/netthings/latest). Each tablet checks each hour, and installs
+# a release only from 02:00 to 05:00 UK time. It installs an urgent release
+# at the next check.
 #
 # The release key is $NT_UPDATE_KEY, default
 # ~/netthings-linux/secrets/netthings-update.key. It is never in the repo
@@ -33,12 +41,13 @@ die() { echo "release.sh: $*" >&2; exit 1; }
 # pub_of KEY: the raw public key of a private key, in base64.
 pub_of() { openssl pkey -in "$1" -pubout -outform DER | tail -c 32 | base64 -w0; }
 
-VERSION="" YES="" MAKE_KEY=""
+VERSION="" YES="" MAKE_KEY="" URGENT=""
 for a in "$@"; do
 	case $a in
 	-y | --yes) YES=1 ;;
 	--make-key) MAKE_KEY=1 ;;
-	-h | --help) sed -n '2,25p' "$0"; exit 0 ;;
+	--urgent) URGENT=1 ;;
+	-h | --help) sed -n '2,30p' "$0"; exit 0 ;;
 	v*) [ -z "$VERSION" ] || die "give one version"; VERSION=$a ;;
 	*) die "unknown argument: $a" ;;
 	esac
@@ -60,7 +69,7 @@ if [ -n "$MAKE_KEY" ]; then
 fi
 
 echo "$VERSION" | grep -qE '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' ||
-	die "usage: release.sh vX.Y.Z [--yes] | release.sh --make-key"
+	die "usage: release.sh vX.Y.Z [--urgent] [--yes] | release.sh --make-key"
 TAG=netthings-$VERSION
 OUT=${NT_CACHE:-$HOME/.cache/netthings}/out-release-$VERSION
 for t in git gh docker zig sha256sum; do command -v $t >/dev/null || die "$t is not installed"; done
@@ -88,7 +97,11 @@ say "  newest tag now: ${newest:-none}"
 say "  build into:     $OUT"
 say "  sign with:      $KEY"
 say "  publish:        tag $TAG on $REMOTE, GitHub Release $TAG (not Latest)"
-say "  The tablets install it within about 7 h of the release."
+if [ -n "$URGENT" ]; then
+	say "  URGENT: each tablet installs it at its next check, within about 70 min, at any time of day."
+else
+	say "  The tablets install it in the next night, from 02:00 to 05:00 UK time."
+fi
 [ -n "$YES" ] || { say "nothing done. Run again with --yes to release."; exit 0; }
 
 # ---- 1. tag, 2. build at the tag ---------------------------------------------
@@ -110,16 +123,27 @@ openssl pkey -in "$KEY" -pubout -out "$OUT/update-pub.pem"
 openssl pkeyutl -verify -pubin -inkey "$OUT/update-pub.pem" -rawin -in "$OUT/update.txt" -sigfile "$OUT/update.sig.bin" >/dev/null ||
 	untag "the new signature does not verify"
 base64 -w0 "$OUT/update.sig.bin" > "$OUT/kernel.itb.sig"
+ASSETS=("$ITB" "$OUT/kernel.itb.sig")
+if [ -n "$URGENT" ]; then
+	{ cat "$OUT/update.txt"; echo "urgent 1"; } > "$OUT/update-urgent.txt"
+	openssl pkeyutl -sign -inkey "$KEY" -rawin -in "$OUT/update-urgent.txt" -out "$OUT/update-urgent.sig.bin"
+	openssl pkeyutl -verify -pubin -inkey "$OUT/update-pub.pem" -rawin -in "$OUT/update-urgent.txt" -sigfile "$OUT/update-urgent.sig.bin" >/dev/null ||
+		untag "the new urgent signature does not verify"
+	base64 -w0 "$OUT/update-urgent.sig.bin" > "$OUT/kernel.itb.urgent.sig"
+	ASSETS+=("$OUT/kernel.itb.urgent.sig")
+fi
 
 # ---- 4. publish ------------------------------------------------------------
 git push "$REMOTE" "$TAG"
-gh release create "$TAG" "$ITB" "$OUT/kernel.itb.sig" --verify-tag --latest=false \
+gh release create "$TAG" "${ASSETS[@]}" --verify-tag --latest=false \
 	--title "netthings $VERSION" \
 	--notes "The netthings tablet image $VERSION. Each tablet installs it by itself (utils/netthings/README.md).
 
 \`\`\`
 $(cat "$OUT/update.txt")
 \`\`\`
-
+${URGENT:+
+Urgent: each tablet installs it at its next check, at any time of day.
+}
 To stop it: \`gh release edit $TAG --prerelease\`, or delete the release."
-say "published $TAG ($size bytes, sha256 $sha)"
+say "published $TAG ($size bytes, sha256 $sha${URGENT:+, urgent})"

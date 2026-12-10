@@ -4,9 +4,11 @@
 #
 #   nt-update daemon    init runs it after a normal boot of kernel-a. It
 #                       records the result of the last update, then checks
-#                       for an update after the server answers, and then
-#                       each 6 h plus a random time of up to 1 h.
-#   nt-update check     one check now (for example over SSH)
+#                       for an update 2 min after the server answers, and
+#                       then each 1 h plus a random time of up to 10 min.
+#   nt-update check     one check now. It installs only in the night
+#                       window, as the daemon does.
+#   nt-update check now one check now that installs at any time (over SSH)
 #   nt-update selftest  0 when this image can check and install an update.
 #                       init runs it in a trial boot, before the promote.
 #   nt-update status    the version, the pending update, the failed versions
@@ -21,11 +23,21 @@
 # restart. boot.cmd boots kernel-b as a trial, and nt-promote makes it
 # kernel-a when the trial passes (REQ-NETTHINGS-004).
 #
+# The night window (REQ-NETTHINGS-023): the tablet installs a release only
+# from 02:00 to 05:00 UK time (GMT, or BST in the summer), and only when
+# nt-clock set the clock from the network in this start (/tmp/clock-ok).
+# Outside the window, a release waits. Each check gets the manifest again,
+# so the tablet installs the newest release at that time. An urgent
+# release installs at the next check, at any time. The manifest line
+# "urgent-sig" is the signature of the statement plus the line "urgent 1".
+# A tablet without it, or with a bad one, waits for the night.
+#
 # The file /cfg/update-off stops all updates on this tablet.
 #
 # NT_ROOT is a prefix for each path, NT_NAND the NAND functions, NT_SIG the
 # signature program, NT_REBOOT the restart command, and NT_CLOCK the clock
-# program (nt-clock). The PC test (tools/test-nt-update.sh) sets them.
+# program (nt-clock). NT_NOW is the time in epoch seconds, in place of the
+# clock. The PC test (tools/test-nt-update.sh) sets them.
 R=${NT_ROOT:-}
 NAND=${NT_NAND:-/bin/nt-nand}
 SIG=${NT_SIG:-/bin/nt-sig}
@@ -39,11 +51,18 @@ OFF=$CFG/update-off
 WORK=$R/tmp/nt-update
 LOCK=$R/tmp/nt-update.lock
 STATE=$R/tmp/nt-update.state
+# nt-clock writes it when the server's Date header was good in this start.
+CLOCK_OK=$R/tmp/clock-ok
 # The largest image: the size of the kernel-b partition (nt-nand).
 MAX_SIZE=33554432
-# 6 h between checks, plus a random time of up to 1 h.
-EVERY_S=21600
-JITTER_S=3600
+# 1 h between checks, plus a random time of up to 10 min.
+EVERY_S=3600
+JITTER_S=600
+# The night window, in UK local hours: from 02:00 to 05:00.
+NIGHT_FROM_H=2
+NIGHT_TO_H=5
+# 1: "nt-update check now" installs at any time.
+ANYTIME=0
 # 64 zero bytes in base64: a signature that is never good.
 ZERO_SIG=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==
 
@@ -106,6 +125,61 @@ field() { sed -n "s/^$1 //p" "$WORK/manifest" | head -n 1; }
 
 # statement VERSION SIZE SHA256: the text that release.sh signs.
 statement() { printf 'netthings-update 1\nversion %s\nsize %s\nsha256 %s\n' "$1" "$2" "$3"; }
+
+# now_s: the time in epoch seconds (UTC).
+now_s() { echo "${NT_NOW:-$(date -u +%s)}"; }
+
+# days_of Y M D: the days from 1970-01-01 to the date Y-M-D (UTC). The
+# image has no time zone data, so this script calculates the UK time.
+days_of() {
+	dy=$1 dm=$2
+	[ "$dm" -le 2 ] && dy=$((dy - 1))
+	if [ "$dm" -gt 2 ]; then dm=$((dm - 3)); else dm=$((dm + 9)); fi
+	dera=$((dy / 400))
+	dyoe=$((dy - dera * 400))
+	ddoe=$((dyoe * 365 + dyoe / 4 - dyoe / 100 + (153 * dm + 2) / 5 + $3 - 1))
+	echo $((dera * 146097 + ddoe - 719468))
+}
+
+# year_of S: the UTC year of the epoch seconds S.
+year_of() {
+	z=$(($1 / 86400 + 719468))
+	era=$((z / 146097))
+	doe=$((z - era * 146097))
+	yoe=$(((doe - doe / 1460 + doe / 36524 - doe / 146096) / 365))
+	doy=$((doe - (365 * yoe + yoe / 4 - yoe / 100)))
+	mp=$(((5 * doy + 2) / 153))
+	y=$((yoe + era * 400))
+	[ "$mp" -ge 10 ] && y=$((y + 1))
+	echo $y
+}
+
+# last_sunday Y M: the days from 1970-01-01 to the last Sunday of month M
+# (March or October: 31 days). 1970-01-01 was a Thursday (4).
+last_sunday() { ls_d=$(days_of "$1" "$2" 31); echo $((ls_d - (ls_d + 4) % 7)); }
+
+# uk_hour S: the UK local hour (0 to 23) at the epoch seconds S. BST
+# (UTC+1) starts at 01:00 UTC on the last Sunday of March and stops at
+# 01:00 UTC on the last Sunday of October. Else GMT (UTC).
+uk_hour() {
+	uy=$(year_of "$1")
+	bst_from=$(($(last_sunday "$uy" 3) * 86400 + 3600))
+	bst_to=$(($(last_sunday "$uy" 10) * 86400 + 3600))
+	us=$1
+	[ "$us" -ge $bst_from ] && [ "$us" -lt $bst_to ] && us=$((us + 3600))
+	echo $(((us % 86400) / 3600))
+}
+
+# night: 0 when the tablet can install a release that is not urgent now.
+# The clock must be set from the network in this start, and the UK time
+# must be in the night window (REQ-NETTHINGS-023).
+night() {
+	[ -f "$CLOCK_OK" ] || { echo "the clock was not set from the network in this start"; return 1; }
+	h=$(uk_hour "$(now_s)")
+	[ "$h" -ge $NIGHT_FROM_H ] && [ "$h" -lt $NIGHT_TO_H ] && return 0
+	echo "it is $h:xx UK time, not in the window 0$NIGHT_FROM_H:00 to 0$NIGHT_TO_H:00"
+	return 1
+}
 
 # lock: 0 when this process holds the update lock. A lock with the PID of a
 # process that no longer runs is free again. update.sh writes its name, not a
@@ -197,6 +271,27 @@ check1() {
 		say "FAIL: the signature of $v is bad: no download"
 		return 1
 	fi
+	# urgent: the urgent signature covers the statement plus "urgent 1".
+	# Without a good one, the release is not urgent.
+	urgent=0
+	usig=$(field urgent-sig)
+	if [ -n "$usig" ]; then
+		{ cat "$WORK/statement"; echo "urgent 1"; } > "$WORK/statement-urgent"
+		if echo "$usig" | grep -qE '^[A-Za-z0-9+/]{86}==$' &&
+			"$SIG" verify "$KEY" "$usig" "$WORK/statement-urgent" 2>/dev/null; then
+			urgent=1
+		else
+			say "the urgent signature of $v is bad: $v is not urgent"
+		fi
+	fi
+	if [ $urgent = 1 ]; then
+		say "$v is urgent: install it now"
+	elif [ $ANYTIME = 1 ]; then
+		say "check now: install $v now"
+	elif ! why=$(night); then
+		say "$v waits for the night: $why"
+		return 0
+	fi
 	say "$v is newer than $mine: download $size bytes"
 	if ! wget -q -T 60 -O "$WORK/kernel.itb" "$url"; then
 		rm -f "$WORK/kernel.itb"
@@ -254,6 +349,10 @@ status() {
 # random N: a random number from 0 to N.
 random() { echo $(($(hexdump -n 2 -e '1/2 "%u"' /dev/urandom) % ($1 + 1))); }
 
+# next_wait: the seconds to the next check, from EVERY_S to
+# EVERY_S + JITTER_S.
+next_wait() { echo $((EVERY_S + $(random $JITTER_S))); }
+
 daemon() {
 	nand_boot || exit 0
 	record
@@ -262,15 +361,20 @@ daemon() {
 	sleep 120
 	while true; do
 		check
-		sleep $((EVERY_S + $(random $JITTER_S)))
+		sleep "$(next_wait)"
 	done
 }
 
 case ${1:-} in
 daemon) daemon ;;
-check) check ;;
+check)
+	[ "${2:-}" = now ] && ANYTIME=1
+	check
+	;;
 selftest) selftest ;;
 status) status ;;
 record) record ;;
-*) echo "usage: nt-update daemon|check|selftest|status" >&2; exit 2 ;;
+uk-hour) uk_hour "${2:-$(now_s)}" ;;
+next-wait) next_wait ;;
+*) echo "usage: nt-update daemon|check [now]|selftest|status|uk-hour [SECONDS]|next-wait" >&2; exit 2 ;;
 esac

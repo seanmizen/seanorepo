@@ -262,9 +262,10 @@ settings on its NAND. One script installs a tablet from a PC.
 - **Type:** functional
 - **Priority:** P1
 - **Statement:** After a normal boot of kernel-a, the netthings tablet shall
-  check the manifest when the server first answers and then each 6 hours
-  plus a random time of up to 1 hour, and write the NAND only for a
-  version that is newer than its own.
+  check the manifest 2 minutes after the server first answers and then
+  each hour plus a random time of up to 10 minutes, and write the NAND
+  only for a version that is newer than its own. REQ-NETTHINGS-023 sets
+  the time of the install.
 - **Rationale:** A check is one small HTTPS GET, compared in RAM. With no
   newer version the tablet writes nothing. A trial boot never checks: the
   trial must end first. The random time spreads the downloads after a
@@ -444,3 +445,35 @@ settings on its NAND. One script installs a tablet from a PC.
   - Test — `utils/netthings/tools/test-nt-update.sh` (each check runs nt-clock)
   - Demonstration — on a tablet, `date -s` 1 day ahead, restart Wi-Fi, see the correct time
 - **Relations:** refines REQ-NETTHINGS-015
+
+## REQ-NETTHINGS-023 — The tablet installs an update only at night, unless the release is urgent
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1374
+- **Type:** functional
+- **Priority:** P2
+- **Statement:** When a check finds a newer release, the netthings
+  tablet shall install it only when the release is urgent, or when the
+  UK time (GMT, or BST from 01:00 UTC on the last Sunday of March to
+  01:00 UTC on the last Sunday of October) is from 02:00 to 05:00 and
+  `nt-clock` got a good `Date` header in this start (`/tmp/clock-ok`).
+  A release is urgent only when the manifest line `urgent-sig` is a good
+  signature by the release key of the statement plus the line
+  `urgent 1`.
+- **Rationale:** Hourly checks get a release to the tablets fast, but the
+  restart of an install must not come in the day, when a neighbour uses
+  the tablet. Each check gets the manifest again, so the tablet installs
+  the newest release at that time. A clock that the network did not set
+  can be wrong, so the tablet waits. The image has no time zone data, so
+  `nt-update` calculates the UK time. The urgent flag has its own
+  signature, so a manifest that is not from Sean cannot make a release
+  urgent. A tablet from before this requirement reads only the lines that
+  it knows and installs the release at its next check, as before.
+- **Verification:**
+  - Test — `utils/netthings/tools/test-nt-update.sh` (UK time, the night window in GMT and BST, the BST change days, urgent, no clock, the time between checks)
+  - Test — `utils/netthings/tools/test-nt-clock.sh` (clock-ok)
+  - Inspection — `utils/netthings/release.sh` (`--urgent`)
+- **Relations:**
+  - refines REQ-NETTHINGS-015
+  - depends-on REQ-NETTHINGS-022
