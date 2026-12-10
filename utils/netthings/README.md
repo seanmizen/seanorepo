@@ -192,6 +192,8 @@ check, so on that tablet only the first U-Boot copy can start.
 | `update-off` | When the file is there, the tablet checks for no update | SSH |
 | `panel-flags.json` | The last good copy of the tablet's flags (REQ-HOUSE-031) | The panel |
 | `panel-brightness` | The screen brightness step, 1 to 5 (REQ-HOUSE-033). With no file, the kernel default stays. | The panel (Settings, Brightness) |
+| `sensors.json` | The tablet's own sensors: ids, names, the tablet address in their webhooks (REQ-HOUSE-034) | The panel, only on a change |
+| `sensor-history.bin` | 48 h of sensor readings (REQ-HOUSE-038) | The panel, at most once each 5 minutes |
 
 A long press (2 s) on the status corner of the panel opens the Wi-Fi
 setup. The setup also opens by itself when the tablet has no network.
@@ -202,6 +204,25 @@ first row. Then tap Forget again to confirm. The panel runs `wifi-forget`
 `/cfg/wifi.ssid` and `/etc/wpa.conf`. It writes `none` to
 `/tmp/wifi-state` and its result to `/tmp/wifi-forget.result`. At the next
 start, the tablet has no network, so the setup opens by itself.
+
+## Sensors: sensor-net
+
+The panel's "Add sensor" runs `sensor-net` (REQ-NETTHINGS-019). The panel
+README and `apps/house/panel/SHELLY.md` tell the flow.
+
+- `sensor-net setup SSID REQUESTS` stops the home Wi-Fi, joins the open
+  setup network of a Shelly H&T Gen3, and sends each line of REQUESTS
+  (JSON-RPC) to the sensor with busybox wget. Then it joins
+  `/etc/wpa.conf` again, and asks DHCP for the old address (`udhcpc -r`).
+  It writes its steps to `/tmp/sensor-net.result`.
+- `sensor-net send ADDRESS REQUESTS` sends REQUESTS to a sensor on the
+  home network. It writes `ok` or `fail <n>` to `/tmp/sensor-send.result`.
+
+On the setup network, udhcpc runs `sensor-net` as its script. It sets the
+address only, so the route, DNS and `/tmp/wifi-ip` stay. REQUESTS holds
+the home Wi-Fi password: the script removes it at the end. The panel
+receives the readings on TCP port 8780. The image has no firewall, and
+nothing else uses the port.
 
 ## Updates: kernel-a and kernel-b
 

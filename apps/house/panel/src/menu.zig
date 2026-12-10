@@ -50,7 +50,7 @@ const ACCENT: u32 = 0x4fb3ff;
 /// main.zig keeps it in /cfg. While the finger moves, main.zig sets the
 /// backlight to Info.brightness. `boost`: a tap changed the tick box
 /// (Info.boost). main.zig keeps it in /cfg.
-pub const Action = enum { none, close, wifi, pong, snake, brightness, boost };
+pub const Action = enum { none, close, wifi, sensors, pong, snake, brightness, boost };
 pub const Screen = enum { list, about, brightness, games };
 
 /// Where a row goes: a screen of this file, or an action for main.zig.
@@ -63,8 +63,10 @@ pub const Entry = struct { title: []const u8, hint: []const u8, go: Go };
 pub const entries = [_]Entry{
     .{ .title = "Wi-Fi", .hint = "", .go = .{ .action = .wifi } },
     .{ .title = "Brightness", .hint = "", .go = .{ .screen = .brightness } },
-    // New rows go here, one line each: "Sensors" first, then "Open on
-    // your phone". Device pairing and "Add smart meter" (trains-only
+    // One row for Add, Change label and Remove: the Sensors screen has
+    // them (sensor_screen.zig, REQ-HOUSE-037).
+    .{ .title = "Sensors", .hint = "Add, change or remove a sensor", .go = .{ .action = .sensors } },
+    // New rows go here, one line each: "Open on your phone" next. Device pairing and "Add smart meter" (trains-only
     // mode, Info.trains_only) come later.
     .{ .title = "About", .hint = "Name, version and address", .go = .{ .screen = .about } },
     // Games is always the last row. Its hint names each game in `games`.
@@ -82,7 +84,7 @@ pub const games = [_]Entry{
 pub const demo_entries = [_]Entry{
     entries[0],
     entries[1],
-    .{ .title = "Sensors", .hint = "Add or find a sensor", .go = .{ .action = .none } },
+    entries[2],
     .{ .title = "Open on your phone", .hint = "Scan a code to open this page", .go = .{ .action = .none } },
     .{ .title = "Device pairing", .hint = "Pair this tablet", .go = .{ .action = .none } },
     entries[entries.len - 2],
@@ -410,6 +412,7 @@ fn indexOf(list: []const Entry, title: []const u8) i32 {
 test "menu: each row opens its item, Close closes" {
     var m = Menu.open(.{}, 0);
     try std.testing.expectEqual(Action.wifi, tap(&m, 300, list_y + 10));
+    try std.testing.expectEqual(Action.sensors, tap(&m, 300, rowMid(indexOf(&entries, "Sensors"))));
     try std.testing.expectEqual(Action.none, tap(&m, 300, rowMid(indexOf(&entries, "About"))));
     try std.testing.expect(m.screen == .about);
     // About's Close is at the same place as the menu's: back to the list.

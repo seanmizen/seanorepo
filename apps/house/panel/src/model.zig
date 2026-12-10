@@ -14,6 +14,10 @@ pub const Room = struct {
     id: []const u8,
     name: []const u8,
     metrics: []const Metric,
+    /// A reading older than this (seconds) shows as stale. Null: 15
+    /// minutes. The tablet's own sensors report only a change, so their
+    /// cards use a longer time (sensors.zig).
+    stale_s: ?i64 = null,
 };
 
 pub const Line = struct {

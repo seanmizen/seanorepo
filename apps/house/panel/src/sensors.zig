@@ -1,0 +1,852 @@
+//! The sensors of this tablet: Shelly H&T Gen3 thermometers that send
+//! their readings to the tablet on the home network (REQ-HOUSE-034). The
+//! readings stay on the tablet. Nothing about a sensor goes to the house
+//! server (REQ-HOUSE-035).
+//!
+//! - `Store`: the sensors (id, name, the tablet address in the sensor's
+//!   webhooks), kept in /cfg/sensors.json. The panel writes the file only
+//!   when it changes.
+//! - `History`: 48 h of 15-minute buckets for each sensor, in RAM. The
+//!   panel writes it to /cfg/sensor-history.bin at most once each 5
+//!   minutes (REQ-HOUSE-038).
+//! - `parseRequest`: a reading from the HTTP request of a sensor webhook.
+//! - `rpcPair`, `rpcRebind`: the Shelly RPC bodies (JSON-RPC 2.0) that the
+//!   tablet sends to a sensor. See SHELLY.md.
+//! - `rooms`: the sensors as room cards for view.zig.
+//!
+//! This file has no I/O: main.zig reads and writes the files and the
+//! sockets. So the tests can run on a PC.
+
+const std = @import("std");
+const model = @import("model.zig");
+
+/// The most sensors of one tablet. The panel shows 3 cards in a row
+/// (view.max_rooms), and pages through the rest (REQ-HOUSE-037).
+pub const max_sensors = 12;
+pub const max_name = 24;
+/// A sensor id: the 12 hex digits of its MAC address, in lower case. The
+/// setup network name ends with it ("ShellyHTG3-<12 hex>").
+pub const id_len = 12;
+/// The TCP port where the tablet receives the readings (REQ-HOUSE-036).
+pub const port: u16 = 8780;
+/// The path of the readings, under /api (CLAUDE.md).
+pub const path = "/api/sensor";
+/// The setup network of a Shelly H&T Gen3: this prefix, then the id.
+pub const ap_prefix = "ShellyHTG3-";
+
+/// 15-minute buckets over 48 hours.
+pub const bucket_s: i64 = 15 * 60;
+pub const history_hours = 48;
+pub const n_buckets: usize = history_hours * 3600 / bucket_s;
+/// On battery the sensor reports a change of 0.5 C or 5 %, and at least
+/// each 2 hours. So with no report, the value stays: the history fills
+/// the buckets up to a new reading when the gap is less than this.
+pub const hold_s: i64 = 150 * 60;
+/// A tile goes grey when its sensor sends nothing for this time.
+pub const stale_s: i64 = hold_s;
+/// The history goes to flash at most once each 5 minutes (REQ-HOUSE-038).
+pub const flush_every_s: i64 = 5 * 60;
+
+/// A short text in a fixed buffer.
+pub fn Str(comptime n: usize) type {
+    return struct {
+        buf: [n]u8 = undefined,
+        len: u8 = 0,
+
+        const Self = @This();
+
+        pub fn set(s: *Self, v: []const u8) void {
+            s.len = @intCast(@min(v.len, n));
+            @memcpy(s.buf[0..s.len], v[0..s.len]);
+        }
+
+        pub fn get(s: *const Self) []const u8 {
+            return s.buf[0..s.len];
+        }
+
+        pub fn eql(s: *const Self, v: []const u8) bool {
+            return std.mem.eql(u8, s.get(), v);
+        }
+    };
+}
+
+pub const Ip = Str(15);
+
+pub const Reading = struct {
+    /// Celsius.
+    t: ?f32 = null,
+    /// Relative humidity, %.
+    h: ?f32 = null,
+    /// Battery, %.
+    battery: ?u8 = null,
+};
+
+pub const Sensor = struct {
+    id: [id_len]u8 = @splat('0'),
+    name: Str(max_name) = .{},
+    /// The tablet address in the sensor's webhooks. When the tablet gets
+    /// another address, the panel sends the new one to the sensor the
+    /// next time that it is awake (REQ-HOUSE-036).
+    hook_ip: Ip = .{},
+    /// The sensor's setup network is off. The panel turns it off at the
+    /// first reading on the home network.
+    ap_off: bool = false,
+
+    // In RAM, and in the history file.
+    /// The last reading, and when it came (Unix seconds; 0: none).
+    last: Reading = .{},
+    at_s: i64 = 0,
+    /// The sensor's address at its last reading (RAM only).
+    ip: Ip = .{},
+};
+
+/// A name from the keyboard: printable ASCII, no space at the ends, 1 to
+/// max_name characters.
+pub fn validName(name: []const u8) bool {
+    const t = std.mem.trim(u8, name, " ");
+    if (t.len == 0 or t.len > max_name or t.len != name.len) return false;
+    for (t) |c| if (c < 32 or c > 126) return false;
+    return true;
+}
+
+/// A sensor id from a text: 12 hex digits, in any case. Null for another
+/// text.
+pub fn parseId(text: []const u8) ?[id_len]u8 {
+    if (text.len != id_len) return null;
+    var id: [id_len]u8 = undefined;
+    for (text, 0..) |c, i| id[i] = switch (c) {
+        '0'...'9', 'a'...'f' => c,
+        'A'...'F' => c + 32,
+        else => return null,
+    };
+    return id;
+}
+
+pub const Store = struct {
+    items: [max_sensors]Sensor = undefined,
+    n: usize = 0,
+    hist: [max_sensors]History = undefined,
+
+    pub fn list(s: *const Store) []const Sensor {
+        return s.items[0..s.n];
+    }
+
+    pub fn find(s: *const Store, id: [id_len]u8) ?usize {
+        for (s.items[0..s.n], 0..) |*x, i| if (std.mem.eql(u8, &x.id, &id)) return i;
+        return null;
+    }
+
+    pub fn full(s: *const Store) bool {
+        return s.n >= max_sensors;
+    }
+
+    /// "Sensor <N>": the smallest N from 1 that no sensor has as its name.
+    pub fn defaultName(s: *const Store, buf: []u8) []const u8 {
+        var k: usize = 1;
+        while (true) : (k += 1) {
+            const name = std.fmt.bufPrint(buf, "Sensor {d}", .{k}) catch return "Sensor";
+            for (s.items[0..s.n]) |*x| {
+                if (x.name.eql(name)) break;
+            } else return name;
+        }
+    }
+
+    /// Add a sensor, or update the one with this id (a second pairing of
+    /// the same sensor keeps its name and history). Returns its index, or
+    /// null when the store is full.
+    pub fn add(s: *Store, id: [id_len]u8, name: []const u8, hook_ip: []const u8) ?usize {
+        if (s.find(id)) |i| {
+            s.items[i].hook_ip.set(hook_ip);
+            s.items[i].ap_off = false;
+            return i;
+        }
+        if (s.full()) return null;
+        const i = s.n;
+        s.items[i] = .{ .id = id };
+        s.items[i].name.set(name);
+        s.items[i].hook_ip.set(hook_ip);
+        s.hist[i] = .{};
+        s.n += 1;
+        return i;
+    }
+
+    pub fn remove(s: *Store, i: usize) void {
+        if (i >= s.n) return;
+        var k = i;
+        while (k + 1 < s.n) : (k += 1) {
+            s.items[k] = s.items[k + 1];
+            s.hist[k] = s.hist[k + 1];
+        }
+        s.n -= 1;
+    }
+
+    pub fn rename(s: *Store, i: usize, name: []const u8) bool {
+        if (i >= s.n or !validName(name)) return false;
+        s.items[i].name.set(name);
+        return true;
+    }
+
+    /// A reading of sensor `i` at `at_s` (Unix seconds), from address `ip`.
+    pub fn record(s: *Store, i: usize, r: Reading, at_s: i64, ip: []const u8) void {
+        const x = &s.items[i];
+        const prev = x.at_s;
+        // A webhook gives one value from the event and the other from the
+        // status. Keep the old value when one is missing.
+        if (r.t) |v| x.last.t = v;
+        if (r.h) |v| x.last.h = v;
+        if (r.battery) |v| x.last.battery = v;
+        x.at_s = at_s;
+        x.ip.set(ip);
+        s.hist[i].add(at_s, x.last, prev);
+    }
+
+    // ---- /cfg/sensors.json ------------------------------------------------
+
+    const Doc = struct {
+        sensors: []const struct {
+            id: []const u8,
+            name: []const u8,
+            hook_ip: []const u8 = "",
+            ap_off: bool = false,
+        } = &.{},
+    };
+
+    /// Read the file. A bad file gives no sensors.
+    pub fn load(s: *Store, json: []const u8) void {
+        s.n = 0;
+        var buf: [8192]u8 = undefined;
+        var fba = std.heap.FixedBufferAllocator.init(&buf);
+        const doc = std.json.parseFromSliceLeaky(Doc, fba.allocator(), json, .{ .ignore_unknown_fields = true }) catch return;
+        for (doc.sensors) |d| {
+            const id = parseId(d.id) orelse continue;
+            if (!validName(d.name) or s.find(id) != null) continue;
+            const i = s.add(id, d.name, d.hook_ip) orelse break;
+            s.items[i].ap_off = d.ap_off;
+        }
+    }
+
+    pub fn save(s: *const Store, w: *std.Io.Writer) !void {
+        try w.writeAll("{\"sensors\":[");
+        for (s.items[0..s.n], 0..) |*x, i| {
+            if (i > 0) try w.writeAll(",");
+            try w.writeAll("{\"id\":");
+            try std.json.Stringify.value(@as([]const u8, &x.id), .{}, w);
+            try w.writeAll(",\"name\":");
+            try std.json.Stringify.value(x.name.get(), .{}, w);
+            try w.writeAll(",\"hook_ip\":");
+            try std.json.Stringify.value(x.hook_ip.get(), .{}, w);
+            try w.print(",\"ap_off\":{}}}", .{x.ap_off});
+        }
+        try w.writeAll("]}\n");
+    }
+
+    // ---- /cfg/sensor-history.bin ------------------------------------------
+    //
+    // "NTSH", version 1, count, then for each sensor: id (12 bytes), the
+    // newest bucket (i64), the last reading (at_s i64, t i16, h i16,
+    // battery u8), then n_buckets x (t i16, h i16). Little endian. Values
+    // are tenths; `none` is no value.
+
+    pub const hist_magic = "NTSH\x01";
+    pub const hist_size = hist_magic.len + 1 + max_sensors * (id_len + 8 + 8 + 2 + 2 + 1 + n_buckets * 4);
+
+    pub fn saveHistory(s: *const Store, w: *std.Io.Writer) !void {
+        try w.writeAll(hist_magic);
+        try w.writeByte(@intCast(s.n));
+        for (s.items[0..s.n], 0..) |*x, i| {
+            const h = &s.hist[i];
+            try w.writeAll(&x.id);
+            try w.writeInt(i64, h.newest, .little);
+            try w.writeInt(i64, x.at_s, .little);
+            try w.writeInt(i16, tenths(x.last.t), .little);
+            try w.writeInt(i16, tenths(x.last.h), .little);
+            try w.writeByte(x.last.battery orelse 255);
+            for (0..n_buckets) |k| {
+                try w.writeInt(i16, h.t[k], .little);
+                try w.writeInt(i16, h.h[k], .little);
+            }
+        }
+    }
+
+    /// Read the history of the sensors in the store. A sensor that is not
+    /// in the store is skipped. A bad file reads nothing.
+    pub fn loadHistory(s: *Store, data: []const u8) void {
+        var r: std.Io.Reader = .fixed(data);
+        const magic = r.take(hist_magic.len) catch return;
+        if (!std.mem.eql(u8, magic, hist_magic)) return;
+        const count = r.takeByte() catch return;
+        for (0..count) |_| {
+            const id = (r.takeArray(id_len) catch return).*;
+            var h: History = .{};
+            h.newest = r.takeInt(i64, .little) catch return;
+            const at_s = r.takeInt(i64, .little) catch return;
+            const t = r.takeInt(i16, .little) catch return;
+            const rh = r.takeInt(i16, .little) catch return;
+            const b = r.takeByte() catch return;
+            for (0..n_buckets) |k| {
+                h.t[k] = r.takeInt(i16, .little) catch return;
+                h.h[k] = r.takeInt(i16, .little) catch return;
+            }
+            const i = s.find(id) orelse continue;
+            s.hist[i] = h;
+            s.items[i].at_s = at_s;
+            s.items[i].last = .{ .t = fromTenths(t), .h = fromTenths(rh), .battery = if (b <= 100) b else null };
+        }
+    }
+};
+
+const none: i16 = std.math.minInt(i16);
+
+fn tenths(v: ?f32) i16 {
+    const x = v orelse return none;
+    return @intFromFloat(std.math.clamp(@round(x * 10), -3000, 3000));
+}
+
+fn fromTenths(v: i16) ?f32 {
+    return if (v == none) null else @as(f32, @floatFromInt(v)) / 10;
+}
+
+/// 48 h of 15-minute buckets: the last value in each bucket.
+pub const History = struct {
+    /// The bucket number (Unix seconds / bucket_s) of the newest bucket.
+    newest: i64 = 0,
+    t: [n_buckets]i16 = @splat(none),
+    h: [n_buckets]i16 = @splat(none),
+
+    fn slot(b: i64) usize {
+        return @intCast(@mod(b, @as(i64, n_buckets)));
+    }
+
+    /// Move the window so that bucket `b` is the newest. The new buckets
+    /// are empty.
+    fn advance(hs: *History, b: i64) void {
+        if (b <= hs.newest) return;
+        const steps = @min(b - hs.newest, @as(i64, n_buckets));
+        var k: i64 = 0;
+        while (k < steps) : (k += 1) {
+            const sl = slot(b - k);
+            hs.t[sl] = none;
+            hs.h[sl] = none;
+        }
+        hs.newest = b;
+    }
+
+    /// A reading at `at_s`. `prev_s` is the time of the reading before it
+    /// (0: none). When the gap is less than hold_s, the buckets between
+    /// them keep the old value: the sensor sends only a change.
+    pub fn add(hs: *History, at_s: i64, r: Reading, prev_s: i64) void {
+        const b = @divFloor(at_s, bucket_s);
+        if (b <= hs.newest - @as(i64, n_buckets)) return;
+        const pb = @divFloor(prev_s, bucket_s);
+        const old_t = if (b > hs.newest and pb == hs.newest) hs.t[slot(pb)] else none;
+        const old_h = if (b > hs.newest and pb == hs.newest) hs.h[slot(pb)] else none;
+        hs.advance(b);
+        if (prev_s > 0 and at_s - prev_s < hold_s and pb < b) {
+            var k = @max(pb + 1, b - @as(i64, n_buckets) + 1);
+            while (k < b) : (k += 1) {
+                hs.t[slot(k)] = old_t;
+                hs.h[slot(k)] = old_h;
+            }
+        }
+        hs.t[slot(b)] = tenths(r.t);
+        hs.h[slot(b)] = tenths(r.h);
+    }
+
+    /// The last `out.len` buckets up to `now_s`, oldest first. The value of
+    /// the last reading holds up to now when it is less than hold_s old.
+    pub fn series(hs: *const History, which: enum { t, h }, now_s: i64, last_s: i64, out: []?f64) void {
+        const arr = if (which == .t) &hs.t else &hs.h;
+        const nb = @divFloor(now_s, bucket_s);
+        const lb = @divFloor(last_s, bucket_s);
+        const held: ?f64 = if (last_s > 0 and now_s - last_s < hold_s and lb == hs.newest) fromTenthsF(arr[slot(lb)]) else null;
+        for (out, 0..) |*o, k| {
+            const b = nb - @as(i64, @intCast(out.len - 1 - k));
+            if (b > hs.newest) {
+                o.* = if (b > lb) held else null;
+            } else if (b <= hs.newest - @as(i64, n_buckets)) {
+                o.* = null;
+            } else o.* = fromTenthsF(arr[slot(b)]);
+        }
+    }
+};
+
+fn fromTenthsF(v: i16) ?f64 {
+    return if (v == none) null else @as(f64, @floatFromInt(v)) / 10;
+}
+
+/// The flash writes of the history: at most one each flush_every_s, and
+/// only after a change (REQ-HOUSE-038).
+pub const Flush = struct {
+    dirty: bool = false,
+    last_s: i64 = 0,
+
+    pub fn due(f: *const Flush, now_s: i64) bool {
+        return f.dirty and now_s - f.last_s >= flush_every_s;
+    }
+
+    pub fn done(f: *Flush, now_s: i64) void {
+        f.dirty = false;
+        f.last_s = now_s;
+    }
+};
+
+// ---- the receiver ---------------------------------------------------------------
+
+pub const Report = struct {
+    id: [id_len]u8,
+    reading: Reading,
+};
+
+/// A reading from the first line of an HTTP request:
+///   GET /api/sensor?id=<12 hex>&t=21.4&h=48&b=90 HTTP/1.1
+/// A value that is missing, "null", or a token that the sensor could not
+/// fill in, is no value. Null when the request is not a reading.
+pub fn parseRequest(req: []const u8) ?Report {
+    const eol = std.mem.indexOfAny(u8, req, "\r\n") orelse req.len;
+    var it = std.mem.tokenizeScalar(u8, req[0..eol], ' ');
+    const method = it.next() orelse return null;
+    if (!std.mem.eql(u8, method, "GET") and !std.mem.eql(u8, method, "POST")) return null;
+    const target = it.next() orelse return null;
+    const q = std.mem.indexOfScalar(u8, target, '?') orelse return null;
+    if (!std.mem.eql(u8, target[0..q], path)) return null;
+    var id: ?[id_len]u8 = null;
+    var r: Reading = .{};
+    var params = std.mem.tokenizeScalar(u8, target[q + 1 ..], '&');
+    while (params.next()) |p| {
+        const e = std.mem.indexOfScalar(u8, p, '=') orelse continue;
+        const k = p[0..e];
+        const v = p[e + 1 ..];
+        if (std.mem.eql(u8, k, "id")) {
+            id = parseId(v);
+        } else if (std.mem.eql(u8, k, "t")) {
+            r.t = number(v, -40, 85);
+        } else if (std.mem.eql(u8, k, "h")) {
+            r.h = number(v, 0, 100);
+        } else if (std.mem.eql(u8, k, "b")) {
+            if (number(v, 0, 100)) |b| r.battery = @intFromFloat(@round(b));
+        }
+    }
+    return .{ .id = id orelse return null, .reading = r };
+}
+
+/// A number in [lo, hi], or null.
+fn number(v: []const u8, lo: f32, hi: f32) ?f32 {
+    const x = std.fmt.parseFloat(f32, v) catch return null;
+    if (!std.math.isFinite(x) or x < lo or x > hi) return null;
+    return x;
+}
+
+/// The answer to a request: 200 for a sensor of this tablet, else 404.
+pub fn response(known: bool) []const u8 {
+    return if (known)
+        "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 3\r\nConnection: close\r\n\r\nok\n"
+    else
+        "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 10\r\nConnection: close\r\n\r\nunknown\n\r\n";
+}
+
+// ---- Shelly RPC -----------------------------------------------------------------
+
+/// The setup network name of a Shelly H&T Gen3 gives the sensor id.
+pub fn idFromSsid(ssid: []const u8) ?[id_len]u8 {
+    if (!std.mem.startsWith(u8, ssid, ap_prefix)) return null;
+    return parseId(ssid[ap_prefix.len..]);
+}
+
+/// The webhook URL of one event. The sensor fills in the ${...} tokens
+/// (SHELLY.md). The event gives its own value, and the status gives the
+/// other one.
+fn hookUrl(w: *std.Io.Writer, tablet_ip: []const u8, id: [id_len]u8, ev: enum { t, h }) !void {
+    try w.print("http://{s}:{d}{s}?id={s}", .{ tablet_ip, port, path, &id });
+    switch (ev) {
+        .t => try w.writeAll("&t=${ev.tC}&h=${status[\"humidity:0\"].rh}"),
+        .h => try w.writeAll("&t=${status[\"temperature:0\"].tC}&h=${ev.rh}"),
+    }
+    try w.writeAll("&b=${status[\"devicepower:0\"].battery.percent}");
+}
+
+/// One JSON-RPC request on one line.
+fn rpc(w: *std.Io.Writer, id: u32, method: []const u8, params: ?[]const u8) !void {
+    try w.print("{{\"id\":{d},\"method\":\"{s}\"", .{ id, method });
+    if (params) |p| try w.print(",\"params\":{s}", .{p});
+    try w.writeAll("}\n");
+}
+
+fn hooks(w: *std.Io.Writer, tablet_ip: []const u8, id: [id_len]u8, first: u32) !void {
+    try rpc(w, first, "Webhook.DeleteAll", null);
+    var ub: [320]u8 = undefined;
+    var pb: [640]u8 = undefined;
+    inline for (.{ .{ "temperature.change", .t }, .{ "humidity.change", .h } }, 0..) |e, k| {
+        var uw: std.Io.Writer = .fixed(&ub);
+        try hookUrl(&uw, tablet_ip, id, e[1]);
+        var pw: std.Io.Writer = .fixed(&pb);
+        try pw.print("{{\"cid\":0,\"enable\":true,\"event\":\"{s}\",\"name\":\"netthings\",\"urls\":[", .{e[0]});
+        try std.json.Stringify.value(uw.buffered(), .{}, &pw);
+        try pw.writeAll("]}");
+        try rpc(w, first + 1 + @as(u32, @intCast(k)), "Webhook.Create", pw.buffered());
+    }
+}
+
+/// The requests of a pairing, on the sensor's setup network, one on each
+/// line (`sensor-net setup` sends them in order):
+/// 1. Shelly.GetDeviceInfo: the answer gives the MAC, to check the id.
+/// 2. Webhook.DeleteAll, then a webhook for temperature.change and one for
+///    humidity.change: the sensor sends each change to the tablet.
+/// 3. WiFi.SetConfig: the home network of the tablet. The sensor joins it
+///    about 1 s later. Its setup network stays on until the first reading
+///    comes on the home network (see `rpcRebind`).
+/// The line of the last pairing request (WiFi.SetConfig). The sensor may
+/// leave the setup network before its answer comes, so a failure of this
+/// line only is not a failure: the first reading on the home network
+/// shows that the setup worked.
+pub const pair_last: u32 = 5;
+
+pub fn rpcPair(w: *std.Io.Writer, tablet_ip: []const u8, id: [id_len]u8, ssid: []const u8, pass: []const u8) !void {
+    try rpc(w, 1, "Shelly.GetDeviceInfo", null);
+    try hooks(w, tablet_ip, id, 2);
+    var pb: [512]u8 = undefined;
+    var pw: std.Io.Writer = .fixed(&pb);
+    try pw.writeAll("{\"config\":{\"sta\":{\"ssid\":");
+    try std.json.Stringify.value(ssid, .{}, &pw);
+    try pw.writeAll(",\"pass\":");
+    try std.json.Stringify.value(pass, .{}, &pw);
+    try pw.writeAll(",\"enable\":true,\"ipv4mode\":\"dhcp\"}}}");
+    try rpc(w, pair_last, "WiFi.SetConfig", pw.buffered());
+}
+
+/// The requests for a sensor on the home network while it is awake: new
+/// webhooks with the tablet's address now (when `tablet_ip` is not the
+/// address in its webhooks), and the setup network off (when it is
+/// still on). Empty when there is nothing to do.
+pub fn rpcRebind(w: *std.Io.Writer, x: *const Sensor, tablet_ip: []const u8) !void {
+    if (!x.hook_ip.eql(tablet_ip)) try hooks(w, tablet_ip, x.id, 1);
+    if (!x.ap_off) try rpc(w, 4, "WiFi.SetConfig", "{\"config\":{\"ap\":{\"enable\":false}}}");
+}
+
+/// The sensor needs a visit: its webhooks have an old tablet address, or
+/// its setup network is on.
+pub fn needsRebind(x: *const Sensor, tablet_ip: []const u8) bool {
+    return tablet_ip.len > 0 and (!x.hook_ip.eql(tablet_ip) or !x.ap_off);
+}
+
+/// The MAC in the answer to Shelly.GetDeviceInfo, as a sensor id.
+pub fn macFromInfo(json: []const u8) ?[id_len]u8 {
+    var buf: [4096]u8 = undefined;
+    var fba = std.heap.FixedBufferAllocator.init(&buf);
+    const Doc = struct { result: struct { mac: []const u8 = "" } = .{} };
+    const doc = std.json.parseFromSliceLeaky(Doc, fba.allocator(), json, .{ .ignore_unknown_fields = true }) catch return null;
+    return parseId(doc.result.mac);
+}
+
+// ---- the home network ---------------------------------------------------------
+
+pub const Home = struct {
+    ssid: Str(32) = .{},
+    pass: Str(63) = .{},
+};
+
+/// The network and password from a wpa_supplicant file (the first
+/// network). The SSID is hex (the panel's Wi-Fi setup writes it so) or in
+/// quotes. Only a password in quotes can go to a sensor: a 64-digit hex
+/// key is not a password. Null when the file has no such network.
+pub fn homeFromConf(conf: []const u8) ?Home {
+    var h: Home = .{};
+    var have_ssid = false;
+    var have_pass = false;
+    var open = false;
+    var lines = std.mem.splitScalar(u8, conf, '\n');
+    while (lines.next()) |raw| {
+        const line = std.mem.trim(u8, raw, " \t\r");
+        if (std.mem.startsWith(u8, line, "ssid=") and !have_ssid) {
+            const v = line["ssid=".len..];
+            if (v.len >= 2 and v[0] == '"' and v[v.len - 1] == '"') {
+                h.ssid.set(v[1 .. v.len - 1]);
+            } else {
+                if (v.len % 2 != 0 or v.len / 2 > 32) return null;
+                var b: [32]u8 = undefined;
+                const out = std.fmt.hexToBytes(&b, v) catch return null;
+                h.ssid.set(out);
+            }
+            have_ssid = h.ssid.len > 0;
+        } else if (std.mem.startsWith(u8, line, "psk=\"") and !have_pass) {
+            // wpa_supplicant takes the text up to the last quote.
+            const v = line["psk=\"".len..];
+            const end = std.mem.lastIndexOfScalar(u8, v, '"') orelse return null;
+            h.pass.set(v[0..end]);
+            have_pass = true;
+        } else if (std.mem.eql(u8, line, "key_mgmt=NONE")) {
+            open = true;
+        } else if (std.mem.eql(u8, line, "}") and have_ssid) break;
+    }
+    if (!have_ssid or !(have_pass or open)) return null;
+    return h;
+}
+
+// ---- the display ----------------------------------------------------------------
+
+/// Room cards for view.zig: one for each sensor, with temperature and
+/// humidity. `now_s`: Unix seconds now; `dash_now`: the `now` of the
+/// dashboard that the cards go into. The buffers hold the cards, so they
+/// must live as long as the dashboard.
+pub const Cards = struct {
+    rooms: [max_sensors]model.Room = undefined,
+    metrics: [max_sensors][2]model.Metric = undefined,
+    series: [max_sensors][2][n_buckets]?f64 = undefined,
+
+    pub fn build(cs: *Cards, s: *const Store, now_s: i64, dash_now: i64, hours: i32) []const model.Room {
+        const nb: usize = @intCast(std.math.clamp(@divTrunc(@as(i64, hours) * 3600, bucket_s), 2, n_buckets));
+        for (s.items[0..s.n], 0..) |*x, i| {
+            const age: ?i64 = if (x.at_s > 0) @max(dash_now - x.at_s, 0) else null;
+            s.hist[i].series(.t, now_s, x.at_s, cs.series[i][0][0..nb]);
+            s.hist[i].series(.h, now_s, x.at_s, cs.series[i][1][0..nb]);
+            cs.metrics[i] = .{
+                .{ .metric = "temp", .label = "Temp", .unit = "°C", .decimals = 1, .now = if (x.last.t) |v| v else null, .age_s = age, .series = cs.series[i][0][0..nb] },
+                .{ .metric = "humidity", .label = "Humidity", .unit = "%", .decimals = 0, .now = if (x.last.h) |v| v else null, .age_s = age, .series = cs.series[i][1][0..nb] },
+            };
+            cs.rooms[i] = .{ .id = &x.id, .name = x.name.get(), .metrics = &cs.metrics[i], .stale_s = stale_s };
+        }
+        return cs.rooms[0..s.n];
+    }
+};
+
+// ---- tests ----------------------------------------------------------------------
+
+const testing = std.testing;
+const id_a = parseId("a8032ab636ec").?;
+const id_b = parseId("A8032AB636ED").?;
+
+test "store: default names, add, the same sensor again, rename, remove" {
+    var s: Store = .{};
+    var nb: [32]u8 = undefined;
+    try testing.expectEqualStrings("Sensor 1", s.defaultName(&nb));
+    try testing.expectEqual(@as(?usize, 0), s.add(id_a, s.defaultName(&nb), "10.0.0.5"));
+    try testing.expectEqualStrings("Sensor 2", s.defaultName(&nb));
+    try testing.expectEqual(@as(?usize, 1), s.add(id_b, "Kitchen", "10.0.0.5"));
+    try testing.expectEqualStrings("a8032ab636ed", &s.items[1].id);
+    // A second pairing of the same sensor keeps its name.
+    s.items[0].ap_off = true;
+    try testing.expectEqual(@as(?usize, 0), s.add(id_a, "Sensor 9", "10.0.0.6"));
+    try testing.expectEqualStrings("Sensor 1", s.items[0].name.get());
+    try testing.expectEqualStrings("10.0.0.6", s.items[0].hook_ip.get());
+    try testing.expect(!s.items[0].ap_off);
+    try testing.expect(s.rename(1, "Bedroom 2"));
+    try testing.expect(!s.rename(1, ""));
+    try testing.expect(!s.rename(1, " x"));
+    try testing.expect(!s.rename(1, "a name that is far too long for a tile"));
+    s.remove(0);
+    try testing.expectEqual(@as(usize, 1), s.n);
+    try testing.expectEqualStrings("Bedroom 2", s.items[0].name.get());
+    try testing.expectEqualStrings("Sensor 1", s.defaultName(&nb));
+    var k: usize = 1;
+    while (!s.full()) : (k += 1) {
+        var ib: [12]u8 = undefined;
+        _ = std.fmt.bufPrint(&ib, "{x:0>12}", .{k}) catch unreachable;
+        try testing.expect(s.add(parseId(&ib).?, "c", "") != null);
+    }
+    try testing.expectEqual(@as(usize, max_sensors), s.n);
+    try testing.expectEqual(@as(?usize, null), s.add(parseId("0000000000ff").?, "f", ""));
+}
+
+test "store: the file keeps names, ids and addresses; a bad file gives no sensors" {
+    var s: Store = .{};
+    _ = s.add(id_a, "Kids' \"room\"", "10.0.0.5");
+    _ = s.add(id_b, "Hall", "10.0.0.5");
+    s.items[1].ap_off = true;
+    var buf: [1024]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&buf);
+    try s.save(&w);
+    var t: Store = .{};
+    t.load(w.buffered());
+    try testing.expectEqual(@as(usize, 2), t.n);
+    try testing.expectEqualStrings("Kids' \"room\"", t.items[0].name.get());
+    try testing.expectEqualStrings("10.0.0.5", t.items[0].hook_ip.get());
+    try testing.expect(!t.items[0].ap_off and t.items[1].ap_off);
+    t.load("{\"sensors\":[{\"id\":\"xyz\",\"name\":\"a\"},{\"id\":\"a8032ab636ec\",\"name\":\"\"}]}");
+    try testing.expectEqual(@as(usize, 0), t.n);
+    t.load("not json");
+    try testing.expectEqual(@as(usize, 0), t.n);
+}
+
+test "receiver: a reading from the request line" {
+    const r = parseRequest("GET /api/sensor?id=A8032AB636EC&t=21.4&h=48.5&b=90 HTTP/1.1\r\nHost: x\r\n\r\n").?;
+    try testing.expectEqualStrings("a8032ab636ec", &r.id);
+    try testing.expectApproxEqAbs(@as(f32, 21.4), r.reading.t.?, 0.001);
+    try testing.expectApproxEqAbs(@as(f32, 48.5), r.reading.h.?, 0.001);
+    try testing.expectEqual(@as(?u8, 90), r.reading.battery);
+    // A value the sensor could not fill in, "null", or out of range.
+    const n = parseRequest("GET /api/sensor?id=a8032ab636ec&t=null&h=%24%7Bev.rh%7D&b=250 HTTP/1.1\r\n").?;
+    try testing.expect(n.reading.t == null and n.reading.h == null and n.reading.battery == null);
+    try testing.expect(parseRequest("GET /api/sensor?t=1 HTTP/1.1\r\n") == null);
+    try testing.expect(parseRequest("GET /other?id=a8032ab636ec HTTP/1.1\r\n") == null);
+    try testing.expect(parseRequest("DELETE /api/sensor?id=a8032ab636ec HTTP/1.1\r\n") == null);
+    try testing.expect(parseRequest("") == null);
+    try testing.expect(parseRequest("GET /api/sensor?id=a8032ab636ec&t=1e9").?.reading.t == null);
+}
+
+test "receiver: the store keeps the other value when a webhook has one" {
+    var s: Store = .{};
+    _ = s.add(id_a, "a", "10.0.0.5");
+    s.record(0, .{ .t = 20, .h = 50 }, 1_000_000, "10.0.0.9");
+    s.record(0, .{ .t = 21 }, 1_000_100, "10.0.0.9");
+    try testing.expectEqual(@as(?f32, 21), s.items[0].last.t);
+    try testing.expectEqual(@as(?f32, 50), s.items[0].last.h);
+    try testing.expectEqualStrings("10.0.0.9", s.items[0].ip.get());
+}
+
+test "history: buckets, the value holds between reports, gaps stay empty" {
+    var h: History = .{};
+    const t0: i64 = 1_800_000_000 - @mod(1_800_000_000, bucket_s);
+    h.add(t0, .{ .t = 20, .h = 50 }, 0);
+    // The next report 1 h later: the 3 buckets between hold 20.
+    h.add(t0 + 3600, .{ .t = 21, .h = 52 }, t0);
+    var out: [6]?f64 = undefined;
+    h.series(.t, t0 + 3600, t0 + 3600, &out);
+    try testing.expectEqual(@as(?f64, null), out[0]);
+    try testing.expectEqual(@as(?f64, 20), out[1]);
+    try testing.expectEqual(@as(?f64, 20), out[4]);
+    try testing.expectEqual(@as(?f64, 21), out[5]);
+    // 1 h later, no report: the last value holds up to now.
+    h.series(.t, t0 + 7200, t0 + 3600, &out);
+    try testing.expectEqual(@as(?f64, 21), out[5]);
+    try testing.expectEqual(@as(?f64, 21), out[1]);
+    // 3 h later, no report: the sensor is silent, so no value.
+    h.series(.t, t0 + 3600 + 3 * 3600, t0 + 3600, &out);
+    try testing.expectEqual(@as(?f64, null), out[5]);
+    // A report after a gap of 3 h: the gap stays empty.
+    h.add(t0 + 4 * 3600, .{ .t = 18, .h = 40 }, t0 + 3600);
+    h.series(.t, t0 + 4 * 3600, t0 + 4 * 3600, &out);
+    try testing.expectEqual(@as(?f64, null), out[4]);
+    try testing.expectEqual(@as(?f64, 18), out[5]);
+    var hs: [6]?f64 = undefined;
+    h.series(.h, t0 + 4 * 3600, t0 + 4 * 3600, &hs);
+    try testing.expectEqual(@as(?f64, 40), hs[5]);
+    // 3 days later: all of the old window is gone.
+    h.add(t0 + 3 * 86400, .{ .t = 19 }, t0 + 4 * 3600);
+    var all: [n_buckets]?f64 = undefined;
+    h.series(.t, t0 + 3 * 86400, t0 + 3 * 86400, &all);
+    var some: usize = 0;
+    for (all) |v| some += @intFromBool(v != null);
+    try testing.expectEqual(@as(usize, 1), some);
+}
+
+test "history: the file keeps the buckets and the last reading" {
+    var s: Store = .{};
+    _ = s.add(id_a, "a", "");
+    _ = s.add(id_b, "b", "");
+    s.record(1, .{ .t = 22.3, .h = 41, .battery = 77 }, 1_800_000_000, "10.0.0.9");
+    var buf: [Store.hist_size]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&buf);
+    try s.saveHistory(&w);
+    var t: Store = .{};
+    _ = t.add(id_b, "b", "");
+    t.loadHistory(w.buffered());
+    try testing.expectEqual(@as(i64, 1_800_000_000), t.items[0].at_s);
+    try testing.expectApproxEqAbs(@as(f32, 22.3), t.items[0].last.t.?, 0.01);
+    try testing.expectEqual(@as(?u8, 77), t.items[0].last.battery);
+    var out: [1]?f64 = undefined;
+    t.hist[0].series(.h, 1_800_000_000, 1_800_000_000, &out);
+    try testing.expectEqual(@as(?f64, 41), out[0]);
+    t.loadHistory("NTSH\x01\x05short");
+    try testing.expectEqual(@as(i64, 1_800_000_000), t.items[0].at_s);
+}
+
+test "flush: at most one write each 5 minutes, and only after a change" {
+    var f: Flush = .{};
+    try testing.expect(!f.due(1000));
+    f.dirty = true;
+    try testing.expect(f.due(1000));
+    f.done(1000);
+    f.dirty = true;
+    try testing.expect(!f.due(1000 + flush_every_s - 1));
+    try testing.expect(f.due(1000 + flush_every_s));
+}
+
+test "rpc: the pairing requests, one JSON request on each line" {
+    var buf: [4096]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&buf);
+    try rpcPair(&w, "10.0.0.5", id_a, "home \"net\"", "pa ss\\");
+    var lines = std.mem.tokenizeScalar(u8, w.buffered(), '\n');
+    var methods: [8][]const u8 = undefined;
+    var n: usize = 0;
+    var arena: [16384]u8 = undefined;
+    var names: [256]u8 = undefined;
+    var nfba = std.heap.FixedBufferAllocator.init(&names);
+    while (lines.next()) |line| : (n += 1) {
+        var fba = std.heap.FixedBufferAllocator.init(&arena);
+        const v = try std.json.parseFromSliceLeaky(std.json.Value, fba.allocator(), line, .{});
+        methods[n] = try nfba.allocator().dupe(u8, v.object.get("method").?.string);
+        if (std.mem.eql(u8, methods[n], "Webhook.Create")) {
+            const p = v.object.get("params").?.object;
+            const url = p.get("urls").?.array.items[0].string;
+            try testing.expect(url.len <= 300);
+            try testing.expect(std.mem.startsWith(u8, url, "http://10.0.0.5:8780/api/sensor?id=a8032ab636ec&t="));
+            try testing.expect(std.mem.indexOf(u8, url, "${") != null);
+        }
+        if (std.mem.eql(u8, methods[n], "WiFi.SetConfig")) {
+            const sta = v.object.get("params").?.object.get("config").?.object.get("sta").?.object;
+            try testing.expectEqualStrings("home \"net\"", sta.get("ssid").?.string);
+            try testing.expectEqualStrings("pa ss\\", sta.get("pass").?.string);
+        }
+    }
+    try testing.expectEqual(@as(usize, 5), n);
+    try testing.expectEqualStrings("Shelly.GetDeviceInfo", methods[0]);
+    try testing.expectEqualStrings("Webhook.DeleteAll", methods[1]);
+    try testing.expectEqualStrings("WiFi.SetConfig", methods[4]);
+}
+
+test "rpc: a visit sends only what the sensor needs" {
+    var x: Sensor = .{ .id = id_a };
+    x.hook_ip.set("10.0.0.5");
+    x.ap_off = true;
+    try testing.expect(!needsRebind(&x, "10.0.0.5"));
+    try testing.expect(!needsRebind(&x, ""));
+    var buf: [2048]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&buf);
+    try rpcRebind(&w, &x, "10.0.0.5");
+    try testing.expectEqual(@as(usize, 0), w.buffered().len);
+    x.ap_off = false;
+    try rpcRebind(&w, &x, "10.0.0.5");
+    try testing.expect(std.mem.indexOf(u8, w.buffered(), "Webhook") == null);
+    try testing.expect(std.mem.indexOf(u8, w.buffered(), "\"enable\":false") != null);
+    w = .fixed(&buf);
+    x.ap_off = true;
+    try testing.expect(needsRebind(&x, "10.0.0.7"));
+    try rpcRebind(&w, &x, "10.0.0.7");
+    try testing.expect(std.mem.indexOf(u8, w.buffered(), "http://10.0.0.7:8780/") != null);
+    try testing.expect(std.mem.indexOf(u8, w.buffered(), "WiFi.SetConfig") == null);
+}
+
+test "ids: from the setup network name and from the device info" {
+    try testing.expectEqualStrings("a8032ab636ec", &idFromSsid("ShellyHTG3-A8032AB636EC").?);
+    try testing.expect(idFromSsid("ShellyPlus2PM-A8032AB636EC") == null);
+    try testing.expect(idFromSsid("ShellyHTG3-A8032AB636") == null);
+    try testing.expectEqualStrings("a8032ab636ec", &macFromInfo("{\"id\":1,\"src\":\"x\",\"result\":{\"id\":\"shellyhtg3-a8032ab636ec\",\"mac\":\"A8032AB636EC\",\"app\":\"HTG3\"}}").?);
+    try testing.expect(macFromInfo("{\"id\":1,\"error\":{\"code\":401}}") == null);
+}
+
+test "home: the network and password from a wpa_supplicant file" {
+    const h = homeFromConf("network={\n\tssid=6162\n\tpsk=\"pa\"ss wd!\"\n}\n").?;
+    try testing.expectEqualStrings("ab", h.ssid.get());
+    try testing.expectEqualStrings("pa\"ss wd!", h.pass.get());
+    const q = homeFromConf("ctrl_interface=/run\nnetwork={\n  ssid=\"my net\"\n  psk=\"secret12\"\n}\n").?;
+    try testing.expectEqualStrings("my net", q.ssid.get());
+    const o = homeFromConf("network={\n\tssid=6162\n\tkey_mgmt=NONE\n}\n").?;
+    try testing.expectEqual(@as(u8, 0), o.pass.len);
+    // A hex key is not a password.
+    try testing.expect(homeFromConf("network={\n\tssid=6162\n\tpsk=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n}\n") == null);
+    try testing.expect(homeFromConf("") == null);
+}
+
+test "cards: one card for each sensor, with a graph of the right length" {
+    var s: Store = .{};
+    _ = s.add(id_a, "Lounge", "");
+    s.record(0, .{ .t = 20.5, .h = 45 }, 1_800_000_000, "");
+    var cs: Cards = undefined;
+    const rooms = cs.build(&s, 1_800_000_060, 1_800_000_060, 48);
+    try testing.expectEqual(@as(usize, 1), rooms.len);
+    try testing.expectEqualStrings("Lounge", rooms[0].name);
+    try testing.expectEqual(@as(usize, n_buckets), rooms[0].metrics[0].series.len);
+    try testing.expectEqual(@as(?i64, 60), rooms[0].metrics[0].age_s);
+    try testing.expectEqual(@as(?f64, 45), rooms[0].metrics[1].now);
+    const short = cs.build(&s, 1_800_000_060, 1_800_000_060, 24);
+    try testing.expectEqual(@as(usize, n_buckets / 2), short[0].metrics[0].series.len);
+}

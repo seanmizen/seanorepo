@@ -1,0 +1,129 @@
+#!/bin/sh
+# sensor-net: the network steps of "Add sensor" on the house panel
+# (REQ-NETTHINGS-019, REQ-HOUSE-034). The panel starts it in the
+# background and reads its result file.
+#
+#   sensor-net setup SSID REQUESTS
+#       Join the open setup network SSID of a Shelly H&T Gen3, send each
+#       line of the file REQUESTS (one JSON-RPC request) to the sensor,
+#       then join the home Wi-Fi (/etc/wpa.conf) again. It writes these
+#       lines to /tmp/sensor-net.result, in this order:
+#         joined | fail join
+#         info <the answer to the first request>
+#         sent | fail send <line number>
+#         home ok <address> | home fail      (always the last line)
+#   sensor-net send ADDRESS REQUESTS
+#       Send each line of REQUESTS to the sensor at ADDRESS on the home
+#       network. It writes "ok" or "fail <line number>" to
+#       /tmp/sensor-send.result.
+#
+# udhcpc runs this script too, on the setup network (bound, deconfig): it
+# sets the address only. It does not change the route, DNS or
+# /tmp/wifi-ip.
+#
+# REQUESTS holds the home Wi-Fi password: the script removes the file at
+# the end.
+
+case "$1" in
+deconfig|leasefail|nak)
+	[ "$1" = deconfig ] && ip addr flush dev "$interface"
+	exit 0;;
+bound|renew)
+	ip addr flush dev "$interface"
+	ip addr add "$ip/${mask:-24}" dev "$interface"
+	echo "${router%% *}" > /tmp/sensor-ap.gw
+	exit 0;;
+esac
+
+log() { echo "[sensor-net] $*" > /dev/kmsg; }
+
+# send ADDRESS FILE: 0 when the sensor takes each request. $first is the
+# answer to the first one; $failed is the line that failed.
+send() {
+	n=0; first=; failed=
+	while IFS= read -r body || [ -n "$body" ]; do
+		n=$((n+1))
+		[ -n "$body" ] || continue
+		if ! out=$(wget -q -T 8 -O - --header 'Content-Type: application/json' --post-data "$body" "http://$1/rpc" 2>/dev/null); then
+			failed=$n; return 1
+		fi
+		case $out in *'"error"'*) failed=$n; return 1;; esac
+		[ -n "$first" ] || first=$(echo "$out" | tr -d '\r\n')
+	done < "$2"
+	return 0
+}
+
+# wait_wpa LOG: 0 when wpa_supplicant joined within 20 s.
+wait_wpa() {
+	i=0
+	while [ $i -lt 100 ] && ! grep -q CTRL-EVENT-CONNECTED "$1" 2>/dev/null; do sleep 0.2; i=$((i+1)); done
+	grep -q CTRL-EVENT-CONNECTED "$1" 2>/dev/null
+}
+
+stop_wifi() {
+	kill $(pidof udhcpc) $(pidof wpa_supplicant) 2>/dev/null
+	sleep 1
+	ip addr flush dev wlan0
+	ip link set wlan0 up
+}
+
+# home OLD_ADDRESS: join the home Wi-Fi again, as init does. udhcpc asks
+# for the old address, so the sensor's webhooks stay correct.
+home() {
+	stop_wifi
+	try=0
+	while [ $try -lt 3 ]; do
+		try=$((try+1))
+		rm -f /tmp/wpa.log
+		wpa_supplicant -B -i wlan0 -c /etc/wpa.conf -D nl80211 -f /tmp/wpa.log
+		wait_wpa /tmp/wpa.log && break
+		kill $(pidof wpa_supplicant) 2>/dev/null; sleep 2
+	done
+	grep -q CTRL-EVENT-CONNECTED /tmp/wpa.log 2>/dev/null || return 1
+	udhcpc -i wlan0 -b -t 10 -T 3 ${1:+-r "$1"} -x "hostname:$(hostname)" \
+		-s /usr/share/udhcpc/default.script >/tmp/udhcpc.log 2>&1
+	i=0; while [ $i -lt 75 ] && [ ! -f /tmp/wifi-ip ]; do sleep 0.2; i=$((i+1)); done
+	[ -f /tmp/wifi-ip ]
+}
+
+case "$1" in
+setup)
+	ssid=$2; req=$3
+	R=/tmp/sensor-net.result
+	rm -f $R /tmp/sensor-ap.gw /tmp/wpa-sensor.log
+	say() { echo "$*" >> $R; log "$*"; }
+	old=$(cat /tmp/wifi-ip 2>/dev/null)
+	stop_wifi
+	rm -f /tmp/wifi-ip
+	# The setup network is open. The SSID in hex, so any byte is safe.
+	hex=$(printf %s "$ssid" | hexdump -v -e '/1 "%02x"')
+	printf 'network={\n\tssid=%s\n\tkey_mgmt=NONE\n}\n' "$hex" > /tmp/sensor-ap.conf
+	wpa_supplicant -B -i wlan0 -c /tmp/sensor-ap.conf -D nl80211 -f /tmp/wpa-sensor.log
+	if wait_wpa /tmp/wpa-sensor.log && udhcpc -i wlan0 -n -q -t 5 -T 2 -s /bin/sensor-net >/dev/null 2>&1; then
+		say joined
+		gw=$(cat /tmp/sensor-ap.gw 2>/dev/null)
+		if send "${gw:-192.168.33.1}" "$req"; then
+			[ -n "$first" ] && echo "info $first" >> $R
+			say sent
+		else
+			[ -n "$first" ] && echo "info $first" >> $R
+			say "fail send $failed"
+		fi
+	else
+		say "fail join"
+	fi
+	rm -f "$req" /tmp/sensor-ap.conf
+	if home "$old"; then say "home ok $(cat /tmp/wifi-ip)"; else say "home fail"; fi
+	;;
+send)
+	R=/tmp/sensor-send.result
+	rm -f $R
+	if send "$2" "$3"; then r=ok; else r="fail $failed"; fi
+	rm -f "$3"
+	echo "$r" > $R.tmp && mv $R.tmp $R
+	log "send $2: $r"
+	;;
+*)
+	echo "usage: sensor-net setup SSID REQUESTS | send ADDRESS REQUESTS" >&2
+	exit 2;;
+esac

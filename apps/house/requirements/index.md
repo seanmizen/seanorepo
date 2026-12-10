@@ -38,6 +38,11 @@
 | [`REQ-HOUSE-031`](house.md#req-house-031--the-panel-reads-its-flags-at-the-start-and-each-hour) | The panel reads its flags at the start and each hour | active | functional | P2 | sean |
 | [`REQ-HOUSE-032`](house.md#req-house-032--the-panel-shows-where-the-sensor-pairing-button-is) | The panel shows where the sensor pairing button is | active | functional | P2 | sean |
 | [`REQ-HOUSE-033`](house.md#req-house-033--the-panel-sets-the-screen-brightness-in-5-steps) | The panel sets the screen brightness in 5 steps | active | functional | P2 | sean |
+| [`REQ-HOUSE-034`](house.md#req-house-034--a-neighbour-adds-a-shelly-ht-sensor-from-the-tablet) | A neighbour adds a Shelly H&T sensor from the tablet | active | functional | P1 | sean |
+| [`REQ-HOUSE-035`](house.md#req-house-035--sensor-readings-stay-on-the-tablet) | Sensor readings stay on the tablet | active | constraint | P1 | sean |
+| [`REQ-HOUSE-036`](house.md#req-house-036--the-tablet-receives-the-readings-and-keeps-the-sensors-pointed-at-it) | The tablet receives the readings, and keeps the sensors pointed at it | active | functional | P1 | sean |
+| [`REQ-HOUSE-037`](house.md#req-house-037--the-sensors-screen-adds-renames-and-removes-sensors) | The Sensors screen adds, renames and removes sensors | active | functional | P1 | sean |
+| [`REQ-HOUSE-038`](house.md#req-house-038--sensor-history-goes-to-flash-at-most-once-each-5-minutes) | Sensor history goes to flash at most once each 5 minutes | active | constraint | P2 | sean |
 | [`REQ-HOUSE-039`](house.md#req-house-039--the-panel-goes-to-full-brightness-for-30-s-after-a-tap) | The panel goes to full brightness for 30 s after a tap | active | functional | P1 | sean |
 | [`REQ-HOUSE-044`](house.md#req-house-044--the-settings-menu-scrolls-and-the-games-are-in-one-games-row) | The settings menu scrolls, and the games are in one Games row | active | functional | P1 | sean |
 | [`REQ-HOUSE-045`](house.md#req-house-045--cards-that-show-the-same-metric-share-one-y-axis) | Cards that show the same metric share one y axis | active | functional | P1 | sean |
@@ -79,12 +84,18 @@ graph TD
   REQ_HOUSE_031["REQ-HOUSE-031<br/>The panel reads its flags at the start and each hour"]
   REQ_HOUSE_032["REQ-HOUSE-032<br/>The panel shows where the sensor pairing button is"]
   REQ_HOUSE_033["REQ-HOUSE-033<br/>The panel sets the screen brightness in 5 steps"]
+  REQ_HOUSE_034["REQ-HOUSE-034<br/>A neighbour adds a Shelly H&T sensor from the tablet"]
+  REQ_HOUSE_035["REQ-HOUSE-035<br/>Sensor readings stay on the tablet"]
+  REQ_HOUSE_036["REQ-HOUSE-036<br/>The tablet receives the readings, and keeps the sensors pointed at it"]
+  REQ_HOUSE_037["REQ-HOUSE-037<br/>The Sensors screen adds, renames and removes sensors"]
+  REQ_HOUSE_038["REQ-HOUSE-038<br/>Sensor history goes to flash at most once each 5 minutes"]
   REQ_HOUSE_039["REQ-HOUSE-039<br/>The panel goes to full brightness for 30 s after a tap"]
   REQ_HOUSE_044["REQ-HOUSE-044<br/>The settings menu scrolls, and the games are in one Games row"]
   REQ_HOUSE_045["REQ-HOUSE-045<br/>Cards that show the same metric share one y axis"]
   REQ_NETTHINGS_012["REQ-NETTHINGS-012<br/>The tablet can forget its Wi-Fi network"]
   REQ_NETTHINGS_013["REQ-NETTHINGS-013<br/>Only a signed tag release updates the tablets"]
   REQ_NETTHINGS_018["REQ-NETTHINGS-018<br/>Each update check sends the tablet id and version"]
+  REQ_NETTHINGS_019["REQ-NETTHINGS-019<br/>The image joins a sensor's setup network and comes back"]
   REQ_HOUSE_003 -->|depends-on| REQ_HOUSE_002
   REQ_HOUSE_006 -->|depends-on| REQ_HOUSE_004
   REQ_HOUSE_011 -->|amended-by| REQ_HOUSE_013
@@ -114,6 +125,11 @@ graph TD
   REQ_HOUSE_031 -->|depends-on| REQ_HOUSE_030
   REQ_HOUSE_032 -->|depends-on| REQ_HOUSE_021
   REQ_HOUSE_033 -->|depends-on| REQ_HOUSE_019
+  REQ_HOUSE_034 -->|depends-on| REQ_HOUSE_032
+  REQ_HOUSE_034 -->|depends-on| REQ_NETTHINGS_019
+  REQ_HOUSE_036 -->|depends-on| REQ_HOUSE_034
+  REQ_HOUSE_037 -->|depends-on| REQ_HOUSE_019
+  REQ_HOUSE_038 -->|depends-on| REQ_HOUSE_034
   REQ_HOUSE_039 -->|depends-on| REQ_HOUSE_033
   REQ_HOUSE_044 -->|amends| REQ_HOUSE_019
   REQ_HOUSE_044 -->|depends-on| REQ_HOUSE_021
@@ -128,7 +144,7 @@ graph TD
 - `REQ-HOUSE-010` — required-by REQ-HOUSE-016
 - `REQ-HOUSE-011` — required-by REQ-HOUSE-012
 - `REQ-HOUSE-017` — refined-by REQ-HOUSE-045
-- `REQ-HOUSE-019` — required-by REQ-HOUSE-020, required-by REQ-HOUSE-033
+- `REQ-HOUSE-019` — required-by REQ-HOUSE-020, required-by REQ-HOUSE-033, required-by REQ-HOUSE-037
 - `REQ-HOUSE-021` — required-by REQ-HOUSE-032, required-by REQ-HOUSE-044
 - `REQ-HOUSE-022` — required-by REQ-HOUSE-023
 - `REQ-HOUSE-025` — required-by REQ-HOUSE-026
@@ -136,4 +152,6 @@ graph TD
 - `REQ-HOUSE-028` — required-by REQ-HOUSE-029
 - `REQ-HOUSE-029` — required-by REQ-HOUSE-030
 - `REQ-HOUSE-030` — required-by REQ-HOUSE-031
+- `REQ-HOUSE-032` — required-by REQ-HOUSE-034
 - `REQ-HOUSE-033` — required-by REQ-HOUSE-039
+- `REQ-HOUSE-034` — required-by REQ-HOUSE-036, required-by REQ-HOUSE-038

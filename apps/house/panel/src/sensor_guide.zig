@@ -152,7 +152,14 @@ pub const Guide = struct {
 /// Draw the whole screen.
 pub fn draw(g: *const Guide, c: Canvas, now_ms: i64) void {
     c.clear(BG);
-    ui.header(c, g.status);
+    // A long status (for example "Sensor not found. Press the black button
+    // once more.") gets the smaller font, so that it stays left of Close.
+    if (16 + cv.textWidth(fonts.t32, g.status, 1) <= ui.btn_close.x - 8) {
+        ui.header(c, g.status);
+    } else {
+        ui.header(c, "");
+        _ = c.text(fonts.t24, 16, 14, g.status, 1, TEXT);
+    }
     ui.button(c, ui.btn_close, "Close", TEXT, g.closeDown());
     const k = g.frame(now_ms);
     drawFrame(c, k, art_x, art_y);

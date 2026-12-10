@@ -359,6 +359,28 @@ settings on its NAND. One script installs a tablet from a PC.
   - Demonstration — `mdnsd-nt -b _ssh._tcp` from a second tablet
 - **Relations:** refines REQ-NETTHINGS-003
 
+## REQ-NETTHINGS-019 — The image joins a sensor's setup network and comes back
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1358
+- **Type:** functional
+- **Priority:** P1
+- **Statement:** When the panel runs `sensor-net setup`, the netthings
+  image shall join the open setup network of the sensor, send the
+  requests of the panel to the sensor, and then join the saved home
+  network again, with a request for its old address.
+- **Rationale:** "Add sensor" (REQ-HOUSE-034) gives the sensor the home
+  Wi-Fi. The tablet has one Wi-Fi radio, so it leaves the home network
+  for up to a minute. On the setup network, udhcpc sets the address only.
+  The script always ends with `home ok <address>` or `home fail`. The
+  request file holds the Wi-Fi password, so the script removes it.
+  `sensor-net send` sends requests to a sensor on the home network.
+- **Verification:** Inspection — `utils/netthings/initramfs/sensor-net`,
+  `utils/netthings/initramfs/build-initramfs.sh`. On a tablet: add a
+  sensor, and see the tablet back on the home network.
+- **Relations:** refines REQ-NETTHINGS-012
+
 ## REQ-NETTHINGS-020 — A tablet takes a free mDNS name when an other device has its name
 
 - **Status:** active

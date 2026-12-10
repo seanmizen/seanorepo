@@ -700,6 +700,129 @@ the same for each house in the area, so they do not.
   - Demonstration — a PNG with `--screen brightness:N`, N from 1 to 5
 - **Relations:** depends-on REQ-HOUSE-019
 
+## REQ-HOUSE-034 — A neighbour adds a Shelly H&T sensor from the tablet
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1358
+- **Type:** functional
+- **Priority:** P1
+- **Statement:** When a person taps "Add sensor" on the Sensors screen,
+  the house panel shall scan for the setup network of a Shelly H&T Gen3,
+  give the sensor the home Wi-Fi and the tablet's address, join the home
+  Wi-Fi again, ask for a name, and then show the first reading.
+- **Rationale:** A neighbour must add a sensor with no help and no app.
+  The last screen says "Done. Put the back cover on." over the reading.
+  The screens use plain words only. The status line says "Scanning for
+  your sensor...", over the sensor guide (REQ-HOUSE-032). After 4 minutes
+  with no sensor it says "Sensor not found. Press the black button once
+  more." and the scan goes on. Close stops it. A failed connection goes
+  back to the scan. The default name is "Sensor <N>". A tablet keeps up
+  to 12 sensors. `apps/house/panel/SHELLY.md` gives the requests and the
+  sources.
+- **Verification:**
+  - Test — `apps/house/panel/src/pairing.zig` › "pairing: no sensor in 4 minutes is \"not found\", and the scan goes on"
+  - Test — `apps/house/panel/src/pairing.zig` › "pairing: found, set up, named, first reading, done"
+  - Test — `apps/house/panel/src/pairing.zig` › "pairing: the sensor fails to connect: back to the scan, and the try again message"
+  - Test — `apps/house/panel/src/pairing.zig` › "pairing: the tablet cannot join its Wi-Fi again, or the setup never ends"
+  - Test — `apps/house/panel/src/sensors.zig` › "rpc: the pairing requests, one JSON request on each line"
+  - Demonstration — PNGs with `--screen pair-scanning`, `pair-not-found`, `pair-connecting`, `pair-name`, `pair-waiting`, `pair-done`, `pair-failed`, `pair-no-wifi`
+  - Demonstration — on a tablet with no token, with a real sensor
+- **Relations:**
+  - depends-on REQ-HOUSE-032
+  - depends-on REQ-NETTHINGS-019
+
+## REQ-HOUSE-035 — Sensor readings stay on the tablet
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1358
+- **Type:** constraint
+- **Priority:** P1
+- **Statement:** The house panel shall keep the readings, names and ids of
+  its own sensors on the tablet only, with no copy to the house server.
+- **Rationale:** Privacy: the readings show when a flat is empty. The
+  panel also works with no internet. The sensor sends its readings to
+  the tablet on the home network. The panel log has the sensor name, not
+  the values.
+- **Verification:** Inspection — `apps/house/panel/src/main.zig` › `Hub`
+  (no request to the server has sensor data)
+- **Relations:** none
+
+## REQ-HOUSE-036 — The tablet receives the readings, and keeps the sensors pointed at it
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1358
+- **Type:** functional
+- **Priority:** P1
+- **Statement:** When the tablet's address is not the address in the
+  webhooks of one of its sensors, the house panel shall send the new
+  address to that sensor while the sensor is awake.
+- **Rationale:** The panel receives the readings at `GET /api/sensor` on
+  TCP port 8780. A webhook URL holds an address, and the tablet has no
+  mDNS name. After a pairing the tablet asks DHCP for its old address.
+  The panel keeps the sensor's address from its last reading. It tries
+  that address each 20 s, and at once after a reading. A sleeping sensor
+  does not answer. One press of the black button keeps it awake for 3
+  minutes. The panel answers 404 to an unknown id.
+- **Verification:**
+  - Test — `apps/house/panel/src/sensors.zig` › "receiver: a reading from the request line"
+  - Test — `apps/house/panel/src/sensors.zig` › "rpc: a visit sends only what the sensor needs"
+  - Test — `apps/house/panel/src/pairing.zig` › "pairing: the tablet comes back with another address: the sensor keeps the old one until a visit"
+  - Demonstration — on a tablet: change its address, press the black button, and see the next reading
+- **Relations:** depends-on REQ-HOUSE-034
+
+## REQ-HOUSE-037 — The Sensors screen adds, renames and removes sensors
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1358
+- **Type:** functional
+- **Priority:** P1
+- **Statement:** The Sensors row of the settings menu shall open a screen
+  that lists the tablet's sensors with Rename and Remove, and "Add
+  sensor", where Remove asks "Remove <name>?" with Cancel and Remove.
+- **Rationale:** The menu has no room for three more rows, so one row
+  opens a screen. Remove has a confirm step, as "Forget network" has
+  (REQ-HOUSE-024). The panel writes `/cfg/sensors.json` only when it
+  changes. One sensor shows as one wide card on the panel. More sensors
+  show as cards in a row, as the rooms do, 3 at a time. Dots under the
+  cards show the group. A tap on them, or auto mode, shows the next group.
+  The list shows 4 sensors on each page.
+- **Verification:**
+  - Test — `apps/house/panel/src/sensor_screen.zig` › "sensors screen: Add, Rename, Remove with a confirm step, Close"
+  - Test — `apps/house/panel/src/view.zig` › "more rooms than fit: groups of 3 cards, a pager, and auto mode shows each group"
+  - Test — `apps/house/panel/src/sensor_screen.zig` › "sensors screen: the rows fit, a full store has no Add, idle only on the list"
+  - Test — `apps/house/panel/src/sensors.zig` › "store: the file keeps names, ids and addresses; a bad file gives no sensors"
+  - Test — `apps/house/panel/src/menu.zig` › "menu: each row opens its item, Close closes"
+  - Test — `apps/house/panel/src/sensors.zig` › "cards: one card for each sensor, with a graph of the right length"
+  - Demonstration — PNGs with `--screen sensors`, `sensors-empty`, `sensor-rename`, `sensor-remove`, `sensors-many`, `panel-sensors:1`, `panel-sensors:3`, `panel-sensors:5:1`
+- **Relations:** depends-on REQ-HOUSE-019
+
+## REQ-HOUSE-038 — Sensor history goes to flash at most once each 5 minutes
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1358
+- **Type:** constraint
+- **Priority:** P2
+- **Statement:** The house panel shall write its sensor history (48 hours
+  in RAM, in 15-minute buckets) to `/cfg` at most once each 5 minutes,
+  and only after a change.
+- **Rationale:** Flash wears with each write. The file is about 0.8 KB for
+  each sensor, so with 12 sensors the panel writes at most about 2.8 MB a day to a UBI
+  volume of 32 MiB, with wear levelling over the 2 GB UBI partition.
+  That is a small part of the NAND life. A power cut loses at most 5
+  minutes of readings. The sensor reports only a change, so a gap of less
+  than 2.5 hours keeps the last value. The large UBI volume for sensor
+  data does not exist yet. When it does, this history can move there.
+- **Verification:**
+  - Test — `apps/house/panel/src/sensors.zig` › "flush: at most one write each 5 minutes, and only after a change"
+  - Test — `apps/house/panel/src/sensors.zig` › "history: buckets, the value holds between reports, gaps stay empty"
+  - Test — `apps/house/panel/src/sensors.zig` › "history: the file keeps the buckets and the last reading"
+- **Relations:** depends-on REQ-HOUSE-034
+
 ## REQ-HOUSE-039 — The panel goes to full brightness for 30 s after a tap
 
 - **Status:** active

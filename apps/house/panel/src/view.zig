@@ -38,6 +38,9 @@ pub const State = struct {
     local_s: i64,
     /// Which metric each room card shows.
     page: [max_rooms]usize = .{ 0, 0, 0 },
+    /// With more rooms than max_rooms, the group of cards on show
+    /// (REQ-HOUSE-037). The pager under the cards shows it.
+    group: usize = 0,
     /// Which page the District box shows, modulo districtPages
     /// (REQ-HOUSE-011).
     district: usize = 0,
@@ -122,18 +125,59 @@ fn kinds(d: *const model.Dashboard, out: *[8][]const u8) usize {
 }
 
 /// Auto mode: every room shows kind number `step`. A room without that kind
-/// shows its first reading (temperature).
+/// shows its first reading (temperature). With more than one group of
+/// cards, each step shows the next group, and the kind changes after the
+/// last group (autoGroup).
 pub fn autoPages(d: *const model.Dashboard, step: usize, page: *[max_rooms]usize) void {
     var ks: [8][]const u8 = undefined;
     const nk = kinds(d, &ks);
     if (nk == 0) return;
-    const want = ks[step % nk];
+    const ng = groups(d.rooms.len);
+    const want = ks[(step / ng) % nk];
+    const shown = shownRooms(d.rooms, step % ng);
     for (page, 0..) |*p, i| {
         p.* = 0;
-        if (i >= d.rooms.len) continue;
-        for (d.rooms[i].metrics, 0..) |m, j| if (std.mem.eql(u8, m.metric, want)) {
+        if (i >= shown.len) continue;
+        for (shown[i].metrics, 0..) |m, j| if (std.mem.eql(u8, m.metric, want)) {
             p.* = j;
         };
+    }
+}
+
+/// The group of cards on show at auto step `step`.
+pub fn autoGroup(n_rooms: usize, step: usize) usize {
+    return step % groups(n_rooms);
+}
+
+/// The groups of cards: max_rooms cards in a row, so that each card
+/// stays readable.
+pub fn groups(n_rooms: usize) usize {
+    return @max(1, (n_rooms + max_rooms - 1) / max_rooms);
+}
+
+/// The rooms of group `g` (modulo the number of groups).
+pub fn shownRooms(rooms: []const model.Room, g: usize) []const model.Room {
+    const k = g % groups(rooms.len);
+    const a = @min(k * max_rooms, rooms.len);
+    return rooms[a..@min(a + max_rooms, rooms.len)];
+}
+
+/// The pager under the cards (only with more than one group). A tap
+/// shows the next group. The tap area is the strip and the gap under it.
+const pager_h: i32 = 18;
+pub fn pagerRect() [4]i32 {
+    return .{ 4, 46 + card_h - pager_h, W - 8, pager_h + 6 };
+}
+
+fn pager(c: Canvas, n_groups: usize, g: usize) void {
+    const r = pagerRect();
+    const dot: i32 = 8;
+    const pitch: i32 = 20;
+    const total = @as(i32, @intCast(n_groups)) * pitch - (pitch - dot);
+    const x0 = r[0] + @divTrunc(r[2] - total, 2);
+    for (0..n_groups) |k| {
+        const x = x0 + @as(i32, @intCast(k)) * pitch;
+        if (k == g % n_groups) c.fill(x, r[1] + 5, dot, dot, TEXT) else c.outline(x, r[1] + 5, dot, dot, DIM);
     }
 }
 
@@ -154,13 +198,15 @@ pub fn hitCog(x: i32, y: i32) bool {
     return x >= cog_x - 8 and y < 46;
 }
 
-/// The card rectangles, for touch hit tests.
+/// The rectangle of card slot `i` with `n` rooms in all, for touch hit
+/// tests. With more than max_rooms rooms, the cards are a little shorter,
+/// for the pager under them.
 pub fn cardRect(i: usize, n: usize) [4]i32 {
     const gap: i32 = 6;
-    const nn: i32 = @intCast(@max(n, 1));
+    const nn: i32 = @intCast(std.math.clamp(n, 1, max_rooms));
     const w = @divTrunc(W - 8 - gap * (nn - 1), nn);
     const x = 4 + @as(i32, @intCast(i)) * (w + gap);
-    return .{ x, 46, w, card_h };
+    return .{ x, 46, w, if (n > max_rooms) card_h - pager_h else card_h };
 }
 
 /// The District box rectangle, for touch hit tests (REQ-HOUSE-011). With
@@ -189,12 +235,14 @@ pub fn draw(c: Canvas, d: ?*const model.Dashboard, st: State) void {
         _ = c.text(fonts.t24, 20, 200, "Waiting for data...", 1, DIM);
         return;
     };
-    const n = @min(dash.rooms.len, max_rooms);
-    const ranges = graphRanges(dash, st.page, st.server_now - dash.now);
-    for (dash.rooms[0..n], 0..) |room, i| {
+    const n = dash.rooms.len;
+    const shown = shownRooms(dash.rooms, st.group);
+    const ranges = groupRanges(dash, shown, st.page, st.server_now - dash.now);
+    for (shown, 0..) |room, i| {
         const r = cardRect(i, n);
         roomCard(c, r, room, st.page[i] % @max(room.metrics.len, 1), dash, st, ranges[i]);
     }
+    if (groups(n) > 1) pager(c, groups(n), st.group);
     // No rooms (the public view): the transit boxes take the whole height.
     const ty: i32 = if (n == 0) 46 else transit_y;
     const th: i32 = H - 4 - ty;
@@ -406,7 +454,8 @@ fn roomCard(c: Canvas, r: [4]i32, room: model.Room, page: usize, dash: *const mo
         return;
     }
     const m = room.metrics[page];
-    const m_old = isStale(st.server_now, readingTime(dash, m), stale_room);
+    const limit = room.stale_s orelse stale_room;
+    const m_old = isStale(st.server_now, readingTime(dash, m), limit);
     const dim: u32 = if (m_old) STALE else DIM;
     _ = c.text(fonts.t16, x + 10, y + 8, room.name, 1, if (m_old) STALE else TEXT);
     // A stale reading is grey everywhere: number, dots, outline and graph.
@@ -421,7 +470,7 @@ fn roomCard(c: Canvas, r: [4]i32, room: model.Room, page: usize, dash: *const mo
     // The big reading.
     var vb: [32]u8 = undefined;
     const vs = fmtValue(&vb, m.now, m.decimals);
-    const stale = isStale(st.server_now, readingTime(dash, m), stale_room);
+    const stale = isStale(st.server_now, readingTime(dash, m), limit);
     const vcol = if (stale) STALE else col;
     const vw = c.text(fonts.t32, x + 10, y + 20, vs, 2, vcol);
     if (!stale) if (m.now) |v| if (level(m.metric, v)) |l| {
@@ -474,7 +523,7 @@ fn roomCard(c: Canvas, r: [4]i32, room: model.Room, page: usize, dash: *const mo
         // The dot and outline say which metric; only a fair or poor air
         // reading changes the text color (amber, red).
         const lv: ?u2 = if (o.now) |v| level(o.metric, v) else null;
-        const o_old = isStale(st.server_now, readingTime(dash, o), stale_room);
+        const o_old = isStale(st.server_now, readingTime(dash, o), limit);
         const tc: u32 = if (o_old or o.now == null) STALE else if (lv) |l| (if (l == 2) BAD else if (l == 1) WARN else TEXT) else TEXT;
         const oc = if (o_old) STALE else metricColor(o.metric);
         if (i == page) c.outline(ox, oy - 1, cw - 4, 19, oc);
@@ -568,10 +617,16 @@ fn seriesRange(series: []const ?f64, hours: i32, late_s: i64) ?[2]f64 {
 /// not change the range of the other cards. `page` is the metric of each
 /// card, as in State.
 pub fn graphRanges(dash: *const model.Dashboard, page: [max_rooms]usize, late_s: i64) [max_rooms]?[2]f64 {
-    const n = @min(dash.rooms.len, max_rooms);
+    return groupRanges(dash, dash.rooms[0..@min(dash.rooms.len, max_rooms)], page, late_s);
+}
+
+/// graphRanges for the cards on show: one group of at most max_rooms
+/// rooms (REQ-HOUSE-037).
+pub fn groupRanges(dash: *const model.Dashboard, rooms: []const model.Room, page: [max_rooms]usize, late_s: i64) [max_rooms]?[2]f64 {
+    const n = @min(rooms.len, max_rooms);
     var own: [max_rooms]?[2]f64 = @splat(null);
     var metric: [max_rooms]?[]const u8 = @splat(null);
-    for (dash.rooms[0..n], 0..) |room, i| {
+    for (rooms[0..n], 0..) |room, i| {
         if (room.metrics.len == 0) continue;
         const m = room.metrics[page[i] % room.metrics.len];
         metric[i] = m.metric;
@@ -1175,4 +1230,35 @@ fn clip(buf: []u8, s: []const u8, n: usize) []const u8 {
     @memcpy(buf[0..k], s[0..k]);
     buf[k] = '.';
     return buf[0 .. k + 1];
+}
+
+test "more rooms than fit: groups of 3 cards, a pager, and auto mode shows each group" {
+    const m: model.Metric = .{ .metric = "temp", .label = "Temp", .unit = "C" };
+    const h: model.Metric = .{ .metric = "humidity", .label = "Humidity", .unit = "%" };
+    var rooms: [7]model.Room = undefined;
+    for (&rooms) |*r| r.* = .{ .id = "x", .name = "x", .metrics = &.{ m, h } };
+    try std.testing.expectEqual(@as(usize, 1), groups(0));
+    try std.testing.expectEqual(@as(usize, 1), groups(3));
+    try std.testing.expectEqual(@as(usize, 3), groups(7));
+    try std.testing.expectEqual(@as(usize, 3), shownRooms(&rooms, 0).len);
+    try std.testing.expectEqual(@as(usize, 1), shownRooms(&rooms, 2).len);
+    try std.testing.expectEqual(@as(usize, 3), shownRooms(&rooms, 3).len);
+    // The last group keeps the width of a full row, and the pager is
+    // between the cards and the transit row.
+    try std.testing.expectEqual(cardRect(0, 3)[2], cardRect(0, 7)[2]);
+    const pr = pagerRect();
+    try std.testing.expect(cardRect(0, 7)[1] + cardRect(0, 7)[3] <= pr[1]);
+    try std.testing.expect(pr[1] + pr[3] <= transit_y);
+    // Auto mode: each group in turn, then the next kind.
+    const d: model.Dashboard = .{ .now = 0, .rooms = &rooms };
+    var page: [max_rooms]usize = @splat(0);
+    autoPages(&d, 1, &page);
+    try std.testing.expectEqual(@as(usize, 1), autoGroup(rooms.len, 1));
+    try std.testing.expectEqual(@as(usize, 0), page[0]);
+    autoPages(&d, 3, &page);
+    try std.testing.expectEqual(@as(usize, 0), autoGroup(rooms.len, 3));
+    try std.testing.expectEqual(@as(usize, 1), page[0]);
+    var px: [W * H]u32 = undefined;
+    const c: Canvas = .{ .pixels = &px, .width = W, .height = H, .stride = W };
+    draw(c, &d, .{ .local_s = 0, .group = 2 });
 }

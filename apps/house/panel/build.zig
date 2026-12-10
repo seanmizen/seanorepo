@@ -20,7 +20,7 @@ pub fn build(b: *std.Build) void {
 
     // `zig build test`: the tests of the files that have them.
     const test_step = b.step("test", "Run the tests");
-    for ([_][]const u8{ "src/view.zig", "src/setup.zig", "src/menu.zig", "src/pong.zig", "src/snake.zig", "src/flags.zig", "src/sensor_guide.zig", "src/brightness.zig" }) |f| {
+    for ([_][]const u8{ "src/view.zig", "src/setup.zig", "src/menu.zig", "src/pong.zig", "src/snake.zig", "src/flags.zig", "src/sensor_guide.zig", "src/brightness.zig", "src/sensors.zig", "src/pairing.zig", "src/sensor_screen.zig" }) |f| {
         const t = b.addTest(.{ .root_module = b.createModule(.{ .root_source_file = b.path(f), .target = target, .optimize = optimize }) });
         test_step.dependOn(&b.addRunArtifact(t).step);
     }
