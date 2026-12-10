@@ -15,7 +15,7 @@
 //!                                               About screen, a Pong frame
 //!                                               or a Snake screen
 //!   house-panel --png out.png --screen sensor-guide[:N]
-//!                                               draw frame N (1 to 10) of the
+//!                                               draw frame N (1 to 11) of the
 //!                                               sensor guide (REQ-HOUSE-032)
 //!   house-panel --bench                         time the Pong and Snake frames
 //!   house-panel --best-file F                   keep this tablet's best Snake

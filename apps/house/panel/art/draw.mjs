@@ -32,6 +32,7 @@ const C = {
   metal: '#aab0b7',
   board: '#fbfbf8',
   btnTop: '#4a4e57',
+  handle: '#f0b429',
   red: '#e2312b',
   white: '#ffffff',
 };
@@ -430,15 +431,25 @@ function cover(deg, move = [0, 0, 0]) {
 const plainFront = (x, y) => front(x, y);
 const inner = (x, y) => inside(x, y);
 
-// A coin in the slot at the bottom of the back: a disc between the case
-// and the cover, half out of the slot. Draw it before the case, so the
-// case hides its top half. `seam` is the plane between the two.
-function coin(vw, seam) {
-  const { O, U, V } = seam;
-  const [a, b] = vw.lin(U);
-  const [c, d] = vw.lin(V);
-  const [e, g] = vw.p(O);
-  return `<g transform="matrix(${[a, b, c, d, e, g].map(f).join(' ')})"><circle cx="120" cy="266" r="38" fill="${C.copper}" stroke="${C.ink}" stroke-width="5"/><circle cx="120" cy="266" r="27" fill="none" stroke="${C.ink}" stroke-width="2.5"/></g>`;
+// A flat-head screwdriver, no hand. Its flat tip is at (x, y) on the
+// screen, and the handle goes away from the tip at `deg` (0 = right,
+// 90 = down).
+function screwdriver([x, y], deg) {
+  const g = (body) =>
+    `<g transform="translate(${f(x)} ${f(y)}) rotate(${f(deg)}) scale(0.8)">${body}</g>`;
+  let s = '';
+  // The flat blade: wide and thin at the tip, then the round shaft.
+  s += `<polygon points="${pts([
+    [0, -5],
+    [16, -3.5],
+    [16, 3.5],
+    [0, 5],
+  ])}" fill="${C.metal}" stroke="${C.ink}" stroke-width="3" stroke-linejoin="round"/>`;
+  s += `<rect x="15" y="-3.5" width="74" height="7" fill="${C.metal}" stroke="${C.ink}" stroke-width="3"/>`;
+  // The handle, with 2 grooves.
+  s += `<rect x="86" y="-12" width="76" height="24" rx="10" fill="${C.handle}" stroke="${C.ink}" stroke-width="3.5"/>`;
+  s += `<path d="M104,-5h40M104,5h40" stroke="${C.ink}" stroke-width="2.5" stroke-linecap="round"/>`;
+  return g(s);
 }
 
 // ---- the frames ----------------------------------------------------------------
@@ -446,39 +457,66 @@ function coin(vw, seam) {
 const svg = (body, size = SIZE) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">\n<rect width="${size}" height="${size}" fill="${C.bg}"/>\n${body}\n</svg>\n`;
 
-// The scale of the 3D frames, so the case has the same size in each.
-const S3 = 0.78;
+// One camera for all the frames: the same angle, scale and position. The
+// case turns inside the view. BACK_YAW is the case seen from the back, a
+// little turned, so the side shows, the cover can lift, and the button
+// on the board is easy to see.
+const S3 = 0.84;
 const CX = 160;
 const CY = 140;
+const BACK_YAW = 196;
+const backView = view(BACK_YAW, S3, CX, CY);
 
 // Frames 1 to 5: the case turns over, about its vertical axis, from the
 // front to the back. A white arrow under the case shows the way.
-const turnArrow = arcArrow(160, 252, 118, 34, 165, 15, C.white, 12);
+const turnArrow = arcArrow(160, 270, 122, 30, 165, 15, C.white, 12);
 const turn = (yaw, arrowOn) =>
   svg(
     slab(view(yaw, S3, CX, CY), closedCase, plainFront, back) +
       (arrowOn ? turnArrow : ''),
   );
 
-// The view of the back for the cover frames: turned a little past the
-// back, so the side shows and the cover can come out.
-const BACK_YAW = 205;
+// The slot of a cover on the screen: the middle of its bottom edge, on
+// the outer face.
+const slotOf = (cv) =>
+  backView.p(add(add(add(cv.O, cv.N, cv.t * 0.6), cv.U, 120), cv.V, 236));
 
-function coverFrame(deg, withCoin, move, at = [CX, CY]) {
-  const vw = view(BACK_YAW, S3, at[0], at[1]);
+// The screwdriver comes from the right, a little below.
+const TOOL_DEG = 30;
+
+// A frame of the cover: open by `deg` about its top edge, then moved by
+// `move`. `tool` is null (no tool), or the gap in pixels between the tip
+// and the slot along the tool (0 = the tip is in the slot), and `toolTurn`
+// tilts the tool as it levers.
+function coverFrame(deg, move, tool, toolTurn = 0) {
   const cv = cover(deg, move);
-  const c = withCoin ? coin(vw, cv) : '';
-  if (deg === 0 && !move) {
-    // A white arrow under the coin: push the coin up into the slot.
-    const [sx, sy] = vw.p(add(add(cv.O, cv.U, 120), cv.V, 240));
-    return svg(
-      c +
-        slab(vw, closedCase, plainFront, back) +
-        arrow(sx + 2, sy + 84, sx + 2, sy + 52, C.white, 11),
+  let s =
+    deg === 0 && !move
+      ? slab(backView, closedCase, plainFront, back)
+      : slab(backView, openCase, inner, plainFront) +
+        slab(backView, cv, back, back);
+  if (tool !== null) {
+    const [x, y] = slotOf(cv);
+    const a = ((TOOL_DEG + toolTurn) * Math.PI) / 180;
+    s += screwdriver(
+      [x + Math.cos(a) * tool, y + Math.sin(a) * tool],
+      TOOL_DEG + toolTurn,
     );
   }
+  return svg(s);
+}
+
+// The last frame: the same view, the cover gone, a red circle and a red
+// arrow on the button.
+function pressFrame() {
+  const [bx, by] = backView.p(
+    add(add(openCase.O, openCase.U, BUTTON.x), openCase.V, BUTTON.y),
+  );
   return svg(
-    slab(vw, openCase, inner, plainFront) + c + slab(vw, cv, back, back),
+    slab(backView, openCase, inner, plainFront) +
+      `<circle cx="${f(bx)}" cy="${f(by)}" r="22" fill="none" stroke="${C.ink}" stroke-width="12"/>` +
+      `<circle cx="${f(bx)}" cy="${f(by)}" r="22" fill="none" stroke="${C.red}" stroke-width="7"/>` +
+      arrow(SIZE - 12, 12, bx + 14, by - 20, C.red, 15),
   );
 }
 
@@ -486,30 +524,15 @@ const frames = [
   turn(0, true),
   turn(50, true),
   turn(95, true),
-  turn(140, true),
+  turn(145, true),
   turn(BACK_YAW, false),
-  coverFrame(0, true),
-  coverFrame(18, true),
-  coverFrame(45, false),
-  coverFrame(50, false, [50, -100, -30], [CX, CY + 66]),
+  coverFrame(0, undefined, 32),
+  coverFrame(0, undefined, 0),
+  coverFrame(12, undefined, 0, 8),
+  coverFrame(30, undefined, 0, 16),
+  coverFrame(48, [-70, -40, -80], null),
+  pressFrame(),
 ];
-
-// The last frame: the inside, straight on, with a red circle and a red
-// arrow on the button.
-{
-  const ox = 24;
-  const oy = 46;
-  const sx = ox + BUTTON.x;
-  const sy = oy + BUTTON.y;
-  frames.push(
-    svg(
-      inside(ox, oy) +
-        `<circle cx="${sx}" cy="${sy}" r="24" fill="none" stroke="${C.ink}" stroke-width="12"/>` +
-        `<circle cx="${sx}" cy="${sy}" r="24" fill="none" stroke="${C.red}" stroke-width="7"/>` +
-        arrow(SIZE - 14, 14, sx + 15, sy - 23, C.red, 16),
-    ),
-  );
-}
 
 // The result: the front of the sensor after the press, with "SEt" and
 // "AP". Its own picture, next to the animation.

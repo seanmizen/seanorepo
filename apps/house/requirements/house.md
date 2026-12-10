@@ -642,16 +642,19 @@ the same for each house in the area, so they do not.
 - **Priority:** P2
 - **Statement:** When the sensor guide screen opens or gets a tap, the
   house panel shall show an animation from the front of the Shelly H&T
-  Gen3 to its pairing button, then hold on the last frame, next to a big
-  arrow and a picture of the display that the sensor shows after a press.
+  Gen3 to its pairing button, with the last frame for about 8 s, next to
+  a big arrow and a picture of the display that the sensor shows after a
+  press.
 - **Rationale:** The pairing button is a small black button on the white
   board inside the case, under the back cover. A person does not find it
   with no help. The guide is for a neighbour who does not know the
   device, so it has no jargon, and the art agrees with the real sensor.
-  The animation turns the sensor over in steps, so the direction is
-  clear. A coin goes into the slot at the bottom of the back cover, and
-  the cover lifts from the bottom and comes off. The cover has the same
-  size and outline as the case. The last frame has a red circle and a
+  The animation has one camera: the same angle, scale and position in
+  each frame, so nothing jumps. The sensor turns over in steps, so the
+  direction is clear. The flat tip of a screwdriver goes into the slot at
+  the bottom of the back cover and levers it, and the cover lifts from
+  that edge and comes off. The cover has the same size and outline as
+  the case. The last frame has a red circle and a
   red arrow on the button. Only the last frame has words, under the
   animation: "Remove the back cover of the sensor. Press the black
   button once." (Sean's words). The picture on the right shows "SEt" and
@@ -663,8 +666,8 @@ the same for each house in the area, so they do not.
   indexes, so `zig build` needs no SVG tool. The tablet binary grows by
   about 140 KB.
 - **Verification:**
-  - Test — `apps/house/panel/src/sensor_guide.zig` › "sensor guide: key frames 1.2 s, the frames between them less, then the last frame stays"
+  - Test — `apps/house/panel/src/sensor_guide.zig` › "sensor guide: key frames 1.2 s, the frames between them less, the last frame 8 s, then again"
   - Test — `apps/house/panel/src/sensor_guide.zig` › "sensor guide: a tap plays it again from frame 1, Close closes"
   - Test — `apps/house/panel/src/sensor_guide.zig` › "sensor guide: the screen fits, and only the last frame has the red marks and the words"
-  - Demonstration — a PNG with `--screen sensor-guide:N`, N from 1 to 10
+  - Demonstration — a PNG with `--screen sensor-guide:N`, N from 1 to 11
 - **Relations:** depends-on REQ-HOUSE-021

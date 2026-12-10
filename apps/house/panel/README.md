@@ -44,7 +44,7 @@ zig-out/bin/house-panel --png out.png --screen pong-start # Pong before the firs
 zig-out/bin/house-panel --png out.png --screen snake      # a Snake frame, in play
 zig-out/bin/house-panel --png out.png --screen snake-start # Snake before the first touch
 zig-out/bin/house-panel --png out.png --screen snake-over # the game-over screen, with the top 10
-zig-out/bin/house-panel --png out.png --screen sensor-guide:10 # frame 10 (1 to 10) of the sensor guide
+zig-out/bin/house-panel --png out.png --screen sensor-guide:11 # frame 11 (1 to 11) of the sensor guide
 zig-out/bin/house-panel --png out.png --setup list        # a Wi-Fi setup screen
 zig-out/bin/house-panel --png out.png --setup forget      # "Forget example-net?"
 zig-out/bin/house-panel --png out.png --setup list-away   # the saved network is not in range
@@ -145,21 +145,25 @@ with "SEt" and "AP" on its screen, as the real sensor shows after a
 press.
 The picture is faint until the last frame.
 
-The animation has 10 frames. Key frames show for 1.2 s, the frames
-between them for 0.35 s to 0.4 s (`frame_ms`):
+The animation has 11 frames, all with one camera: the same angle,
+scale and position. Key frames show for 1.2 s, the frames between them
+for less (`frame_ms`):
 
 1. The front of the sensor.
 2. to 4. The sensor turns over about its vertical axis, a white arrow
    under it.
-5. The back.
-6. A coin under the slot at the bottom of the back cover.
-7. and 8. The cover lifts from the bottom.
-9. The cover comes off: the 4 AA batteries show.
-10. The inside, with a red circle and a red arrow on the black button.
+5. The back, with the slot at the bottom edge of the back cover.
+6. A flat-head screwdriver comes to the slot.
+7. The flat tip is in the slot.
+8. and 9. The screwdriver levers, and the cover lifts from the bottom.
+10. The cover comes away: the 4 AA batteries show.
+11. The same view with no cover, a red circle and a red arrow on the
+    black button.
 
-Only frame 10 has words, under the animation: "Remove the back cover of
+Only frame 11 has words, under the animation: "Remove the back cover of
 the sensor. Press the black button once." The art has no text labels.
-The guide then holds on frame 10. A tap plays it again. Close goes back.
+Frame 11 stays for 8 s, then the animation plays again. A tap plays it
+again at once. Close goes back.
 The menu does not open the guide yet. The WASM view does not have it.
 
 The art is original flat cartoon art, with no photo and no logo. To
@@ -168,7 +172,7 @@ change it:
 ```bash
 node art/draw.mjs        # writes art/sensor-guide-N.svg and art/sensor-result.svg
 node tools/svg2zig.mjs   # writes src/sensor_guide_art.zig and .bin
-zig build && zig-out/bin/house-panel --png out.png --screen sensor-guide:10
+zig build && zig-out/bin/house-panel --png out.png --screen sensor-guide:11
 ```
 
 `art/draw.mjs` keeps the palette and the shapes. Edit it, not the SVGs.

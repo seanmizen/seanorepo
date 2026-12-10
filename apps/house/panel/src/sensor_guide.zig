@@ -7,14 +7,16 @@
 //! a big arrow, and the result picture: the front of the sensor with "SEt"
 //! and "AP" on its display. So it says "do this, then you see this".
 //!
-//! The animation: the front of the sensor, the sensor turns over (3 frames
-//! between the front and the back show the way it turns), a coin in the
-//! slot at the bottom of the back cover, the cover lifts from the bottom
-//! and comes off, then the inside with a red circle and a red arrow on the
-//! black button. Only the last frame has words, the caption under the
-//! animation. The result picture is faint until the last frame. The
-//! animation plays once, then holds on the last frame. A tap on the screen
-//! (not on Close) plays it again.
+//! The animation has one camera: the same angle, scale and position in
+//! each frame. The front of the sensor, the sensor turns over (3 frames
+//! between the front and the back show the way it turns), the flat tip of
+//! a screwdriver goes into the slot at the bottom of the back cover and
+//! levers it, the cover lifts from the bottom and comes off, then the
+//! inside with a red circle and a red arrow on the black button. Only the
+//! last frame has words, the caption under the
+//! animation. The result picture is faint until the last frame. The last
+//! frame holds for 8 s, then the animation plays again. A tap on the
+//! screen (not on Close) plays it again at once.
 //!
 //! The art is in `art/sensor-guide-N.svg` and `art/sensor-result.svg`.
 //! `tools/svg2zig.mjs` makes the pixel data in `sensor_guide_art.zig` and
@@ -43,8 +45,11 @@ const RED: u32 = 0xe2312b;
 pub const n_frames = art.offsets.len - 1;
 /// The time of each frame. The key frames show for 1.2 s. The frames
 /// between them (the turn, the cover as it lifts) show for less, so the
-/// movement is easy to see. The last frame then stays.
-pub const frame_ms = [n_frames]i64{ 1200, 350, 350, 350, 1200, 1200, 400, 400, 1200, 1200 };
+/// movement is easy to see. The last frame (the button) stays for 8 s,
+/// then the animation plays again from the first frame.
+pub const frame_ms = [n_frames]i64{ 1200, 350, 350, 350, 1200, 700, 1000, 400, 400, 800, 8000 };
+/// The time of the whole animation, once.
+pub const cycle_ms: i64 = frameStart(n_frames);
 /// The last frame: the red circle and the red arrow on the button.
 pub const press_frame = n_frames - 1;
 
@@ -84,10 +89,12 @@ pub const Action = enum { none, close };
 
 /// The frame (0 to n_frames - 1) at `elapsed_ms` after the start.
 pub fn frameAt(elapsed_ms: i64) usize {
+    if (elapsed_ms <= 0) return 0;
+    const e = @mod(elapsed_ms, cycle_ms);
     var t: i64 = 0;
     for (frame_ms[0 .. n_frames - 1], 0..) |ms, k| {
         t += ms;
-        if (elapsed_ms < t) return k;
+        if (e < t) return k;
     }
     return n_frames - 1;
 }
@@ -114,7 +121,7 @@ pub const Guide = struct {
 
     /// True when the animation holds on the last frame.
     pub fn holding(g: *const Guide, now_ms: i64) bool {
-        return now_ms - g.start_ms >= frameStart(press_frame);
+        return g.frame(now_ms) == press_frame;
     }
 
     pub fn press(g: *Guide, x: i32, y: i32) void {
@@ -217,8 +224,8 @@ fn drawImage(c: Canvas, runs: []const u8, side: i32, x: i32, y: i32, faint: bool
 
 // ---- tests ----------------------------------------------------------------------
 
-test "sensor guide: key frames 1.2 s, the frames between them less, then the last frame stays" {
-    try std.testing.expectEqual(10, n_frames);
+test "sensor guide: key frames 1.2 s, the frames between them less, the last frame 8 s, then again" {
+    try std.testing.expectEqual(11, n_frames);
     try std.testing.expectEqual(0, frameAt(-5));
     try std.testing.expectEqual(0, frameAt(0));
     try std.testing.expectEqual(0, frameAt(1199));
@@ -227,33 +234,39 @@ test "sensor guide: key frames 1.2 s, the frames between them less, then the las
     try std.testing.expectEqual(2, frameAt(1550));
     try std.testing.expectEqual(4, frameAt(2250));
     try std.testing.expectEqual(5, frameAt(3450));
-    try std.testing.expectEqual(6, frameAt(4650));
-    try std.testing.expectEqual(8, frameAt(5450));
-    try std.testing.expectEqual(8, frameAt(6649));
-    try std.testing.expectEqual(9, frameAt(6650));
-    try std.testing.expectEqual(9, frameAt(60 * 60 * 1000));
-    try std.testing.expectEqual(6650, frameStart(press_frame));
+    try std.testing.expectEqual(5, frameAt(4149));
+    try std.testing.expectEqual(6, frameAt(4150));
+    try std.testing.expectEqual(8, frameAt(5550));
+    try std.testing.expectEqual(9, frameAt(6749));
+    try std.testing.expectEqual(10, frameAt(6750));
+    try std.testing.expectEqual(10, frameAt(14_749));
+    // Then it plays again from frame 1.
+    try std.testing.expectEqual(14_750, cycle_ms);
+    try std.testing.expectEqual(0, frameAt(14_750));
+    try std.testing.expectEqual(1, frameAt(14_750 + 1200));
+    try std.testing.expectEqual(10, frameAt(14_750 * 100 + 6750));
+    try std.testing.expectEqual(6750, frameStart(press_frame));
     for (0..n_frames) |k| try std.testing.expectEqual(k, frameAt(frameStart(k)));
 }
 
 test "sensor guide: a tap plays it again from frame 1, Close closes" {
     var g = Guide.open(1000);
     try std.testing.expectEqual(0, g.frame(1000));
-    try std.testing.expect(!g.holding(1000 + 6649));
-    try std.testing.expect(g.holding(1000 + 6650));
-    try std.testing.expectEqual(press_frame, g.frame(20_000));
+    try std.testing.expect(!g.holding(1000 + 6749));
+    try std.testing.expect(g.holding(1000 + 6750));
+    try std.testing.expectEqual(press_frame, g.frame(12_000));
     g.press(300, 300);
-    try std.testing.expectEqual(Action.none, g.release(300, 300, 20_000));
-    try std.testing.expectEqual(0, g.frame(20_000));
-    try std.testing.expectEqual(1, g.frame(21_200));
-    try std.testing.expectEqual(press_frame, g.frame(26_650));
+    try std.testing.expectEqual(Action.none, g.release(300, 300, 12_000));
+    try std.testing.expectEqual(0, g.frame(12_000));
+    try std.testing.expectEqual(1, g.frame(13_200));
+    try std.testing.expectEqual(press_frame, g.frame(18_750));
     // A press on Close that moves off it does nothing.
     g.press(760, 20);
     g.move(300, 300);
-    try std.testing.expectEqual(Action.none, g.release(300, 300, 30_000));
-    try std.testing.expectEqual(press_frame, g.frame(30_000));
+    try std.testing.expectEqual(Action.none, g.release(300, 300, 20_000));
+    try std.testing.expectEqual(press_frame, g.frame(20_000));
     g.press(760, 20);
-    try std.testing.expectEqual(Action.close, g.release(760, 20, 30_000));
+    try std.testing.expectEqual(Action.close, g.release(760, 20, 20_000));
 }
 
 fn expectFills(runs: []const u8, side: i32) !void {
