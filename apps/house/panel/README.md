@@ -65,6 +65,15 @@ On a tablet the panel reads the version from `/etc/netthings-version`
 end of the header opens the settings menu on the tablet (REQ-HOUSE-019).
 A long press (2 s) on the status corner opens it too.
 
+## Graphs
+
+The room cards on the screen that show the same metric share one y range
+(REQ-HOUSE-045). `graphRanges` in `src/view.zig` finds the lowest and
+highest value of those graphs, with the page of each card. Then each graph
+adds the minimum span, the margin and the round steps, as before. A card
+alone on its metric keeps its own range. A card with no data does not
+change the range of the other cards.
+
 ## Flags
 
 Sean sets flags for each tablet on the devices page (REQ-HOUSE-029). With
