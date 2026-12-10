@@ -7,7 +7,10 @@
 //!    buttons.
 //! 2. rename: the name on the on-screen keyboard (Back, Save).
 //! 3. remove: "Remove <name>?" (Cancel, Remove), as "Forget network" has.
-//! 4. pair: the "Add sensor" flow.
+//! 4. pair: the "Add sensor" flow. Its Done button goes to the home
+//!    screen of the panel.
+//! 5. clear: "Delete all readings?" (Cancel, Delete). It deletes the
+//!    history of each sensor. The sensors stay paired (REQ-HOUSE-046).
 //!
 //! This file has no I/O: main.zig gives the touch events, writes the store
 //! when `changed` is set, and gives the pairing a `pairing.Net`.
@@ -34,8 +37,9 @@ const WARN: u32 = 0xffb02e;
 const BAD: u32 = 0xff4f5e;
 const ACCENT: u32 = 0x4fb3ff;
 
-pub const Screen = enum { list, rename, remove, pair };
-pub const Action = enum { none, close, add };
+pub const Screen = enum { list, rename, remove, pair, clear };
+/// `home`: close the Sensors screen and the menu.
+pub const Action = enum { none, close, add, home };
 
 /// The list goes back to the panel after this time with no touch, as the
 /// menu does. The pairing flow waits longer: its scan takes minutes.
@@ -43,10 +47,12 @@ pub const idle_ms: i64 = 2 * 60 * 1000;
 pub const pair_idle_ms: i64 = 30 * 60 * 1000;
 
 const list_y = 60;
-const row_h = 76;
+const row_h = 72;
 const hit_close = pairing.hit_close;
 const btn_cancel: Rect = .{ .x = 220, .y = 330, .w = 170, .h = 52 };
 const btn_remove: Rect = .{ .x = 410, .y = 330, .w = 170, .h = 52 };
+/// "Delete all readings on this tablet", under the list and Add sensor.
+const clear_rect: Rect = .{ .x = 16, .y = list_y + (per_page + 1) * row_h + 8, .w = 480, .h = 48 };
 
 fn rowRect(k: usize) Rect {
     return .{ .x = 0, .y = list_y + @as(i32, @intCast(k)) * row_h, .w = W, .h = row_h };
@@ -57,8 +63,8 @@ fn rowRect(k: usize) Rect {
 pub const per_page = 4;
 /// The bottom row: "Add sensor" on the left, the page buttons on the right.
 const add_rect: Rect = .{ .x = 0, .y = list_y + per_page * row_h, .w = 536, .h = row_h };
-const prev_rect: Rect = .{ .x = 552, .y = list_y + per_page * row_h + 12, .w = 104, .h = 52 };
-const next_rect: Rect = .{ .x = 672, .y = list_y + per_page * row_h + 12, .w = 104, .h = 52 };
+const prev_rect: Rect = .{ .x = 552, .y = list_y + per_page * row_h + 10, .w = 104, .h = 52 };
+const next_rect: Rect = .{ .x = 672, .y = list_y + per_page * row_h + 10, .w = 104, .h = 52 };
 
 /// "Add sensor": under the last sensor, or in the bottom row when the
 /// list has pages.
@@ -71,11 +77,11 @@ fn pages(n: usize) usize {
 }
 
 fn renameRect(k: usize) Rect {
-    return .{ .x = 440, .y = rowRect(k).y + 16, .w = 188, .h = 44 };
+    return .{ .x = 440, .y = rowRect(k).y + 14, .w = 188, .h = 44 };
 }
 
 fn removeRect(k: usize) Rect {
-    return .{ .x = 640, .y = rowRect(k).y + 16, .w = 136, .h = 44 };
+    return .{ .x = 640, .y = rowRect(k).y + 14, .w = 136, .h = 44 };
 }
 
 pub const Ui = struct {
@@ -91,6 +97,8 @@ pub const Ui = struct {
     last_touch_ms: i64 = 0,
     /// The store changed: main.zig writes it to /cfg.
     changed: bool = false,
+    /// The readings were deleted: main.zig writes the history to /cfg now.
+    cleared: bool = false,
 
     pub fn open(now_ms: i64) Ui {
         return .{ .last_touch_ms = now_ms };
@@ -101,7 +109,7 @@ pub const Ui = struct {
     pub fn idle(u: *const Ui, now_ms: i64) bool {
         const quiet = now_ms - u.last_touch_ms;
         return switch (u.screen) {
-            .list, .remove, .rename => quiet >= idle_ms,
+            .list, .remove, .rename, .clear => quiet >= idle_ms,
             .pair => if (u.pair) |p| p.phase != .connecting and quiet >= pair_idle_ms else true,
         };
     }
@@ -182,6 +190,7 @@ pub const Ui = struct {
                 if (np > 1 and tap(prev_rect, d, up)) u.page = (u.page + np - 1) % np;
                 if (np > 1 and tap(next_rect, d, up)) u.page = (u.page + 1) % np;
                 if (!store.full() and tap(addRect(store.n), d, up)) return .add;
+                if (store.n > 0 and tap(clear_rect, d, up)) u.screen = .clear;
                 return .none;
             },
             .rename => switch (u.entry.release(x, y, now_ms, true)) {
@@ -213,8 +222,18 @@ pub const Ui = struct {
                     p.changed = false;
                     u.changed = true;
                 }
-                if (a == .close) {
+                if (a == .close or a == .done) {
                     u.pair = null;
+                    u.screen = .list;
+                }
+                return if (a == .done) .home else .none;
+            },
+            .clear => {
+                if (tap(hit_close, d, up)) return .close;
+                if (tap(btn_cancel, d, up)) u.screen = .list;
+                if (tap(btn_remove, d, up)) {
+                    store.clearHistory();
+                    u.cleared = true;
                     u.screen = .list;
                 }
                 return .none;
@@ -248,6 +267,7 @@ pub fn draw(u: *const Ui, c: Canvas, now_ms: i64, now_s: i64, store: *const sens
         .list => drawList(u, c, now_s, store),
         .rename => u.entry.draw(c, "Change label", pairing.name_hint, true, now_ms),
         .remove => drawRemove(u, c, store),
+        .clear => drawClear(u, c),
         .pair => if (u.pair) |*p| pairing.draw(p, c, now_ms, store),
     }
 }
@@ -262,7 +282,7 @@ fn drawList(u: *const Ui, c: Canvas, now_s: i64, store: *const sensors.Store) vo
     for (store.list()[first..@min(first + per_page, store.n)], 0..) |*x, k| {
         const r = rowRect(k);
         c.fill(16, r.y + r.h - 1, W - 32, 1, EDGE);
-        _ = ui.label(c, fonts.t24, 24, r.y + 10, x.name.get(), 440, TEXT, false);
+        _ = ui.label(c, fonts.t24, 24, r.y + 10, x.name.get(), 400, TEXT, false);
         var lb: [96]u8 = undefined;
         var rb: [48]u8 = undefined;
         var ab: [24]u8 = undefined;
@@ -294,11 +314,28 @@ fn drawList(u: *const Ui, c: Canvas, now_s: i64, store: *const sensors.Store) vo
         var fb: [80]u8 = undefined;
         const t = std.fmt.bufPrint(&fb, "This tablet has {d} sensors. Remove one to add another.", .{sensors.max_sensors}) catch "";
         _ = c.text(fonts.t16, 24, r.y + 28, t, 1, DIM);
+        drawClearButton(u, c, store);
         return;
     }
     if (u.isDown(r)) c.fill(r.x, r.y, r.w, r.h - 1, KEY);
     _ = c.text(fonts.t32, 24, r.y + 10, "+ Add sensor", 1, ACCENT);
     _ = c.text(fonts.t16, 26, r.y + 48, "You need to remove the back cover from the sensor.", 1, DIM);
+    drawClearButton(u, c, store);
+}
+
+fn drawClearButton(u: *const Ui, c: Canvas, store: *const sensors.Store) void {
+    if (store.n == 0) return;
+    ui.button(c, clear_rect, "Delete all readings on this tablet", BAD, u.isDown(clear_rect));
+}
+
+fn drawClear(u: *const Ui, c: Canvas) void {
+    c.clear(BG);
+    ui.header(c, "Sensors");
+    ui.button(c, ui.btn_close, "Close", TEXT, u.isDown(hit_close));
+    _ = c.text(fonts.t32, 64, 140, "Delete all readings?", 1, TEXT);
+    _ = c.text(fonts.t24, 64, 204, "This cannot be undone.", 1, DIM);
+    ui.button(c, btn_cancel, "Cancel", TEXT, u.isDown(btn_cancel));
+    ui.button(c, btn_remove, "Delete", BAD, u.isDown(btn_remove));
 }
 
 fn drawRemove(u: *const Ui, c: Canvas, store: *const sensors.Store) void {
@@ -405,4 +442,29 @@ test "sensors screen: each screen draws" {
     try testing.expectEqualStrings("2 min ago", ago(&b, 200, 60));
     try testing.expectEqualStrings("3 h ago", ago(&b, 3 * 3600 + 5, 0));
     try testing.expectEqualStrings("4 days ago", ago(&b, 4 * 86400, 0));
+}
+
+test "sensors screen: delete all readings with a confirm step; Done after a pairing goes home" {
+    var store: sensors.Store = .{};
+    var u = Ui.open(0);
+    // No sensors: no button.
+    _ = tapAt(&u, centre(clear_rect), &store);
+    try testing.expect(u.screen == .list);
+    try testing.expect(clear_rect.y + clear_rect.h <= H and clear_rect.h >= 44);
+    try testing.expect(add_rect.y + add_rect.h <= clear_rect.y);
+    _ = store.add(sensors.parseId("a8032ab636ec").?, "Kitchen", "10.0.0.5");
+    store.record(0, .{ .t = 20.5, .h = 50 }, 1_800_000_000, "10.0.0.9");
+    _ = tapAt(&u, centre(clear_rect), &store);
+    try testing.expect(u.screen == .clear);
+    _ = tapAt(&u, centre(btn_cancel), &store);
+    try testing.expect(u.screen == .list and store.items[0].at_s > 0 and !u.cleared);
+    _ = tapAt(&u, centre(clear_rect), &store);
+    _ = tapAt(&u, centre(btn_remove), &store);
+    try testing.expect(u.screen == .list and store.items[0].at_s == 0 and u.cleared);
+    try testing.expectEqual(@as(usize, 1), store.n);
+    // The Done button of a pairing.
+    u.startPair(.{}, "10.0.0.5", 0);
+    u.pair.?.phase = .done;
+    try testing.expectEqual(Action.home, tapAt(&u, .{ 400, 400 }, &store));
+    try testing.expect(u.screen == .list and u.pair == null);
 }

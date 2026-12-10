@@ -725,7 +725,8 @@ the same for each house in the area, so they do not.
   restart. Without it, a second press of the black button was necessary.
   The name screen asks "Which room is this sensor in?". The default name
   is always "Kitchen". If no reading comes in 30 s, the waiting screen
-  also says "Try pressing the black button once more."
+  also says "Try pressing the black button once more." The Done button
+  of the last screen goes to the home screen of the panel.
   A tablet keeps up to 12 sensors. `apps/house/panel/SHELLY.md` gives the requests and the
   sources.
 - **Verification:**
@@ -920,3 +921,47 @@ the same for each house in the area, so they do not.
   - Test — `apps/house/panel/src/view.zig` › "graphRanges: only the points that the graph shows count"
   - Demonstration — a PNG with `--png` of a dashboard with different temperature spans in each room
 - **Relations:** refines REQ-HOUSE-017
+
+## REQ-HOUSE-046 — The Sensors screen deletes all readings on the tablet
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1371
+- **Type:** functional
+- **Priority:** P2
+- **Statement:** When a person taps "Delete all readings on this tablet"
+  on the Sensors screen and then Delete, the house panel shall delete the
+  history and the last reading of each sensor in RAM and in
+  `/cfg/sensor-history.bin`, and keep the sensors paired.
+- **Rationale:** Sean shows the cards with a history for a demo, and then
+  removes it. The confirm screen says "Delete all readings? This cannot
+  be undone." with Cancel and Delete, as Remove has. The file write is at
+  once, not at the next history write, so a restart does not bring the
+  readings back.
+- **Verification:**
+  - Test — `apps/house/panel/src/sensors.zig` › "store: delete all readings, the sensors stay"
+  - Test — `apps/house/panel/src/sensor_screen.zig` › "sensors screen: delete all readings with a confirm step; Done after a pairing goes home"
+  - Demonstration — a PNG with `--screen sensor-clear`
+- **Relations:** depends-on REQ-HOUSE-037
+
+## REQ-HOUSE-047 — A developer imports a sensor history on the tablet
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1371
+- **Type:** functional
+- **Priority:** P3
+- **Statement:** When a developer runs `house-panel --import-history
+  FILE` on the tablet, the house panel shall add each series of the
+  file to the history of the paired sensor with its id or its label, and
+  skip a series with no paired sensor.
+- **Rationale:** A demo needs cards with a real-looking history. The
+  tool gives the file to the running panel through `/tmp` (RAM), so only
+  the panel writes the files in `/cfg`, and the panel does not stop. The
+  import adds no sensor (Sean's decision): a skipped series gets a log
+  line with its name. Tests use made-up values only.
+  No real readings go into git.
+- **Verification:**
+  - Test — `apps/house/panel/src/sensors.zig` › "import: a paired sensor by its label or its id, no new sensor, 48 h of buckets"
+  - Inspection — `apps/house/panel/src/main.zig` › `importHistory`, `Hub.checkImport`
+- **Relations:** depends-on REQ-HOUSE-038

@@ -34,7 +34,7 @@
 //!                                               (/cfg/panel-brightness)
 //!   house-panel --png out.png --show-id aaaa    draw the tablet id (the
 //!                                               flag show-id)
-//!   house-panel --png out.png --screen sensors|sensors-empty|sensors-many|sensor-rename|sensor-remove
+//!   house-panel --png out.png --screen sensors|sensors-empty|sensors-many|sensor-rename|sensor-remove|sensor-clear
 //!                                               draw the Sensors screen
 //!   house-panel --png out.png --screen pair-scanning|pair-not-found|pair-connecting|pair-name|pair-waiting|pair-waiting-long|pair-done|pair-failed|pair-no-wifi
 //!                                               draw a screen of "Add sensor"
@@ -169,6 +169,9 @@ pub fn main(init: std.process.Init) !void {
     var brightness_file: [:0]const u8 = "/cfg/panel-brightness";
     var sensors_file: [:0]const u8 = "/cfg/sensors.json";
     var history_file: [:0]const u8 = "/cfg/sensor-history.bin";
+    // A developer tool: give a JSON file of history to the running panel
+    // (REQ-HOUSE-047).
+    var import_file: ?[:0]const u8 = null;
     var png_id: []const u8 = "";
     var fb_path: [:0]const u8 = "/dev/fb0";
     var png_out: ?[]const u8 = null;
@@ -215,6 +218,9 @@ pub fn main(init: std.process.Init) !void {
         } else if (i + 1 < args.len and std.mem.eql(u8, a, "--sensors-file")) {
             i += 1;
             sensors_file = args[i];
+        } else if (i + 1 < args.len and std.mem.eql(u8, a, "--import-history")) {
+            i += 1;
+            import_file = args[i];
         } else if (i + 1 < args.len and std.mem.eql(u8, a, "--history-file")) {
             i += 1;
             history_file = args[i];
@@ -259,6 +265,8 @@ pub fn main(init: std.process.Init) !void {
     defer client.deinit();
     var src: Source = .{ .url = url, .version = hello_version };
     if (base) |b| src.init(b, token_file.ptr);
+
+    if (import_file) |f| return importHistory(f, sensors_file);
 
     if (bench) {
         try benchPong(gpa);
@@ -906,6 +914,65 @@ fn readHome() ?sensors.Home {
     return sensors.homeFromConf(conf);
 }
 
+// ---- the developer import (REQ-HOUSE-047) ------------------------------------
+
+/// The running panel takes this file, adds it to the history, and writes
+/// import_result. /tmp is RAM: no flash write for the hand-over.
+const import_req = "/tmp/sensor-import.json";
+const import_result = "/tmp/sensor-import.result";
+const import_max = 8 << 20;
+
+/// `--import-history FILE`: check the JSON, give it to the running panel,
+/// and wait at most 20 s for its answer. A panel that does not run takes
+/// the file when it starts (before a restart: /tmp is RAM).
+fn importHistory(file: [:0]const u8, sensors_file: [:0]const u8) !void {
+    const buf = try std.heap.page_allocator.alloc(u8, import_max + 1);
+    defer std.heap.page_allocator.free(buf);
+    const json = readRaw(file, buf) orelse {
+        std.debug.print("house-panel: cannot read {s}\n", .{file});
+        std.process.exit(1);
+    };
+    if (json.len > import_max) {
+        std.debug.print("house-panel: {s} is larger than 8 MB\n", .{file});
+        std.process.exit(1);
+    }
+    // Check the file before the panel gets it, with a copy of the paired
+    // sensors.
+    var check: sensors.Store = .{};
+    var sb: [8192]u8 = undefined;
+    if (readSmall(sensors_file, &sb)) |sj| check.load(sj);
+    const r = check.importJson(std.heap.page_allocator, json, wallS()) catch |e| {
+        std.debug.print("house-panel: {s} is not a correct import file: {s}\n", .{ file, @errorName(e) });
+        std.process.exit(1);
+    };
+    logUnmatched(&r);
+    std.debug.print("house-panel: {d} series, {d} points in the last 48 h for the paired sensors\n", .{ r.series, r.points });
+    if (r.series == 0) {
+        std.debug.print("house-panel: no series is for a paired sensor. Nothing to import.\n", .{});
+        std.process.exit(1);
+    }
+    _ = linux.unlink(import_result);
+    if (!writeAtomic(import_req, json)) std.process.exit(1);
+    var k: usize = 0;
+    while (k < 40) : (k += 1) {
+        sleepMs(500);
+        var rb: [256]u8 = undefined;
+        if (readSmall(import_result, &rb)) |ans| {
+            std.debug.print("house-panel: the panel says: {s}\n", .{ans});
+            _ = linux.unlink(import_result);
+            return;
+        }
+    }
+    std.debug.print("house-panel: no answer from the panel in 20 s. The panel takes " ++ import_req ++ " when it starts.\n", .{});
+}
+
+/// One log line for each series with no paired sensor.
+fn logUnmatched(r: *const sensors.ImportResult) void {
+    for (r.unmatched[0..r.n_unmatched]) |*u| {
+        std.debug.print("house-panel: import: no paired sensor has the label \"{s}\": skipped\n", .{u.get()});
+    }
+}
+
 /// The most room cards: the tablet's sensors and the server's rooms.
 const max_cards = sensors.max_sensors + 8;
 
@@ -931,6 +998,9 @@ const Hub = struct {
     awake: [sensors.max_sensors]bool = @splat(false),
     tablet_ip: sensors.Ip = .{},
     next_ip_ms: i64 = 0,
+    /// The developer import: the next check, and a new import to show.
+    next_import_ms: i64 = 0,
+    imported: bool = false,
 
     const send_req = "/tmp/sensor-send.req";
     const send_result = "/tmp/sensor-send.result";
@@ -1025,15 +1095,43 @@ const Hub = struct {
         h.flush.dirty = true;
     }
 
+    /// Write the history to /cfg now.
+    fn saveHistory(h: *Hub, now_s: i64) void {
+        h.flush.done(now_s);
+        const hb = std.heap.page_allocator.alloc(u8, sensors.Store.hist_size) catch return;
+        defer std.heap.page_allocator.free(hb);
+        var w: std.Io.Writer = .fixed(hb);
+        h.store.saveHistory(&w) catch return;
+        _ = writeAtomic(h.hist_file, w.buffered());
+    }
+
+    /// A developer import waits in /tmp (REQ-HOUSE-047): add it, write
+    /// the store and the history, and answer. True when the store changed.
+    fn checkImport(h: *Hub, now_s: i64) bool {
+        const st = linux.access(import_req, linux.F_OK);
+        if (linux.errno(st) != .SUCCESS) return false;
+        const buf = std.heap.page_allocator.alloc(u8, import_max + 1) catch return false;
+        defer std.heap.page_allocator.free(buf);
+        const json = readRaw(import_req, buf) orelse return false;
+        _ = linux.unlink(import_req);
+        var ab: [160]u8 = undefined;
+        const ans = if (h.store.importJson(std.heap.page_allocator, json, now_s)) |r| blk: {
+            logUnmatched(&r);
+            break :blk std.fmt.bufPrint(&ab, "ok: {d} series, {d} points added ({d} series and {d} points skipped)", .{ r.series, r.points, r.skipped_series, r.skipped_points }) catch "ok";
+        } else |e| std.fmt.bufPrint(&ab, "fail: {s}", .{@errorName(e)}) catch "fail";
+        std.debug.print("house-panel: sensors: import: {s}\n", .{ans});
+        _ = writeSmall(import_result, ans);
+        h.storeChanged();
+        h.saveHistory(now_s);
+        return true;
+    }
+
     /// The writes of the history, and the visits to the sensors.
     fn tick(h: *Hub, now_ms: i64, now_s: i64, off_home: bool) void {
-        if (h.flush.due(now_s)) {
-            h.flush.done(now_s);
-            const hb = std.heap.page_allocator.alloc(u8, sensors.Store.hist_size) catch return;
-            defer std.heap.page_allocator.free(hb);
-            var w: std.Io.Writer = .fixed(hb);
-            h.store.saveHistory(&w) catch return;
-            _ = writeAtomic(h.hist_file, w.buffered());
+        if (h.flush.due(now_s)) h.saveHistory(now_s);
+        if (now_ms >= h.next_import_ms) {
+            h.next_import_ms = now_ms + 2000;
+            if (h.checkImport(now_s)) h.imported = true;
         }
         if (now_ms >= h.next_ip_ms) {
             h.next_ip_ms = now_ms + 5000;
@@ -1239,6 +1337,8 @@ fn demoSensors(c: cv.Canvas, which: []const u8, version: []const u8) bool {
         } else if (std.mem.eql(u8, which, "sensor-remove")) {
             u.screen = .remove;
             u.sel = 1;
+        } else if (std.mem.eql(u8, which, "sensor-clear")) {
+            u.screen = .clear;
         } else if (!std.mem.eql(u8, which, "sensors") and !std.mem.eql(u8, which, "sensors-empty") and !many) return false;
         sensor_screen.draw(&u, c, now_ms, now_s, store);
         return true;
@@ -1536,6 +1636,10 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
         // client would wait for a server that it cannot reach.
         const off_home = if (sx) |*x| x.offHome() else false;
         hub.tick(nowMs(), wall, off_home);
+        if (hub.imported) {
+            hub.imported = false;
+            dirty = true;
+        }
 
         if (!off_home and now - last_try >= fetch_every_s) {
             last_try = now;
@@ -1656,11 +1760,25 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
                         x.changed = false;
                         hub.storeChanged();
                     }
+                    // Delete all readings: RAM now, and /cfg now
+                    // (REQ-HOUSE-046).
+                    if (x.cleared) {
+                        x.cleared = false;
+                        hub.saveHistory(wall);
+                        std.debug.print("house-panel: sensors: all readings deleted\n", .{});
+                    }
                     switch (a) {
                         .none => {},
                         .close => {
                             sx = null;
                             mn = openMenu(src, version, bright_now, ms);
+                            break;
+                        },
+                        // Done after a pairing: the home screen
+                        // (REQ-HOUSE-034).
+                        .home => {
+                            sx = null;
+                            mn = null;
                             break;
                         },
                         .add => {

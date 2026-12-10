@@ -271,7 +271,12 @@ pairing:
    pressing the black button once more." The waiting goes on.
 5. "Done. The sensor is paired - you may put it back together now.",
    under it a note that the sensor can still show "SET" for a short
-   time, then the reading.
+   time, then the reading. The Done button goes to the home screen.
+
+At the bottom of the Sensors screen, "Delete all readings on this tablet"
+asks "Delete all readings? This cannot be undone." (Cancel, Delete).
+Delete removes the history and the last reading of each sensor, in RAM
+and in `/cfg` at once. The sensors stay paired (REQ-HOUSE-046).
 
 A tablet keeps up to 12 sensors. One sensor gets one wide card. More
 sensors get cards in a row, 3 at a time, so that each card stays
@@ -293,7 +298,7 @@ The files, in `/cfg`:
 
 | File | Content | Written |
 |---|---|---|
-| `sensors.json` (`--sensors-file`) | The ids, the names, the tablet address in each sensor's webhooks, and if the setup network is off | Only when it changes: a pairing, a rename, a remove, a visit |
+| `sensors.json` (`--sensors-file`) | The ids, the names, the tablet address in each sensor's webhooks, and if the setup network is off | Only when it changes: a pairing, a rename, a remove, a visit, an import |
 | `sensor-history.bin` (`--history-file`) | 48 h of 15-minute buckets for each sensor, and the last reading. About 0.8 KB for each sensor. | At most once each 5 minutes, after a change (REQ-HOUSE-038) |
 
 The history is 48 hours only, for now. Years of storage are a later
@@ -302,6 +307,49 @@ minutes. The large UBI volume for sensor data does not exist yet, so the history
 small file in `/cfg`, with 48 hours only. The sensor reports only a
 change, so a bucket with no report keeps the value of the last report
 when the gap is less than 2.5 hours. A longer gap shows as hatch.
+
+### Developer tool: import a history
+
+For a demo, `house-panel --import-history FILE` adds a history from a
+JSON file to the sensors that are paired with the tablet (REQ-HOUSE-047).
+It adds no sensor. This is not for neighbours.
+
+```json
+{"series":[{"name":"Kitchen","metric":"temp","points":[[1800000000,20.5],[1800000900,20.7]]},
+           {"name":"Kitchen","id":"a8032ab636ec","metric":"humidity","points":[[1800000000,52]]}]}
+```
+
+- `metric` is `temp` (degrees C, -40 to 85) or `humidity` (%, 0 to 100).
+  A series with another metric is skipped.
+- `points` are `[Unix seconds, value]`, in any order. The history keeps
+  48 hours of 15-minute buckets: each bucket keeps its last point. The
+  tool skips points older than 48 hours, points in the future and values
+  out of range. The newest point is also the last reading.
+- A series goes to the paired sensor with its `id` (12 hex digits,
+  optional), or else to the paired sensor with `name` as its label
+  (capitals and small letters are the same). A series with no paired
+  sensor is skipped, with a log line that gives its name. "Delete all
+  readings" deletes the imported readings too.
+- The file can be at most 8 MB.
+
+On the tablet (over SSH), with the panel running. The image has no
+`scp`, so `cat` copies the file:
+
+```sh
+ssh root@<tablet> 'cat > /tmp/history.json' < history.json
+ssh root@<tablet> house-panel --import-history /tmp/history.json
+```
+
+The tool checks the file against `/cfg/sensors.json` and prints the
+series that it skips. With no series for a paired sensor, it stops. Else
+it copies the file to `/tmp/sensor-import.json`
+(RAM). The running panel checks for that file each 2 s. It adds the
+series, writes `sensors.json` and `sensor-history.bin` at once, removes
+the file, and writes its answer to `/tmp/sensor-import.result`. The tool
+waits at most 20 s and prints the answer. The panel does not stop, and
+only the panel writes the files in `/cfg`. If the panel does not run,
+it takes the file when it starts (a restart of the tablet erases
+`/tmp`).
 
 ## Where it came from
 

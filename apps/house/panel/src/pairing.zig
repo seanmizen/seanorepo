@@ -142,7 +142,9 @@ pub const Phase = enum { no_wifi, scanning, connecting, naming, waiting, done, h
 /// The status line of the scanning screen.
 pub const Status = enum { scanning, not_found, connect_failed };
 
-pub const Action = enum { none, close };
+/// `done`: the Done button of the last screen. The panel goes to its home
+/// screen (REQ-HOUSE-034).
+pub const Action = enum { none, close, done };
 
 /// The done screen (Sean's words).
 pub const done_title = "Done. The sensor is paired - you may put it back together now.";
@@ -411,7 +413,7 @@ pub const Pairing = struct {
                 .none, .back => return .none,
             },
             .done => {
-                if (btn_done.has(d) and btn_done.has(up)) return .close;
+                if (btn_done.has(d) and btn_done.has(up)) return .done;
                 return if (hit_close.has(d) and hit_close.has(up)) .close else .none;
             },
             .no_wifi, .waiting, .home_fail => return if (hit_close.has(d) and hit_close.has(up)) .close else .none,
@@ -640,7 +642,7 @@ test "pairing: found, set up, named, first reading, done" {
     p.tick(11_000, 111, &store, f.net());
     try testing.expect(p.phase == .done);
     p.press(400, 400);
-    try testing.expectEqual(Action.close, p.release(400, 400, 12_000, &store));
+    try testing.expectEqual(Action.done, p.release(400, 400, 12_000, &store));
 }
 
 test "pairing: the sensor fails to connect: back to the scan, and the try again message" {

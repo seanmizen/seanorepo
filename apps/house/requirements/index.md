@@ -46,6 +46,8 @@
 | [`REQ-HOUSE-039`](house.md#req-house-039--the-panel-goes-to-full-brightness-for-30-s-after-a-tap) | The panel goes to full brightness for 30 s after a tap | active | functional | P1 | sean |
 | [`REQ-HOUSE-044`](house.md#req-house-044--the-settings-menu-scrolls-and-the-games-are-in-one-games-row) | The settings menu scrolls, and the games are in one Games row | active | functional | P1 | sean |
 | [`REQ-HOUSE-045`](house.md#req-house-045--cards-that-show-the-same-metric-share-one-y-axis) | Cards that show the same metric share one y axis | active | functional | P1 | sean |
+| [`REQ-HOUSE-046`](house.md#req-house-046--the-sensors-screen-deletes-all-readings-on-the-tablet) | The Sensors screen deletes all readings on the tablet | active | functional | P2 | sean |
+| [`REQ-HOUSE-047`](house.md#req-house-047--a-developer-imports-a-sensor-history-on-the-tablet) | A developer imports a sensor history on the tablet | active | functional | P3 | sean |
 
 ## Dependency graph
 
@@ -92,6 +94,8 @@ graph TD
   REQ_HOUSE_039["REQ-HOUSE-039<br/>The panel goes to full brightness for 30 s after a tap"]
   REQ_HOUSE_044["REQ-HOUSE-044<br/>The settings menu scrolls, and the games are in one Games row"]
   REQ_HOUSE_045["REQ-HOUSE-045<br/>Cards that show the same metric share one y axis"]
+  REQ_HOUSE_046["REQ-HOUSE-046<br/>The Sensors screen deletes all readings on the tablet"]
+  REQ_HOUSE_047["REQ-HOUSE-047<br/>A developer imports a sensor history on the tablet"]
   REQ_NETTHINGS_012["REQ-NETTHINGS-012<br/>The tablet can forget its Wi-Fi network"]
   REQ_NETTHINGS_013["REQ-NETTHINGS-013<br/>Only a signed tag release updates the tablets"]
   REQ_NETTHINGS_018["REQ-NETTHINGS-018<br/>Each update check sends the tablet id and version"]
@@ -134,6 +138,8 @@ graph TD
   REQ_HOUSE_044 -->|amends| REQ_HOUSE_019
   REQ_HOUSE_044 -->|depends-on| REQ_HOUSE_021
   REQ_HOUSE_045 -->|refines| REQ_HOUSE_017
+  REQ_HOUSE_046 -->|depends-on| REQ_HOUSE_037
+  REQ_HOUSE_047 -->|depends-on| REQ_HOUSE_038
 ```
 
 ## Derived reverse links
@@ -155,3 +161,5 @@ graph TD
 - `REQ-HOUSE-032` — required-by REQ-HOUSE-034
 - `REQ-HOUSE-033` — required-by REQ-HOUSE-039
 - `REQ-HOUSE-034` — required-by REQ-HOUSE-036, required-by REQ-HOUSE-038
+- `REQ-HOUSE-037` — required-by REQ-HOUSE-046
+- `REQ-HOUSE-038` — required-by REQ-HOUSE-047

@@ -198,6 +198,83 @@ pub const Store = struct {
         s.hist[i].add(at_s, x.last, prev);
     }
 
+    /// Delete the readings of each sensor: the history and the last
+    /// reading. The sensors stay paired (REQ-HOUSE-046).
+    pub fn clearHistory(s: *Store) void {
+        for (s.items[0..s.n], 0..) |*x, i| {
+            s.hist[i] = .{};
+            x.last = .{};
+            x.at_s = 0;
+        }
+    }
+
+    /// The sensor with this name (capitals and small letters are the same).
+    pub fn findName(s: *const Store, name: []const u8) ?usize {
+        for (s.items[0..s.n], 0..) |*x, i| {
+            if (std.ascii.eqlIgnoreCase(x.name.get(), name)) return i;
+        }
+        return null;
+    }
+
+    /// Add the series of a developer import to the history (REQ-HOUSE-047).
+    /// A series goes to the paired sensor with its `id`, or with its `name`
+    /// as the label. The import adds no sensor: a series with no paired
+    /// sensor is skipped, and its name goes in `unmatched`. Points older than the history (48 h before `now_s`), points
+    /// in the future and values out of range are skipped. Each 15-minute
+    /// bucket keeps its last point.
+    pub fn importJson(s: *Store, gpa: std.mem.Allocator, json: []const u8, now_s: i64) !ImportResult {
+        var arena = std.heap.ArenaAllocator.init(gpa);
+        defer arena.deinit();
+        const doc = try std.json.parseFromSliceLeaky(ImportDoc, arena.allocator(), json, .{ .ignore_unknown_fields = true });
+        var res: ImportResult = .{};
+        for (doc.series) |ser| {
+            const which: Which = if (std.mem.eql(u8, ser.metric, "temp"))
+                .t
+            else if (std.mem.eql(u8, ser.metric, "humidity"))
+                .h
+            else {
+                res.skipped_series += 1;
+                continue;
+            };
+            const by_id: ?usize = if (ser.id) |t| (if (parseId(t)) |id| s.find(id) else null) else null;
+            const i = by_id orelse s.findName(ser.name) orelse {
+                res.skipped_series += 1;
+                res.addUnmatched(ser.name);
+                continue;
+            };
+            const pts = ser.points;
+            std.mem.sort([2]f64, pts, {}, struct {
+                fn lt(_: void, a: [2]f64, b: [2]f64) bool {
+                    return a[0] < b[0];
+                }
+            }.lt);
+            const x = &s.items[i];
+            const oldest = now_s - @as(i64, n_buckets) * bucket_s;
+            for (pts) |pt| {
+                if (!std.math.isFinite(pt[0]) or !std.math.isFinite(pt[1])) {
+                    res.skipped_points += 1;
+                    continue;
+                }
+                const at: i64 = @intFromFloat(std.math.clamp(pt[0], 0, 1e12));
+                const v: f32 = @floatCast(pt[1]);
+                const ok_v = if (which == .t) v >= -40 and v <= 85 else v >= 0 and v <= 100;
+                if (at <= oldest or at > now_s or !ok_v) {
+                    res.skipped_points += 1;
+                    continue;
+                }
+                s.hist[i].put(at, which, v);
+                res.points += 1;
+                // The newest point is the last reading too.
+                if (at >= x.at_s) {
+                    x.at_s = at;
+                    if (which == .t) x.last.t = v else x.last.h = v;
+                }
+            }
+            res.series += 1;
+        }
+        return res;
+    }
+
     // ---- /cfg/sensors.json ------------------------------------------------
 
     const Doc = struct {
@@ -304,6 +381,37 @@ fn fromTenths(v: i16) ?f32 {
     return if (v == none) null else @as(f32, @floatFromInt(v)) / 10;
 }
 
+/// The developer import: named series of points [Unix seconds, value].
+pub const ImportDoc = struct {
+    series: []ImportSeries = &.{},
+};
+pub const ImportSeries = struct {
+    /// The label of a paired sensor (capitals and small letters are the
+    /// same).
+    name: []const u8 = "",
+    /// Or the id of a paired sensor (12 hex digits). The id comes first.
+    id: ?[]const u8 = null,
+    /// "temp" (Celsius) or "humidity" (%).
+    metric: []const u8,
+    points: [][2]f64 = &.{},
+};
+pub const ImportResult = struct {
+    series: usize = 0,
+    points: usize = 0,
+    skipped_series: usize = 0,
+    skipped_points: usize = 0,
+    /// The names of the first series with no paired sensor, for the log.
+    unmatched: [8]Str(max_name) = @splat(.{}),
+    n_unmatched: usize = 0,
+
+    fn addUnmatched(r: *ImportResult, name: []const u8) void {
+        if (r.n_unmatched == r.unmatched.len) return;
+        r.unmatched[r.n_unmatched].set(name[0..@min(name.len, max_name)]);
+        r.n_unmatched += 1;
+    }
+};
+pub const Which = enum { t, h };
+
 /// 48 h of 15-minute buckets: the last value in each bucket.
 pub const History = struct {
     /// The bucket number (Unix seconds / bucket_s) of the newest bucket.
@@ -348,6 +456,16 @@ pub const History = struct {
         }
         hs.t[slot(b)] = tenths(r.t);
         hs.h[slot(b)] = tenths(r.h);
+    }
+
+    /// One value at `at_s` (an import): the bucket keeps the last one.
+    /// The other kind of value and the other buckets do not change.
+    pub fn put(hs: *History, at_s: i64, which: Which, v: f32) void {
+        const b = @divFloor(at_s, bucket_s);
+        if (b <= hs.newest - @as(i64, n_buckets)) return;
+        hs.advance(b);
+        const arr = if (which == .t) &hs.t else &hs.h;
+        arr[slot(b)] = tenths(v);
     }
 
     /// The last `out.len` buckets up to `now_s`, oldest first. The value of
@@ -856,4 +974,56 @@ test "cards: one card for each sensor, with a graph of the right length" {
     try testing.expectEqual(@as(?f64, 45), rooms[0].metrics[1].now);
     const short = cs.build(&s, 1_800_000_060, 1_800_000_060, 24);
     try testing.expectEqual(@as(usize, n_buckets / 2), short[0].metrics[0].series.len);
+}
+
+test "import: a paired sensor by its label or its id, no new sensor, 48 h of buckets" {
+    var s: Store = .{};
+    _ = s.add(id_a, "Kitchen", "10.0.0.5");
+    _ = s.add(id_b, "Bedroom", "10.0.0.5");
+    const now: i64 = 1_800_000_000;
+    // Made-up values.
+    var jb: [1024]u8 = undefined;
+    const json = try std.fmt.bufPrint(&jb,
+        \\{{"series":[
+        \\ {{"name":"kitchen","metric":"temp","points":[[{d},20.5],[{d},21],[{d},19],[{d},99]]}},
+        \\ {{"name":"Lounge","id":"A8032AB636ED","metric":"humidity","points":[[{d},55],[{d},120]]}},
+        \\ {{"name":"Lounge","metric":"temp","points":[[{d},18.25]]}},
+        \\ {{"name":"Kitchen","metric":"pressure","points":[[{d},1000]]}}
+        \\]}}
+    , .{ now - 3600, now - 600, now - 50 * 3600, now - 60, now - 1800, now - 900, now - 1800, now });
+    const r = try s.importJson(testing.allocator, json, now);
+    try testing.expectEqual(@as(usize, 2), r.series);
+    try testing.expectEqual(@as(usize, 2), r.skipped_series);
+    // "Lounge" (temp) has no paired sensor: skipped, and named for the log.
+    try testing.expectEqual(@as(usize, 1), r.n_unmatched);
+    try testing.expectEqualStrings("Lounge", r.unmatched[0].get());
+    // 50 h old, 99 C and 120 % are skipped.
+    try testing.expectEqual(@as(usize, 3), r.skipped_points);
+    try testing.expectEqual(@as(usize, 3), r.points);
+    // No new sensor, and the labels do not change.
+    try testing.expectEqual(@as(usize, 2), s.n);
+    try testing.expectEqualStrings("Bedroom", s.items[1].name.get());
+    // The newest point is the last reading. The id goes before the name.
+    try testing.expectEqual(@as(?f32, 21), s.items[0].last.t);
+    try testing.expectEqual(now - 600, s.items[0].at_s);
+    try testing.expectEqual(@as(?f32, 55), s.items[1].last.h);
+    var out: [8]?f64 = undefined;
+    s.hist[0].series(.t, now, s.items[0].at_s, &out);
+    try testing.expectEqual(@as(?f64, 21), out[7]);
+    try testing.expectEqual(@as(?f64, 20.5), out[3]);
+    // A bad file is an error.
+    try testing.expectError(error.SyntaxError, s.importJson(testing.allocator, "{]", now));
+}
+
+test "store: delete all readings, the sensors stay" {
+    var s: Store = .{};
+    _ = s.add(id_a, "Kitchen", "10.0.0.5");
+    s.record(0, .{ .t = 20, .h = 50, .battery = 90 }, 1_800_000_000, "10.0.0.9");
+    s.clearHistory();
+    try testing.expectEqual(@as(usize, 1), s.n);
+    try testing.expectEqual(@as(i64, 0), s.items[0].at_s);
+    try testing.expectEqual(@as(?f32, null), s.items[0].last.t);
+    var out: [4]?f64 = undefined;
+    s.hist[0].series(.t, 1_800_000_000, 0, &out);
+    for (out) |o| try testing.expectEqual(@as(?f64, null), o);
 }
