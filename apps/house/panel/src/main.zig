@@ -54,6 +54,8 @@
 //!
 //! The menu sets the screen brightness (brightness.zig). The panel keeps
 //! the step in --brightness-file and sets it at the start (REQ-HOUSE-033).
+//! With the tick box on, a tap gives full brightness for 30 s
+//! (REQ-HOUSE-039).
 
 const std = @import("std");
 const linux = std.os.linux;
@@ -265,8 +267,13 @@ pub fn main(init: std.process.Init) !void {
             if (std.mem.eql(u8, which, "about")) m.screen = .about;
             if (std.mem.startsWith(u8, which, "brightness")) {
                 // "brightness:N": step N, 1 to 5 (the default is 4).
+                // "brightness:N:off": the tick box is off.
                 m.screen = .brightness;
-                if (std.mem.indexOfScalar(u8, which, ':')) |k| m.info.brightness = bright.parse(which[k + 1 ..]) orelse 4;
+                if (std.mem.indexOfScalar(u8, which, ':')) |k| {
+                    const a = which[k + 1 ..];
+                    m.info.brightness = if (bright.parse(a[0 .. std.mem.indexOfScalar(u8, a, ':') orelse a.len])) |v| v.step else 4;
+                }
+                m.info.boost = !std.mem.endsWith(u8, which, ":off");
             }
             menu.draw(&m, c);
         }
@@ -681,6 +688,9 @@ const Pointer = struct {
 
 const Slot = struct { id: i32 = -1, pos: [2]i32 = .{ 0, 0 } };
 
+/// A finger went down since the main loop last looked (REQ-HOUSE-039).
+var touched = false;
+
 /// What one read of a pointer saw, in screen pixels. A quick tap can give
 /// a down and an up in the same read: the down comes first.
 const Touch = struct { down: ?[2]i32 = null, move: ?[2]i32 = null, up: ?[2]i32 = null };
@@ -747,6 +757,7 @@ fn pollTouch(p: *Pointer, w: i32, h: i32) Touch {
                 if (p.btn and !p.was) {
                     p.press_id +%= 1;
                     t.down = at;
+                    touched = true;
                 } else if (!p.btn and p.was) {
                     t.up = at;
                 } else if (p.btn) t.move = at;
@@ -853,8 +864,8 @@ fn blitRect(fb: Fb, back: []const u32, r: [4]i32) void {
 }
 
 /// The settings menu, with what its rows and About show now.
-fn openMenu(src: *const Source, version: []const u8, step: u8, now_ms: i64) menu.Menu {
-    var info: menu.Info = .{ .brightness = step };
+fn openMenu(src: *const Source, version: []const u8, saved: bright.Saved, now_ms: i64) menu.Menu {
+    var info: menu.Info = .{ .brightness = saved.step, .boost = saved.boost };
     var un: linux.utsname = undefined;
     if (linux.errno(linux.uname(&un)) == .SUCCESS) info.name.set(std.mem.sliceTo(&un.nodename, 0));
     info.version.set(version);
@@ -877,45 +888,49 @@ fn blit(fb: Fb, back: []const u32) void {
 /// The pwm-backlight of the device tree (`utils/netthings/dts`).
 const backlight_dir = "/sys/class/backlight/backlight";
 
-/// The highest backlight value. 0 when there is no backlight (a PC).
-fn backlightMax() u32 {
-    var b: [16]u8 = undefined;
-    const t = readSmall(backlight_dir ++ "/max_brightness", &b) orelse return 0;
-    return std.fmt.parseInt(u32, t, 10) catch 0;
-}
+/// The backlight. It writes sysfs only when the value changes.
+const Backlight = struct {
+    /// The highest value. 0 when there is no backlight (a PC).
+    max: u32 = 0,
+    /// The value that this panel wrote last.
+    now: ?u32 = null,
 
-/// Set the backlight to `step` (1 to 5). Step 1 is not dark.
-fn setBrightness(step: u8) void {
-    const max = backlightMax();
-    if (max == 0) return;
-    var b: [16]u8 = undefined;
-    const t = std.fmt.bufPrint(&b, "{d}\n", .{bright.level(step, max)}) catch return;
-    if (!writeSmall(backlight_dir ++ "/brightness", t)) std.debug.print("house-panel: cannot set the backlight\n", .{});
-}
+    fn open() Backlight {
+        var b: [16]u8 = undefined;
+        const t = readSmall(backlight_dir ++ "/max_brightness", &b) orelse return .{};
+        return .{ .max = std.fmt.parseInt(u32, t, 10) catch 0 };
+    }
 
-/// The step at the start: the step in `path`, set on the backlight. With
-/// no file, the backlight stays as the kernel set it, and this gives its
-/// step.
-fn startBrightness(path: [:0]const u8) u8 {
-    var b: [16]u8 = undefined;
-    if (readSmall(path, &b)) |t| if (bright.parse(t)) |s| {
-        setBrightness(s);
-        std.debug.print("house-panel: brightness {d} from {s}\n", .{ s, path });
-        return s;
+    fn set(bl: *Backlight, v: u32) void {
+        if (bl.max == 0 or bl.now == v) return;
+        bl.now = v;
+        var b: [16]u8 = undefined;
+        const t = std.fmt.bufPrint(&b, "{d}\n", .{v}) catch return;
+        if (!writeSmall(backlight_dir ++ "/brightness", t)) std.debug.print("house-panel: cannot set the backlight\n", .{});
+    }
+};
+
+/// The settings at the start: the settings in `path`, and the step is set
+/// on the backlight. With no file, the backlight stays as the kernel set
+/// it, and this gives its step.
+fn startBrightness(path: [:0]const u8, bl: *Backlight) bright.Saved {
+    var b: [32]u8 = undefined;
+    if (readSmall(path, &b)) |t| if (bright.parse(t)) |v| {
+        bl.set(bright.level(v.step, bl.max));
+        std.debug.print("house-panel: brightness {d}, boost {}, from {s}\n", .{ v.step, v.boost, path });
+        return v;
     };
-    const max = backlightMax();
-    if (max == 0) return 4;
-    const now = readSmall(backlight_dir ++ "/brightness", &b) orelse return 4;
-    return bright.stepOf(std.fmt.parseInt(u32, now, 10) catch max, max);
+    if (bl.max == 0) return .{ .step = 4 };
+    const now = readSmall(backlight_dir ++ "/brightness", &b) orelse return .{ .step = 4 };
+    return .{ .step = bright.stepOf(std.fmt.parseInt(u32, now, 10) catch bl.max, bl.max) };
 }
 
-/// Keep `step` in `path`. Write /cfg (NAND) only when the step changes.
-fn keepBrightness(path: [:0]const u8, step: u8) void {
-    var b: [16]u8 = undefined;
-    if (readSmall(path, &b)) |t| if (bright.parse(t) == step) return;
-    var vb: [8]u8 = undefined;
-    const text = std.fmt.bufPrint(&vb, "{d}\n", .{step}) catch return;
-    if (writeAtomic(path, text)) std.debug.print("house-panel: brightness {d} in {s}\n", .{ step, path });
+/// Keep the settings in `path`. Write /cfg (NAND) only when they change.
+fn keepBrightness(path: [:0]const u8, saved: bright.Saved) void {
+    var b: [32]u8 = undefined;
+    if (readSmall(path, &b)) |t| if (bright.parse(t)) |old| if (std.meta.eql(old, saved)) return;
+    var vb: [32]u8 = undefined;
+    if (writeAtomic(path, bright.format(&vb, saved))) std.debug.print("house-panel: brightness {d}, boost {}, in {s}\n", .{ saved.step, saved.boost, path });
 }
 
 // ---- Snake: the best score of this tablet -------------------------------------
@@ -953,8 +968,11 @@ fn writeAtomic(path: [:0]const u8, data: []const u8) bool {
 
 fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_path: [:0]const u8, version: []const u8, best_file: [:0]const u8, flags_file: [:0]const u8, brightness_file: [:0]const u8) !void {
     const fb = try openFb(fb_path);
-    // The screen brightness that this tablet keeps (REQ-HOUSE-033).
-    var step_now = startBrightness(brightness_file);
+    // The screen brightness that this tablet keeps (REQ-HOUSE-033), and
+    // full brightness for 30 s after a tap (REQ-HOUSE-039).
+    var bl = Backlight.open();
+    var bright_now = startBrightness(brightness_file, &bl);
+    var boost: bright.Boost = .{ .on = bright_now.boost };
     const back = try gpa.alloc(u32, @intCast(view.W * view.H));
     const c: cv.Canvas = .{ .pixels = back, .width = view.W, .height = view.H, .stride = view.W };
 
@@ -1002,6 +1020,17 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
     var su_from_menu = false;
 
     while (true) {
+        // Any tap gives full brightness for 30 s, and the tap still does
+        // its normal action. On the Brightness screen the backlight shows
+        // the chosen step, so that a person can judge it.
+        {
+            const ms = nowMs();
+            if (touched) boost.tap(ms);
+            touched = false;
+            if (mn) |m| if (m.screen == .brightness) boost.stop();
+            bl.set(boost.backlight(bright_now.step, bl.max, ms));
+        }
+
         // Pong first: it skips the fetch, which can stop the loop for
         // seconds. The panel fetches when the game ends.
         if (game) |*g| {
@@ -1125,7 +1154,7 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
                     .close => {
                         su = null;
                         last_try = -1000; // fetch now: the network may be new
-                        if (su_from_menu) mn = openMenu(src, version, step_now, ms);
+                        if (su_from_menu) mn = openMenu(src, version, bright_now, ms);
                         su_from_menu = false;
                         break;
                     },
@@ -1158,6 +1187,9 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
         }
 
         if (mn) |*m| {
+            // A tap that starts on the Brightness screen gives no boost,
+            // also the tap on Close.
+            const judging = m.screen == .brightness;
             for (ptrs[0..nptr]) |*p| {
                 const t = pollTouch(p, view.W, view.H);
                 if (t.down) |d| m.press(d[0], d[1], ms);
@@ -1190,13 +1222,18 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
                         std.debug.print("house-panel: snake\n", .{});
                         break;
                     },
-                    .brightness => keepBrightness(brightness_file, m.info.brightness),
+                    .brightness, .boost => keepBrightness(brightness_file, .{ .step = m.info.brightness, .boost = m.info.boost }),
                 };
                 // A finger on the brightness boxes sets the step at once.
-                if (mn) |m1| if (m1.info.brightness != step_now) {
-                    step_now = m1.info.brightness;
-                    setBrightness(step_now);
-                };
+                if (mn) |m1| {
+                    bright_now = .{ .step = m1.info.brightness, .boost = m1.info.boost };
+                    boost.on = bright_now.boost;
+                    if (judging or m1.screen == .brightness) {
+                        boost.stop();
+                        touched = false;
+                        bl.set(bright.level(bright_now.step, bl.max));
+                    }
+                }
             }
             if (mn) |*m2| {
                 if (m2.idle(ms)) {
@@ -1214,7 +1251,7 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
 
         if (press_ms) |p0| if (ms - p0 >= long_press_ms) {
             press_ms = null;
-            mn = openMenu(src, version, step_now, ms);
+            mn = openMenu(src, version, bright_now, ms);
             std.debug.print("house-panel: long press: menu\n", .{});
             continue;
         };
@@ -1236,7 +1273,7 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
             if (view.hitCog(t[0], t[1])) {
                 // The cog opens the settings menu (REQ-HOUSE-018,
                 // REQ-HOUSE-019).
-                mn = openMenu(src, version, step_now, ms);
+                mn = openMenu(src, version, bright_now, ms);
                 std.debug.print("house-panel: cog: menu\n", .{});
                 continue;
             }

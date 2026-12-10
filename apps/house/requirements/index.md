@@ -38,6 +38,7 @@
 | [`REQ-HOUSE-031`](house.md#req-house-031--the-panel-reads-its-flags-at-the-start-and-each-hour) | The panel reads its flags at the start and each hour | active | functional | P2 | sean |
 | [`REQ-HOUSE-032`](house.md#req-house-032--the-panel-shows-where-the-sensor-pairing-button-is) | The panel shows where the sensor pairing button is | active | functional | P2 | sean |
 | [`REQ-HOUSE-033`](house.md#req-house-033--the-panel-sets-the-screen-brightness-in-5-steps) | The panel sets the screen brightness in 5 steps | active | functional | P2 | sean |
+| [`REQ-HOUSE-039`](house.md#req-house-039--the-panel-goes-to-full-brightness-for-30-s-after-a-tap) | The panel goes to full brightness for 30 s after a tap | active | functional | P1 | sean |
 
 ## Dependency graph
 
@@ -76,6 +77,7 @@ graph TD
   REQ_HOUSE_031["REQ-HOUSE-031<br/>The panel reads its flags at the start and each hour"]
   REQ_HOUSE_032["REQ-HOUSE-032<br/>The panel shows where the sensor pairing button is"]
   REQ_HOUSE_033["REQ-HOUSE-033<br/>The panel sets the screen brightness in 5 steps"]
+  REQ_HOUSE_039["REQ-HOUSE-039<br/>The panel goes to full brightness for 30 s after a tap"]
   REQ_NETTHINGS_012["REQ-NETTHINGS-012<br/>The tablet can forget its Wi-Fi network"]
   REQ_NETTHINGS_013["REQ-NETTHINGS-013<br/>Only a signed tag release updates the tablets"]
   REQ_NETTHINGS_018["REQ-NETTHINGS-018<br/>Each update check sends the tablet id and version"]
@@ -107,6 +109,7 @@ graph TD
   REQ_HOUSE_031 -->|depends-on| REQ_HOUSE_030
   REQ_HOUSE_032 -->|depends-on| REQ_HOUSE_021
   REQ_HOUSE_033 -->|depends-on| REQ_HOUSE_019
+  REQ_HOUSE_039 -->|depends-on| REQ_HOUSE_033
 ```
 
 ## Derived reverse links
@@ -124,3 +127,4 @@ graph TD
 - `REQ-HOUSE-028` — required-by REQ-HOUSE-029
 - `REQ-HOUSE-029` — required-by REQ-HOUSE-030
 - `REQ-HOUSE-030` — required-by REQ-HOUSE-031
+- `REQ-HOUSE-033` — required-by REQ-HOUSE-039
