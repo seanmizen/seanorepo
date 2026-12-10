@@ -1,0 +1,7 @@
+.{
+    .name = .mdnsd_nt,
+    .version = "0.0.1",
+    .fingerprint = 0xa20b0c153a6be630,
+    .minimum_zig_version = "0.17.0",
+    .paths = .{ "build.zig", "build.zig.zon", "src" },
+}

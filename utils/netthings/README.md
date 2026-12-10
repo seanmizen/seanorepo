@@ -407,6 +407,38 @@ keeps the step in `/cfg/panel-brightness` and sets it at the start.
 - **The rtl8xxxu driver finds no networks after its first load.** `init`
   loads it again, with `dma_aggregation=1`.
 
+## Find a tablet (mDNS)
+
+Each tablet answers mDNS for two names (REQ-NETTHINGS-005):
+
+- `<name>.local` (for example `netthings-aaaa.local`), with `_ssh._tcp`.
+  Sean uses this name.
+- `wall-tablet.local`, with `_http._tcp` on port 80. Neighbours use this
+  name. The tablet announces `_http._tcp` only while a program listens on
+  TCP port 80, so a browser finds no service before the tablet has a web
+  page.
+
+The responder is `mdnsd-nt`, a static Zig program.
+
+```bash
+ssh root@netthings-aaaa.local     # macOS, Linux with avahi/nss-mdns, Windows 10+
+dns-sd -B _ssh._tcp               # macOS: list the tablets
+avahi-browse -rt _ssh._tcp        # Linux: list the tablets, with addresses
+avahi-browse -rt _http._tcp       # Linux: list the tablet web pages
+```
+
+Each name probes by itself (REQ-NETTHINGS-020). If an other device has a name, the tablet uses
+`<name>-2` (then `-3`, and so on) for that name only. Two tablets on one
+network are `wall-tablet.local` and `wall-tablet-2.local`. The names in use
+are in `/tmp/mdns-names` on the tablet, one line for each name that passed
+its probes: `<name> <name in use>`, for example `wall-tablet wall-tablet-2`.
+The panel can read this file to show the real name. The log is
+`/tmp/mdns.log`. From a second tablet, `mdnsd-nt -q <name>.local` and
+`mdnsd-nt -b _ssh._tcp` send one question and show the answers.
+
+WSL in NAT mode gets no mDNS. From WSL, use the Windows side
+(`ssh.exe root@<name>.local`) or the address.
+
 ## Files
 
 | Path | Content |
@@ -422,6 +454,7 @@ keeps the step in `/cfg/panel-brightness` and sets it at the start.
 | `dts/` | The device tree: `netthings.dts` (the board) and `nand.dtsi` (the NAND) |
 | `initramfs/` | `init`, the installer (`nt-install`), `nt-promote`, `nt-bootscr`, `nt-update`, `wifi-apply`, `wifi-forget` |
 | `bootmapd-nt/` | The boot screen's step boxes (uses `utils/bootmap`) |
+| `mdnsd-nt/` | The mDNS responder (REQ-NETTHINGS-005) |
 | `tools/` | The touch firmware, the WSL USB catcher, the udev rules, the PC test of `nt-update` |
 | `requirements/` | REQ-NETTHINGS |
 

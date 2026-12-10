@@ -335,3 +335,48 @@ settings on its NAND. One script installs a tablet from a PC.
 - **Verification:** Test — `utils/netthings/tools/test-nt-update.sh`
   (check-in)
 - **Relations:** refines REQ-NETTHINGS-015
+
+## REQ-NETTHINGS-005 — Each tablet answers mDNS for its name, with a static responder
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1303
+- **Type:** functional
+- **Priority:** P2
+- **Statement:** The netthings tablet shall answer mDNS for
+  `<its name>.local` with `_ssh._tcp`, and for `wall-tablet.local` with
+  `_http._tcp` while a program listens on TCP port 80, from one static
+  program with no libc.
+- **Rationale:** The router gives the DHCP name to nobody, so a person can
+  find a tablet only by its address. Sean uses the tablet name.
+  Neighbours use `wall-tablet.local` (Sean's decision). `_http._tcp` waits
+  for a listener on port 80, so the tablet announces no web page that does
+  not answer. The initramfs has no avahi and no libc, so the responder
+  must be small and static.
+- **Verification:**
+  - Test — `utils/netthings/mdnsd-nt/src/main.zig` › "the tablet answers for its name and for wall-tablet (REQ-NETTHINGS-005)"
+  - Test — `utils/netthings/mdnsd-nt/src/main.zig` › "the tablet announces _http._tcp only while port 80 listens (REQ-NETTHINGS-005)"
+  - Demonstration — `mdnsd-nt -b _ssh._tcp` from a second tablet
+- **Relations:** refines REQ-NETTHINGS-003
+
+## REQ-NETTHINGS-020 — A tablet takes a free mDNS name when an other device has its name
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1303
+- **Type:** functional
+- **Priority:** P2
+- **Statement:** When an other device has one of the mDNS names of the
+  netthings tablet, the tablet shall use the next free name for it
+  (`<name>-2`, `<name>-3`, ...), keep its other names, and write the names
+  in use to `/tmp/mdns-names`.
+- **Rationale:** Each tablet answers to `wall-tablet.local`, so a second
+  tablet on one network must take `wall-tablet-2.local`, and must keep its
+  own tablet name. The panel reads `/tmp/mdns-names` to show the real name
+  on its QR and About screens. The file has only the names that passed
+  their probes.
+- **Verification:**
+  - Test — `utils/netthings/mdnsd-nt/src/main.zig` › "a second tablet takes wall-tablet-2 and keeps its own name (REQ-NETTHINGS-020)"
+  - Test — `utils/netthings/mdnsd-nt/src/main.zig` › "a third tablet takes wall-tablet-3 (REQ-NETTHINGS-020)"
+  - Test — `utils/netthings/mdnsd-nt/src/main.zig` › "two tablets probe wall-tablet at the same time: the larger address keeps it (REQ-NETTHINGS-020)"
+- **Relations:** refines REQ-NETTHINGS-005
