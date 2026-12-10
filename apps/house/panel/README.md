@@ -15,6 +15,11 @@ same `view.zig` as WebAssembly, so both show the same pixels.
 | `src/setup.zig` | The Wi-Fi setup screens. |
 | `src/menu.zig` | The settings menu and the About screen. |
 | `src/brightness.zig` | The screen brightness steps and their screen. |
+| `src/web.zig` | The tablet's web page: a small HTTP server on its own thread. |
+| `src/web_page.html` | The page that `web.zig` serves. |
+| `src/history.zig` | The sensor history interface, a fake history, and the CSV. |
+| `src/phone.zig` | The "Open on your phone" screen: the QR code of the page. |
+| `src/qr.zig` | A small QR code encoder (byte mode, level M, versions 1 to 5). |
 | `src/pong.zig` | Pong for two players. |
 | `src/snake.zig` | Snake for one player, with the best score of the tablet. |
 | `src/flags.zig` | The flags of this tablet, from `/api/house/netthings/config`. |
@@ -25,6 +30,7 @@ same `view.zig` as WebAssembly, so both show the same pixels.
 | `src/sensor_guide_art.*` | The frames of the guide, made by `tools/svg2zig.mjs` from `art/`. Do not edit. |
 | `src/main.zig` | The tablet: fetch, framebuffer, touch, the main loop. |
 | `src/wasm.zig` | The web page: the view as WebAssembly exports. |
+| `tools/gzip.zig` | Makes the gzip of the wasm that the tablet binary embeds. |
 
 Fonts and icons are SIL OFL 1.1 (`fonts/LICENSE.txt`, `icons/wi/LICENSE.txt`).
 The fonts are the Terminus Bold sizes 16, 20, 24, 28 and 32 from the Debian
@@ -39,7 +45,7 @@ Zig 0.17.0 (`build.zig.zon`).
 zig build                                  # zig-out/bin/house-panel (this machine)
 zig build -Dtarget=arm-linux-musleabihf -Dcpu=cortex_a7 -Doptimize=small   # the tablet
 zig build wasm -Doptimize=small            # zig-out/web/house-panel.wasm
-zig build test                             # the tests of view, setup, menu, pong, snake, flags, sensor_guide, brightness and the sensors
+zig build test                             # the tests of view, setup, menu, pong, snake, flags, sensor_guide, brightness, the sensors, qr, phone, history and web
 zig-out/bin/house-panel --png out.png --url http://127.0.0.1:4131/api/house/public
 zig-out/bin/house-panel --png out.png --auto --page 2 --url ...  # the auto button on, the third metric
 zig-out/bin/house-panel --png out.png --version v0.1.0 --url ...  # the version line under the status
@@ -50,6 +56,8 @@ zig-out/bin/house-panel --png out.png --screen games      # the Games screen
 zig-out/bin/house-panel --png out.png --screen about --version v0.1.0  # About
 zig-out/bin/house-panel --png out.png --screen brightness:2  # the brightness screen at step 2 (1 to 5)
 zig-out/bin/house-panel --png out.png --screen brightness:2:off  # the same, with the tick box off
+zig-out/bin/house-panel --png out.png --screen phone      # "Open on your phone", with the address 192.0.2.10
+zig-out/bin/house-panel --serve-demo --http-port 8089 --url http://127.0.0.1:4131/api/house/public  # only the web page, with made-up sensors
 zig-out/bin/house-panel --png out.png --screen pong       # a Pong frame, in play
 zig-out/bin/house-panel --png out.png --screen pong-start # Pong before the first touch
 zig-out/bin/house-panel --png out.png --screen snake      # a Snake frame, in play
@@ -93,8 +101,8 @@ bottom right. To add a flag, see the comment at the top of `src/flags.zig`.
 
 ## Settings menu
 
-The menu has one row for each item: Wi-Fi, Brightness, Sensors, About
-and Games.
+The menu has one row for each item: Wi-Fi, Brightness, Sensors, Open
+on your phone, About and Games.
 Games is the last row. It opens the Games screen, with Pong and Snake. To
 add an item, add one line to `entries` (see the comment at the top of
 `src/menu.zig`). The menu goes back to the panel after 2 minutes with no
@@ -105,6 +113,53 @@ When the rows do not fit on the screen, a finger drag scrolls them
 high, so the screen shows 5.4 rows: the cut row at the bottom shows that
 there are more rows. A thin scrollbar at the right edge shows the place
 and the length of the part on the screen.
+
+## The tablet's web page
+
+The tablet serves a web page on port 80 (REQ-HOUSE-040), for a phone or
+a laptop on the same home Wi-Fi: `http://wall-tablet.local/` or
+`http://<address>/`. Anyone on the home Wi-Fi can open it. It has no
+access code.
+
+| Path | What it gives |
+|---|---|
+| `/` | The page: the live view, the downloads, and one sentence about "Not secure". |
+| `/house-panel.wasm` | The view (`src/wasm.zig`), gzip. The binary embeds it (about 70 KB). |
+| `/api/view` | The dashboard JSON that the panel drew last. `X-Data-Age` gives its age in seconds. |
+| `/sensors.csv` | All readings of all sensors: `sensor,time,temperature_c,humidity_pct`. |
+| `/sensors/<id>.csv` | All readings of one sensor: `time,temperature_c,humidity_pct`. |
+
+The times are UTC ISO 8601 (REQ-HOUSE-041). The page gets everything from
+the tablet, and nothing goes to the house server (REQ-HOUSE-043).
+
+The server runs on its own thread, so it never stops the drawing. The
+main loop blocks for seconds in each fetch, so a server in the main loop
+would not answer during a fetch. The thread serves one connection at a
+time. Each wait has a limit of 5 s, and each connection a limit of 2
+minutes. `--http-port N` sets the port. 0 means no web page.
+
+To add a route, give `Site.routes` a `web.Route`. The server checks the
+added routes first. A route gets the request body (at most 16 KB).
+
+The sensor history comes through `history.History`: list the sensors, and
+read the readings of one sensor with a time cursor. The panel gives
+`sensors.Share`: a copy of the sensor store that the main loop puts after
+each change (a reading, a pairing, a label, a remove, an import, a
+delete). The web thread reads only the copy, behind a lock. The CSV has
+one row for each 15-minute bucket with a value, at the start time of the
+bucket: the 48 hours that the tablet keeps (REQ-HOUSE-038). The id in
+`/sensors/<id>.csv` is the sensor id (12 hex digits).
+
+Two servers, two ports: the web page is on port 80, on its own thread.
+The sensors send their readings to port 8780 (REQ-HOUSE-036), and the
+main loop takes them. The Shelly webhooks have port 8780 in their URL, so
+a change of the web page port does not touch the sensors.
+
+The settings menu has "Open on your phone" (REQ-HOUSE-042). It shows a QR
+code of `http://<address>/`, because many Android phones do not open
+`.local` names. Under the code are the `.local` name and the address. The
+name comes from `/tmp/mdns-names` (or `/tmp/mdns-name`), which the mDNS
+responder writes. With no file, the name is `wall-tablet.local`.
 
 ## Brightness
 

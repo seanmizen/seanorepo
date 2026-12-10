@@ -8,6 +8,7 @@
 //!    full brightness after a tap (brightness.zig).
 //! 4. games: one row for each game (Pong, Snake). The last row of the list
 //!    opens it.
+//! 5. phone: a QR code of the tablet's web page (phone.zig).
 //!
 //! This file has no I/O: main.zig reads the files, gives the touch events
 //! to Menu, and opens the screen that each item names. So --png can draw
@@ -28,6 +29,7 @@ const cv = @import("canvas.zig");
 const fonts = @import("fonts.zig");
 const ui = @import("setup.zig");
 const bright = @import("brightness.zig");
+const phone = @import("phone.zig");
 
 const Canvas = cv.Canvas;
 const Rect = ui.Rect;
@@ -51,7 +53,7 @@ const ACCENT: u32 = 0x4fb3ff;
 /// backlight to Info.brightness. `boost`: a tap changed the tick box
 /// (Info.boost). main.zig keeps it in /cfg.
 pub const Action = enum { none, close, wifi, sensors, pong, snake, brightness, boost };
-pub const Screen = enum { list, about, brightness, games };
+pub const Screen = enum { list, about, brightness, games, phone };
 
 /// Where a row goes: a screen of this file, or an action for main.zig.
 pub const Go = union(enum) { screen: Screen, action: Action };
@@ -66,8 +68,10 @@ pub const entries = [_]Entry{
     // One row for Add, Change label and Remove: the Sensors screen has
     // them (sensor_screen.zig, REQ-HOUSE-037).
     .{ .title = "Sensors", .hint = "Add, change or remove a sensor", .go = .{ .action = .sensors } },
-    // New rows go here, one line each: "Open on your phone" next. Device pairing and "Add smart meter" (trains-only
-    // mode, Info.trains_only) come later.
+    // The tablet's web page as a QR code (phone.zig, REQ-HOUSE-042).
+    .{ .title = "Open on your phone", .hint = "See this screen and download the readings on your phone", .go = .{ .screen = .phone } },
+    // New rows go here, one line each. Device pairing and "Add smart
+    // meter" (trains-only mode, Info.trains_only) come later.
     .{ .title = "About", .hint = "Name, version and address", .go = .{ .screen = .about } },
     // Games is always the last row. Its hint names each game in `games`.
     .{ .title = "Games", .hint = "Pong, Snake", .go = .{ .screen = .games } },
@@ -85,7 +89,7 @@ pub const demo_entries = [_]Entry{
     entries[0],
     entries[1],
     entries[2],
-    .{ .title = "Open on your phone", .hint = "Scan a code to open this page", .go = .{ .action = .none } },
+    entries[3],
     .{ .title = "Device pairing", .hint = "Pair this tablet", .go = .{ .action = .none } },
     entries[entries.len - 2],
     entries[entries.len - 1],
@@ -144,6 +148,8 @@ pub const Info = struct {
     brightness: u8 = 4,
     /// Full brightness for 30 s after a tap (REQ-HOUSE-039).
     boost: bool = true,
+    /// The `.local` name of the web page (REQ-HOUSE-042).
+    local_name: Text = .{},
 };
 
 pub const Menu = struct {
@@ -179,7 +185,7 @@ pub const Menu = struct {
         return switch (m.screen) {
             .list => m.list,
             .games => &games,
-            .about, .brightness => &.{},
+            .about, .brightness, .phone => &.{},
         };
     }
 
@@ -255,7 +261,7 @@ pub const Menu = struct {
                     },
                 };
             },
-            .about => {
+            .about, .phone => {
                 if (hit_close.has(d) and hit_close.has(up)) m.goTo(.list);
                 return .none;
             },
@@ -315,6 +321,12 @@ pub fn draw(m: *const Menu, c: Canvas) void {
             ui.button(c, ui.btn_close, "Close", TEXT, m.isDown(hit_close));
             const p = if (m.down) |d| (if (hit_close.has(d)) null else bright.stepAt(m.at)) else null;
             bright.draw(c, m.info.brightness, p, m.info.boost, m.isDown(bright.tick_row));
+        },
+        .phone => {
+            ui.header(c, "Open on your phone");
+            ui.button(c, ui.btn_close, "Close", TEXT, m.isDown(hit_close));
+            const name = if (m.info.local_name.len > 0) m.info.local_name.get() else phone.default_name;
+            phone.draw(c, m.info.ip.get(), name);
         },
     }
 }
@@ -611,4 +623,14 @@ test "menu: the tick box turns the boost off and on" {
     m.press(t.x + 30, t.y + 30, 0);
     try std.testing.expectEqual(Action.none, m.release(t.x + 30, 20, 0));
     try std.testing.expect(m.info.boost);
+}
+
+test "menu: Open on your phone shows the code, Close goes back" {
+    var m = Menu.open(.{}, 0);
+    try std.testing.expectEqual(Action.none, tap(&m, 300, rowMid(indexOf(&entries, "Open on your phone"))));
+    try std.testing.expect(m.screen == .phone);
+    try std.testing.expectEqual(Action.none, tap(&m, 400, 300));
+    try std.testing.expect(m.screen == .phone);
+    try std.testing.expectEqual(Action.none, tap(&m, 760, 20));
+    try std.testing.expect(m.screen == .list);
 }

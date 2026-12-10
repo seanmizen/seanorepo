@@ -19,6 +19,7 @@
 
 const std = @import("std");
 const model = @import("model.zig");
+const hist = @import("history.zig");
 
 /// The default name of a new sensor.
 pub const default_name = "Kitchen";
@@ -380,6 +381,74 @@ fn tenths(v: ?f32) i16 {
 fn fromTenths(v: i16) ?f32 {
     return if (v == none) null else @as(f32, @floatFromInt(v)) / 10;
 }
+
+// ---- the web page (REQ-HOUSE-041) ----------------------------------------------
+
+/// A copy of the store for the web server, which runs on its own thread.
+/// The main loop puts a new copy after each change (`put`). The server
+/// reads only the copy, behind a lock that each side holds for a copy or
+/// one read.
+pub const Share = struct {
+    lock: std.atomic.Mutex = .unlocked,
+    store: Store = .{},
+
+    fn acquire(sh: *Share) void {
+        while (!sh.lock.tryLock()) std.Thread.yield() catch {};
+    }
+
+    pub fn put(sh: *Share, s: *const Store) void {
+        sh.acquire();
+        defer sh.lock.unlock();
+        sh.store.n = s.n;
+        @memcpy(sh.store.items[0..s.n], s.items[0..s.n]);
+        @memcpy(sh.store.hist[0..s.n], s.hist[0..s.n]);
+    }
+
+    /// The history of the web page: one reading for each 15-minute bucket
+    /// with a value, at the start time of the bucket.
+    pub fn history(sh: *Share) hist.History {
+        return .{ .ptr = sh, .vtable = &.{ .count = count, .sensor = sensorFn, .read = read } };
+    }
+
+    fn count(ptr: *anyopaque) usize {
+        const sh: *Share = @ptrCast(@alignCast(ptr));
+        sh.acquire();
+        defer sh.lock.unlock();
+        return sh.store.n;
+    }
+
+    fn sensorFn(ptr: *anyopaque, i: usize, out: *hist.Sensor) bool {
+        const sh: *Share = @ptrCast(@alignCast(ptr));
+        sh.acquire();
+        defer sh.lock.unlock();
+        if (i >= sh.store.n) return false;
+        const x = &sh.store.items[i];
+        out.* = hist.Sensor.init(&x.id, x.name.get());
+        return true;
+    }
+
+    fn read(ptr: *anyopaque, id: []const u8, after_t: i64, out: []hist.Reading) usize {
+        const sh: *Share = @ptrCast(@alignCast(ptr));
+        const pid = parseId(id) orelse return 0;
+        sh.acquire();
+        defer sh.lock.unlock();
+        const i = sh.store.find(pid) orelse return 0;
+        const h = &sh.store.hist[i];
+        var n: usize = 0;
+        var b = h.newest - @as(i64, n_buckets) + 1;
+        while (b <= h.newest and n < out.len) : (b += 1) {
+            const t = b * bucket_s;
+            if (t <= after_t) continue;
+            const sl = History.slot(b);
+            const tc = fromTenths(h.t[sl]);
+            const rh = fromTenths(h.h[sl]);
+            if (tc == null and rh == null) continue;
+            out[n] = .{ .t = t, .temp_c = tc, .hum_pct = rh };
+            n += 1;
+        }
+        return n;
+    }
+};
 
 /// The developer import: named series of points [Unix seconds, value].
 pub const ImportDoc = struct {
@@ -1026,4 +1095,34 @@ test "store: delete all readings, the sensors stay" {
     var out: [4]?f64 = undefined;
     s.hist[0].series(.t, 1_800_000_000, 0, &out);
     for (out) |o| try testing.expectEqual(@as(?f64, null), o);
+}
+
+test "share: the web page reads a copy of the store, in chunks, oldest first" {
+    var s: Store = .{};
+    _ = s.add(id_a, "Kitchen", "10.0.0.5");
+    const t0: i64 = 1_800_000_000;
+    // Made-up values, one each 15 minutes.
+    for (0..5) |k| s.record(0, .{ .t = 20 + @as(f32, @floatFromInt(k)), .h = 50 }, t0 + @as(i64, @intCast(k)) * bucket_s, "10.0.0.9");
+    var sh: Share = .{};
+    sh.put(&s);
+    const h = sh.history();
+    try testing.expectEqual(@as(usize, 1), h.count());
+    var x: hist.Sensor = .{};
+    try testing.expect(h.sensor(0, &x));
+    try testing.expectEqualStrings("a8032ab636ec", x.id());
+    try testing.expectEqualStrings("Kitchen", x.name());
+    var out: [3]hist.Reading = undefined;
+    try testing.expectEqual(@as(usize, 3), h.read("a8032ab636ec", 0, &out));
+    try testing.expectEqual(t0, out[0].t);
+    try testing.expectEqual(@as(?f32, 20), out[0].temp_c);
+    const n = h.read("a8032ab636ec", out[2].t, &out);
+    try testing.expectEqual(@as(usize, 2), n);
+    try testing.expectEqual(@as(?f32, 24), out[1].temp_c);
+    try testing.expectEqual(@as(usize, 0), h.read("a8032ab636ec", out[1].t, &out));
+    try testing.expectEqual(@as(usize, 0), h.read("nothere", 0, &out));
+    // A change in the store shows only after the next put.
+    s.clearHistory();
+    try testing.expectEqual(@as(usize, 3), h.read("a8032ab636ec", 0, &out));
+    sh.put(&s);
+    try testing.expectEqual(@as(usize, 0), h.read("a8032ab636ec", 0, &out));
 }
