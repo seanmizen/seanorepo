@@ -23,6 +23,9 @@ same `view.zig` as WebAssembly, so both show the same pixels.
 | `src/wasm.zig` | The web page: the view as WebAssembly exports. |
 
 Fonts and icons are SIL OFL 1.1 (`fonts/LICENSE.txt`, `icons/wi/LICENSE.txt`).
+The fonts are the Terminus Bold sizes 16, 20, 24, 28 and 32 from the Debian
+package `console-setup-linux`. To make `src/fonts.zig` again:
+`python3 tools/psf2zig.py fonts/*.psf > src/fonts.zig`.
 
 ## Build
 
