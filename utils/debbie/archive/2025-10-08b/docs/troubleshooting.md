@@ -39,7 +39,7 @@ Zero connectors confirms 1033.
 debbie is dual-homed on a single `/24`:
 
 ```
-enx9cebe84aa579  UP   192.168.1.6/24     USB ethernet, static
+enx000000000001  UP   192.168.1.6/24     USB ethernet, static
 wlp1s0           UP   192.168.1.103/24   wifi
 ```
 
@@ -79,8 +79,8 @@ Two NICs on one subnet means either interface will answer ARP for either
 address, so a remote host sees both IPs sharing one MAC:
 
 ```
-debbie.mynet (192.168.1.6)  at 48:45:20:40:e4:e9
-             (192.168.1.103) at 48:45:20:40:e4:e9   # same MAC, different NIC
+debbie.mynet (192.168.1.6)  at 00:00:00:00:00:02
+             (192.168.1.103) at 00:00:00:00:00:02   # same MAC, different NIC
 ```
 
 `postinstall.sh` installs `/etc/sysctl.d/10-debbie-arp.conf` with

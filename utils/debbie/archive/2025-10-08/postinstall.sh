@@ -14,7 +14,7 @@ if [ -z "${SERVER:-}" ]; then
     ETH_MAC=$(ip link show | grep -A1 "state UP" | grep "link/ether" | awk '{print $2}' | head -n1 | tr '[:lower:]' '[:upper:]' || true)
     WIFI_MAC=$(ip link show | grep -A1 "wlan" | grep "link/ether" | awk '{print $2}' | head -n1 | tr '[:lower:]' '[:upper:]' || true)
     
-    if [ "$ETH_MAC" = "9C:EB:E8:4A:A5:79" ] || [ "$WIFI_MAC" = "48:45:20:40:E4:E9" ]; then
+    if [ "$ETH_MAC" = "00:00:00:00:00:01" ] || [ "$WIFI_MAC" = "00:00:00:00:00:02" ]; then
         SERVER="debbie"
     else
         # Default to trixie for new servers
@@ -97,11 +97,11 @@ echo "Creating static NM profiles for $SERVER" | tee -a "$LOG"
 
 if [ "$SERVER" = "debbie" ]; then
     # Debbie configuration (MAC-based)
-    # Ethernet — MAC 9C:EB:E8:4A:A5:79 → 192.168.1.6
+    # Ethernet — MAC 00:00:00:00:00:01 → 192.168.1.6
     if ! nmcli -g NAME connection | grep -q '^static-ethernet$'; then
         sudo nmcli connection add type ethernet con-name static-ethernet \
             connection.interface-name "*" \
-            802-3-ethernet.mac-address 9C:EB:E8:4A:A5:79 \
+            802-3-ethernet.mac-address 00:00:00:00:00:01 \
             ipv4.method manual \
             ipv4.addresses 192.168.1.6/24 \
             ipv4.gateway 192.168.1.1 \
@@ -109,12 +109,12 @@ if [ "$SERVER" = "debbie" ]; then
             autoconnect yes
     fi
 
-    # Wi-Fi — MAC 48:45:20:40:E4:E9, SSID mojodojo → 192.168.1.7
+    # Wi-Fi — MAC 00:00:00:00:00:02, SSID example-net → 192.168.1.7
     if ! nmcli -g NAME connection | grep -q '^static-wifi$'; then
         sudo nmcli connection add type wifi con-name static-wifi \
             connection.interface-name "*" \
-            802-11-wireless.ssid "mojodojo" \
-            802-11-wireless.mac-address 48:45:20:40:E4:E9 \
+            802-11-wireless.ssid "example-net" \
+            802-11-wireless.mac-address 00:00:00:00:00:02 \
             wifi-sec.key-mgmt wpa-psk wifi-sec.psk "casahouse" \
             ipv4.method manual \
             ipv4.addresses 192.168.1.7/24 \

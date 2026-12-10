@@ -105,8 +105,8 @@ only, give `--chip`.
 
 | Name | Part | ID | Page + OOB | Block | ECC (bits / 1024 B) | Tablets |
 |---|---|---|---|---|---|---|
-| cbada | Micron MT29F32G08CBADA, 20 nm | 2c 44 44 4b a9 | 8192 + 744 | 2 MiB | 40 | tablet 2 (netthings-065d) |
-| cbaca | Micron MT29F32G08CBACA, 25 nm | 2c 68 04 4a a9 | 4096 + 224 | 1 MiB | 28 | the neighbour's tablet (netthings-8dc7) |
+| cbada | Micron MT29F32G08CBADA, 20 nm | 2c 44 44 4b a9 | 8192 + 744 | 2 MiB | 40 | tablet 2 |
+| cbaca | Micron MT29F32G08CBACA, 25 nm | 2c 68 04 4a a9 | 4096 + 224 | 1 MiB | 28 | tablet 3 |
 
 Each chip has its own SPL and U-Boot (`out/uboot/<chip>/`). The SPL has
 the page geometry built in. U-Boot proper has the ECC in its device tree,
@@ -208,7 +208,7 @@ count starts at 0. `update.sh HOST` does this over SSH, then waits for the
 trial boot and shows the promote:
 
 ```bash
-./update.sh netthings-065d.local     # or the address
+./update.sh netthings-aaaa.local     # or the address
 ```
 
 The tablet also gets updates by itself (see "Updates the tablet gets by

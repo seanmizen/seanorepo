@@ -15,6 +15,20 @@ backlog -> ready -> in-progress -> in-review -> merged (the issue auto-closes)
 The labels track the state. Keep at most 3-5 issues `in-progress` at once, so
 parallel agents do not conflict.
 
+## Before you post
+
+The repo is public. Before `gh issue create`, `gh pr create` or a comment,
+check the body:
+
+```bash
+scripts/privacy-check.sh --stdin < body.md
+```
+
+Exit 1 gives the line numbers that look like home details (a Wi-Fi name, a
+MAC address, a tablet id, precise coordinates, a flat number). Remove them,
+then post. The same script runs on each commit (`.husky/pre-commit`) and on
+each PR in CI.
+
 ## 1. Create an issue
 
 Match the form in `.github/ISSUE_TEMPLATE/`: `feature.yml`, `bug.yml` or

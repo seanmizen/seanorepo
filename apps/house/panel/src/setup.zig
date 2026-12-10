@@ -810,16 +810,16 @@ fn drawResult(s: *const Setup, c: Canvas) void {
 
 test "scan: one entry per name, strongest first, escapes decoded" {
     var s: Setup = .{};
-    s.setScan("BSS 7c:39:53:d0:ed:67(on wlan0) -- associated\n" ++
-        "\tsignal: -45.00 dBm\n\tSSID: mojodojo\n\tRSN:\t * Version: 1\n" ++
+    s.setScan("BSS 00:00:00:00:00:01(on wlan0) -- associated\n" ++
+        "\tsignal: -45.00 dBm\n\tSSID: example-net\n\tRSN:\t * Version: 1\n" ++
         "BSS 11:22:33:44:55:66(on wlan0)\n" ++
         "\tsignal: -80.00 dBm\n\tSSID: cafe\\x20wifi\n\tcapability: ESS ShortSlotTime (0x0401)\n" ++
-        "BSS 7c:39:53:d0:ed:68(on wlan0)\n" ++
-        "\tsignal: -40.00 dBm\n\tSSID: mojodojo\n\tcapability: ESS Privacy (0x0411)\n" ++
+        "BSS 00:00:00:00:00:02(on wlan0)\n" ++
+        "\tsignal: -40.00 dBm\n\tSSID: example-net\n\tcapability: ESS Privacy (0x0411)\n" ++
         "BSS aa:bb:cc:dd:ee:ff(on wlan0)\n" ++
         "\tsignal: -50.00 dBm\n\tSSID: \n");
     try std.testing.expectEqual(@as(usize, 2), s.n);
-    try std.testing.expectEqualStrings("mojodojo", s.nets[0].name());
+    try std.testing.expectEqualStrings("example-net", s.nets[0].name());
     try std.testing.expectEqual(@as(i32, -40), s.nets[0].signal);
     try std.testing.expect(s.nets[0].secure);
     try std.testing.expectEqualStrings("cafe wifi", s.nets[1].name());

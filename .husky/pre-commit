@@ -1,0 +1,3 @@
+# Block home details (Wi-Fi names, MAC addresses, precise coordinates) in
+# the staged lines. See scripts/privacy-check.sh.
+bash scripts/privacy-check.sh

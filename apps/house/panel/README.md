@@ -42,7 +42,7 @@ zig-out/bin/house-panel --png out.png --screen snake      # a Snake frame, in pl
 zig-out/bin/house-panel --png out.png --screen snake-start # Snake before the first touch
 zig-out/bin/house-panel --png out.png --screen snake-over # the game-over screen, with the top 10
 zig-out/bin/house-panel --png out.png --setup list        # a Wi-Fi setup screen
-zig-out/bin/house-panel --png out.png --setup forget      # "Forget mojodojo?"
+zig-out/bin/house-panel --png out.png --setup forget      # "Forget example-net?"
 zig-out/bin/house-panel --png out.png --setup list-away   # the saved network is not in range
 zig-out/bin/house-panel --bench                           # the time of a Pong frame and a Snake frame
 ```

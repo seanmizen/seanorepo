@@ -1,0 +1,26 @@
+name: Check (privacy)
+
+# Runs scripts/privacy-check.sh on the lines that the PR adds. The
+# pre-commit hook runs the same check on Sean's machine. CI uses the generic
+# patterns only: the private list is not in git.
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  privacy:
+    name: privacy check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Privacy check
+        run: bash scripts/privacy-check.sh --no-denylist --range "origin/${{ github.base_ref }}...HEAD"

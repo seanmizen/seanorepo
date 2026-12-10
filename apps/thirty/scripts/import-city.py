@@ -46,7 +46,7 @@ from shapely.ops import polygonize, unary_union
 
 # "rivers" names the OSM rivers that must stay one unbroken barrier. See water_layer.
 CITIES = {
-    "london": {"lat": 51.5072, "lon": -0.1276, "w": 256, "cellM": 250, "rivers": ["River Thames"]},
+    "london": {"lat": 51.5072, "lon": -0.1276, "w": 256, "cellM": 250, "rivers": ["River Thames"]},  # privacy-ok: a public city centre
     "lisbon": {"lat": 38.70, "lon": -9.17, "w": 256, "cellM": 200, "rivers": []},
 }
 
