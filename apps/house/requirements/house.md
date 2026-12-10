@@ -763,3 +763,29 @@ the same for each house in the area, so they do not.
 - **Relations:**
   - amends REQ-HOUSE-019
   - depends-on REQ-HOUSE-021
+
+## REQ-HOUSE-045 — Cards that show the same metric share one y axis
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1370
+- **Type:** functional
+- **Priority:** P1
+- **Statement:** When two or more room cards on the screen show the same
+  metric at the same time, the house panel shall draw their graphs with one
+  y range: the lowest and highest value of all those graphs, with the same
+  minimum span, margin and round steps as one graph.
+- **Rationale:** Sean said that the temperature graphs are hard to compare
+  when each graph has its own y axis. With one range, a warm room shows
+  higher than a cold room. Only the cards on the screen count, with the
+  page of each card (a tap or auto mode). A card alone on its metric keeps
+  its own range. A card with no data does not change the range. The
+  "min and max" line of each card stays the values of that room. The web
+  page runs the same `view.zig`, so it draws the same pixels.
+- **Verification:**
+  - Test — `apps/house/panel/src/view.zig` › "graphRanges: two cards with one metric share the range of both"
+  - Test — `apps/house/panel/src/view.zig` › "graphRanges: a card alone on its metric keeps its own range"
+  - Test — `apps/house/panel/src/view.zig` › "graphRanges: a card with no data has no range and does not change the others"
+  - Test — `apps/house/panel/src/view.zig` › "graphRanges: only the points that the graph shows count"
+  - Demonstration — a PNG with `--png` of a dashboard with different temperature spans in each room
+- **Relations:** refines REQ-HOUSE-017

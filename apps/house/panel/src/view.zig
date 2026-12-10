@@ -190,9 +190,10 @@ pub fn draw(c: Canvas, d: ?*const model.Dashboard, st: State) void {
         return;
     };
     const n = @min(dash.rooms.len, max_rooms);
+    const ranges = graphRanges(dash, st.page, st.server_now - dash.now);
     for (dash.rooms[0..n], 0..) |room, i| {
         const r = cardRect(i, n);
-        roomCard(c, r, room, st.page[i] % @max(room.metrics.len, 1), dash, st);
+        roomCard(c, r, room, st.page[i] % @max(room.metrics.len, 1), dash, st, ranges[i]);
     }
     // No rooms (the public view): the transit boxes take the whole height.
     const ty: i32 = if (n == 0) 46 else transit_y;
@@ -392,7 +393,7 @@ fn fmtValue(buf: []u8, v: ?f64, decimals: u8) []const u8 {
         std.fmt.bufPrint(buf, "{d:.0}", .{x}) catch "?";
 }
 
-fn roomCard(c: Canvas, r: [4]i32, room: model.Room, page: usize, dash: *const model.Dashboard, st: State) void {
+fn roomCard(c: Canvas, r: [4]i32, room: model.Room, page: usize, dash: *const model.Dashboard, st: State, range: ?[2]f64) void {
     const hours = dash.history_hours;
     const x = r[0];
     const y = r[1];
@@ -457,7 +458,7 @@ fn roomCard(c: Canvas, r: [4]i32, room: model.Room, page: usize, dash: *const mo
     const tray_y = y + h - 58;
     const gy = y + 101;
     const gh = tray_y - 18 - gy;
-    graph(c, x + 8, gy, w - 16, gh, m, col, dim, hours, st.server_now - dash.now);
+    graph(c, x + 8, gy, w - 16, gh, m, range, col, dim, hours, st.server_now - dash.now);
 
     // The tray: every metric of the room in a fixed slot, two per row. The
     // metric on show gets an outline, so nothing moves when the page turns.
@@ -536,17 +537,144 @@ const label_gap: i32 = 4;
 /// The smallest space between two y labels, in pixels.
 const tick_px: i32 = 24;
 
+/// How many buckets the graph of a series moves left: `late_s` is how long
+/// ago the server made the series.
+fn seriesShift(n: usize, hours: i32, late_s: i64) usize {
+    const bucket_s: i64 = if (n > 0) @divTrunc(@as(i64, hours) * 3600, @as(i64, @intCast(n))) else 1;
+    return @intCast(@max(@divTrunc(late_s, @max(bucket_s, 1)), 0));
+}
+
+/// The lowest and highest value that the graph of the series shows (after
+/// the shift), or null when the graph has no line (no data, or fewer than 2
+/// points).
+fn seriesRange(series: []const ?f64, hours: i32, late_s: i64) ?[2]f64 {
+    const n = series.len;
+    if (n < 2) return null;
+    const shift = seriesShift(n, hours, late_s);
+    var lo: f64 = std.math.floatMax(f64);
+    var hi: f64 = -std.math.floatMax(f64);
+    for (series[@min(shift, n)..]) |p| if (p) |v| {
+        lo = @min(lo, v);
+        hi = @max(hi, v);
+    };
+    return if (lo <= hi) .{ lo, hi } else null;
+}
+
+/// The data range of the graph of each room card on the screen
+/// (REQ-HOUSE-045). The cards that show the same metric at the same time
+/// share one range: the lowest and highest value of all of them. So the
+/// graphs of two rooms are easy to compare. A card alone on its metric
+/// keeps its own range. A card with no data has no range (null) and does
+/// not change the range of the other cards. `page` is the metric of each
+/// card, as in State.
+pub fn graphRanges(dash: *const model.Dashboard, page: [max_rooms]usize, late_s: i64) [max_rooms]?[2]f64 {
+    const n = @min(dash.rooms.len, max_rooms);
+    var own: [max_rooms]?[2]f64 = @splat(null);
+    var metric: [max_rooms]?[]const u8 = @splat(null);
+    for (dash.rooms[0..n], 0..) |room, i| {
+        if (room.metrics.len == 0) continue;
+        const m = room.metrics[page[i] % room.metrics.len];
+        metric[i] = m.metric;
+        own[i] = seriesRange(m.series, dash.history_hours, late_s);
+    }
+    var out = own;
+    for (0..n) |i| {
+        var r = own[i] orelse continue;
+        for (0..n) |j| {
+            const b = own[j] orelse continue;
+            if (!std.mem.eql(u8, metric[i].?, metric[j].?)) continue;
+            r = .{ @min(r[0], b[0]), @max(r[1], b[1]) };
+        }
+        out[i] = r;
+    }
+    return out;
+}
+
+test "graphRanges: two cards with one metric share the range of both" {
+    const a = [_]?f64{ 18, 19, 20 };
+    const b = [_]?f64{ 21, null, 25 };
+    const rooms = [_]model.Room{
+        .{ .id = "a", .name = "A", .metrics = &.{.{ .metric = "temp", .label = "Temp", .unit = "C", .series = &a }} },
+        .{ .id = "b", .name = "B", .metrics = &.{.{ .metric = "temp", .label = "Temp", .unit = "C", .series = &b }} },
+    };
+    const d: model.Dashboard = .{ .now = 0, .rooms = &rooms };
+    const r = graphRanges(&d, .{ 0, 0, 0 }, 0);
+    try std.testing.expectEqual([2]f64{ 18, 25 }, r[0].?);
+    try std.testing.expectEqual([2]f64{ 18, 25 }, r[1].?);
+    try std.testing.expectEqual(@as(?[2]f64, null), r[2]);
+}
+
+test "graphRanges: a card alone on its metric keeps its own range" {
+    const t1 = [_]?f64{ 18, 20 };
+    const t2 = [_]?f64{ 22, 23 };
+    const h = [_]?f64{ 40, 60 };
+    const ms1 = [_]model.Metric{
+        .{ .metric = "temp", .label = "Temp", .unit = "C", .series = &t1 },
+        .{ .metric = "humidity", .label = "Humidity", .unit = "%", .series = &h },
+    };
+    const rooms = [_]model.Room{
+        .{ .id = "a", .name = "A", .metrics = &ms1 },
+        .{ .id = "b", .name = "B", .metrics = &.{.{ .metric = "temp", .label = "Temp", .unit = "C", .series = &t2 }} },
+    };
+    const d: model.Dashboard = .{ .now = 0, .rooms = &rooms };
+    // Card A shows humidity, card B temperature: nothing to share.
+    const r = graphRanges(&d, .{ 1, 0, 0 }, 0);
+    try std.testing.expectEqual([2]f64{ 40, 60 }, r[0].?);
+    try std.testing.expectEqual([2]f64{ 22, 23 }, r[1].?);
+    // The next page: both show temperature, so they share.
+    const r2 = graphRanges(&d, .{ 0, 0, 0 }, 0);
+    try std.testing.expectEqual([2]f64{ 18, 23 }, r2[0].?);
+    try std.testing.expectEqual([2]f64{ 18, 23 }, r2[1].?);
+}
+
+test "graphRanges: a card with no data has no range and does not change the others" {
+    const a = [_]?f64{ 18, 20 };
+    const b = [_]?f64{ 24, 26 };
+    const none = [_]?f64{ null, null, null };
+    const rooms = [_]model.Room{
+        .{ .id = "a", .name = "A", .metrics = &.{.{ .metric = "temp", .label = "Temp", .unit = "C", .series = &a }} },
+        .{ .id = "n", .name = "N", .metrics = &.{.{ .metric = "temp", .label = "Temp", .unit = "C", .series = &none }} },
+        .{ .id = "b", .name = "B", .metrics = &.{.{ .metric = "temp", .label = "Temp", .unit = "C", .series = &b }} },
+    };
+    const d: model.Dashboard = .{ .now = 0, .rooms = &rooms };
+    const r = graphRanges(&d, .{ 0, 0, 0 }, 0);
+    try std.testing.expectEqual([2]f64{ 18, 26 }, r[0].?);
+    try std.testing.expectEqual(@as(?[2]f64, null), r[1]);
+    try std.testing.expectEqual([2]f64{ 18, 26 }, r[2].?);
+    // A room with no metrics has no range.
+    const rooms2 = [_]model.Room{
+        .{ .id = "a", .name = "A", .metrics = &.{.{ .metric = "temp", .label = "Temp", .unit = "C", .series = &a }} },
+        .{ .id = "e", .name = "E", .metrics = &.{} },
+    };
+    const d2: model.Dashboard = .{ .now = 0, .rooms = &rooms2 };
+    const r3 = graphRanges(&d2, .{ 0, 0, 0 }, 0);
+    try std.testing.expectEqual([2]f64{ 18, 20 }, r3[0].?);
+    try std.testing.expectEqual(@as(?[2]f64, null), r3[1]);
+}
+
+test "graphRanges: only the points that the graph shows count" {
+    // 48 h in 4 points: 12 h each. 12 h late: the first point is off the
+    // graph.
+    const a = [_]?f64{ 5, 18, 19, 20 };
+    const rooms = [_]model.Room{
+        .{ .id = "a", .name = "A", .metrics = &.{.{ .metric = "temp", .label = "Temp", .unit = "C", .series = &a }} },
+    };
+    const d: model.Dashboard = .{ .now = 0, .rooms = &rooms };
+    try std.testing.expectEqual([2]f64{ 5, 20 }, graphRanges(&d, .{ 0, 0, 0 }, 0)[0].?);
+    try std.testing.expectEqual([2]f64{ 18, 20 }, graphRanges(&d, .{ 0, 0, 0 }, 12 * 3600)[0].?);
+}
+
 /// A line graph of the series, oldest on the left, in the area (x0, y, w0,
-/// h). The y labels are in a gutter on the left, as wide as the widest
+/// h). `range` is the data range of the y axis (graphRanges), before the
+/// minimum span and the margin. The y labels are in a gutter on the left, as wide as the widest
 /// label. "-48h", "-24h" and "now" are under the plot. `late_s` is how long
 /// ago the series was made (the panel may not reach the server): the graph
 /// moves left by that much, so it always ends at now. Every time with no
 /// data (a gap, or the end after the last reading) gets a hatch. `dim` is
 /// the label colour (DIM, or STALE).
-fn graph(c: Canvas, x0: i32, y: i32, w0: i32, h: i32, m: model.Metric, col: u32, dim: u32, hours: i32, late_s: i64) void {
+fn graph(c: Canvas, x0: i32, y: i32, w0: i32, h: i32, m: model.Metric, range: ?[2]f64, col: u32, dim: u32, hours: i32, late_s: i64) void {
     const n = m.series.len;
-    const bucket_s: i64 = if (n > 0) @divTrunc(@as(i64, hours) * 3600, @as(i64, @intCast(n))) else 1;
-    const shift: usize = @intCast(@max(@divTrunc(late_s, @max(bucket_s, 1)), 0));
+    const shift = seriesShift(n, hours, late_s);
     const at = struct {
         fn f(series: []const ?f64, sh: usize, i: usize) ?f64 {
             const k = i + sh;
@@ -554,14 +682,10 @@ fn graph(c: Canvas, x0: i32, y: i32, w0: i32, h: i32, m: model.Metric, col: u32,
         }
     }.f;
 
-    var lo: f64 = std.math.floatMax(f64);
-    var hi: f64 = -std.math.floatMax(f64);
-    if (n >= 2) for (0..n) |i| if (at(m.series, shift, i)) |v| {
-        lo = @min(lo, v);
-        hi = @max(hi, v);
-    };
     var axis: ?Axis = null;
-    if (lo <= hi) {
+    if (range) |rg| {
+        var lo = rg[0];
+        var hi = rg[1];
         // A minimum span, so a flat reading does not fill the graph with
         // noise.
         const min_span: f64 = if (m.decimals > 0) 2.0 else @max(10.0, hi * 0.1);
