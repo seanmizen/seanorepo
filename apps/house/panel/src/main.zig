@@ -10,10 +10,13 @@
 //!
 //!   house-panel --png out.png --setup list|list-away|entry|other|connecting|ok|fail|forget|forgetting|forget-fail|forgotten [--scroll N]
 //!                                               draw a Wi-Fi setup screen
-//!   house-panel --png out.png --screen menu|about|pong|pong-start|snake|snake-start|snake-over
-//!               [--version v0.1.0]              draw the settings menu, the
-//!                                               About screen, a Pong frame
-//!                                               or a Snake screen
+//!   house-panel --png out.png --screen menu|menu-demo|games|about|pong|pong-start|snake|snake-start|snake-over
+//!               [--version v0.1.0] [--scroll N] draw the settings menu (with
+//!                                               7 demo rows: menu-demo), the
+//!                                               Games or About screen, a
+//!                                               Pong frame or a Snake screen.
+//!                                               --scroll N scrolls the menu
+//!                                               N px (the end stops it).
 //!   house-panel --png out.png --screen brightness[:N]
 //!                                               draw the brightness screen
 //!                                               at step N (1 to 5)
@@ -39,9 +42,10 @@
 //! (REQ-HOUSE-012). Auto mode is off at the start (REQ-HOUSE-013).
 //!
 //! A tap on the cog (top right), or a long press (2 s) on the status corner,
-//! opens the settings menu (menu.zig, REQ-HOUSE-019). From the menu: Wi-Fi
-//! setup (setup.zig), Pong (pong.zig, REQ-HOUSE-020), Snake (snake.zig,
-//! REQ-HOUSE-022) and About. Wi-Fi setup also opens by itself when
+//! opens the settings menu (menu.zig, REQ-HOUSE-019). The menu scrolls
+//! (REQ-HOUSE-044). From the menu: Wi-Fi setup (setup.zig), Brightness,
+//! About, and Games: Pong (pong.zig, REQ-HOUSE-020) and Snake (snake.zig,
+//! REQ-HOUSE-022). Wi-Fi setup also opens by itself when
 //! /tmp/wifi-state is not "ok" (init writes it).
 //!
 //! Snake keeps this tablet's best score in --best-file. No score goes to a
@@ -265,6 +269,10 @@ pub fn main(init: std.process.Init) !void {
             info.ssid.set("example-net");
             var m = menu.Menu.open(info, 0);
             if (std.mem.eql(u8, which, "about")) m.screen = .about;
+            if (std.mem.eql(u8, which, "games")) m.screen = .games;
+            // "menu-demo": seven rows, to see the scroll (REQ-HOUSE-044).
+            if (std.mem.eql(u8, which, "menu-demo")) m.list = &menu.demo_entries;
+            m.scrollTo(demo_scroll);
             if (std.mem.startsWith(u8, which, "brightness")) {
                 // "brightness:N": step N, 1 to 5 (the default is 4).
                 // "brightness:N:off": the tick box is off.

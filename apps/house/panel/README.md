@@ -42,6 +42,8 @@ zig-out/bin/house-panel --png out.png --auto --page 2 --url ...  # the auto butt
 zig-out/bin/house-panel --png out.png --version v0.1.0 --url ...  # the version line under the status
 zig-out/bin/house-panel --png out.png --age 845 --url ...  # the status of 14-minute-old data ("offline": no data)
 zig-out/bin/house-panel --png out.png --screen menu       # the settings menu
+zig-out/bin/house-panel --png out.png --screen menu-demo --scroll 9999  # 7 demo rows, scrolled to the bottom
+zig-out/bin/house-panel --png out.png --screen games      # the Games screen
 zig-out/bin/house-panel --png out.png --screen about --version v0.1.0  # About
 zig-out/bin/house-panel --png out.png --screen brightness:2  # the brightness screen at step 2 (1 to 5)
 zig-out/bin/house-panel --png out.png --screen brightness:2:off  # the same, with the tick box off
@@ -76,9 +78,17 @@ bottom right. To add a flag, see the comment at the top of `src/flags.zig`.
 
 ## Settings menu
 
-The menu has one row for each item: Wi-Fi, Brightness, Pong, Snake and About. To add an item,
-see the comment at the top of `src/menu.zig`. The menu goes back to the
-panel after 2 minutes with no touch. The WASM view has no menu.
+The menu has one row for each item: Wi-Fi, Brightness, About and Games.
+Games is the last row. It opens the Games screen, with Pong and Snake. To
+add an item, add one line to `entries` (see the comment at the top of
+`src/menu.zig`). The menu goes back to the panel after 2 minutes with no
+touch. The WASM view has no menu.
+
+When the rows do not fit on the screen, a finger drag scrolls them
+(REQ-HOUSE-044). A move of 12 px or less is a tap. The rows are 78 px
+high, so the screen shows 5.4 rows: the cut row at the bottom shows that
+there are more rows. A thin scrollbar at the right edge shows the place
+and the length of the part on the screen.
 
 ## Brightness
 
