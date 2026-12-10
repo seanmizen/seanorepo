@@ -15,7 +15,7 @@
 //!                                               About screen, a Pong frame
 //!                                               or a Snake screen
 //!   house-panel --png out.png --screen sensor-guide[:N]
-//!                                               draw frame N (1 to 4) of the
+//!                                               draw frame N (1 to 10) of the
 //!                                               sensor guide (REQ-HOUSE-032)
 //!   house-panel --bench                         time the Pong and Snake frames
 //!   house-panel --best-file F                   keep this tablet's best Snake
@@ -234,10 +234,12 @@ pub fn main(init: std.process.Init) !void {
             var g = snake.demoOver(0);
             g.drawAll(c);
         } else if (std.mem.startsWith(u8, which, "sensor-guide")) {
-            // "sensor-guide:N": frame N, 1 to 4 (the default is 1).
-            const n = if (std.mem.indexOfScalar(u8, which, ':')) |k| std.fmt.parseInt(i64, which[k + 1 ..], 10) catch 1 else 1;
-            const g = sensor_guide.Guide.open(0);
-            sensor_guide.draw(&g, c, (std.math.clamp(n, 1, sensor_guide.n_frames) - 1) * sensor_guide.frame_ms);
+            // "sensor-guide:N": frame N, 1 to n_frames (the default is 1),
+            // with a demo status line.
+            const n = if (std.mem.indexOfScalar(u8, which, ':')) |k| std.fmt.parseInt(usize, which[k + 1 ..], 10) catch 1 else 1;
+            var g = sensor_guide.Guide.open(0);
+            g.status = "Scanning for your sensor...";
+            sensor_guide.draw(&g, c, sensor_guide.frameStart(std.math.clamp(n, 1, sensor_guide.n_frames) - 1));
         } else {
             var info: menu.Info = .{};
             info.name.set("netthings-1");

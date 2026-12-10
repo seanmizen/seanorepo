@@ -641,19 +641,30 @@ the same for each house in the area, so they do not.
 - **Type:** functional
 - **Priority:** P2
 - **Statement:** When the sensor guide screen opens or gets a tap, the
-  house panel shall show 4 frames of about 1.2 s each, from the front of
-  the Shelly H&T Gen3 to its pairing button (SW1), and then hold on the
-  last frame.
-- **Rationale:** The last frame has a red circle and a red arrow on SW1.
-  SW1 is inside the case, above the USB-C socket, under the
-  battery cover. A person does not find it with no help. The "Add sensor"
-  flow uses this screen later. The art is original flat cartoon art, with
-  no photo and no brand mark. The panel embeds it as runs of palette
+  house panel shall show an animation from the front of the Shelly H&T
+  Gen3 to its pairing button, then hold on the last frame, next to a big
+  arrow and a picture of the display that the sensor shows after a press.
+- **Rationale:** The pairing button is a small black button on the white
+  board inside the case, under the back cover. A person does not find it
+  with no help. The guide is for a neighbour who does not know the
+  device, so it has no jargon, and the art agrees with the real sensor.
+  The animation turns the sensor over in steps, so the direction is
+  clear. A coin goes into the slot at the bottom of the back cover, and
+  the cover lifts from the bottom and comes off. The cover has the same
+  size and outline as the case. The last frame has a red circle and a
+  red arrow on the button. Only the last frame has words, under the
+  animation: "Remove the back cover of the sensor. Press the black
+  button once." (Sean's words). The picture on the right shows "SEt" and
+  "AP", as the real display does after the press: "do this, then you
+  see this". The picture is faint until the last frame. The status line
+  at the top is a parameter, so a pairing screen can show its state
+  there. The art is original flat cartoon art, with no photo, no text
+  labels and no brand mark. The panel embeds it as runs of palette
   indexes, so `zig build` needs no SVG tool. The tablet binary grows by
-  about 70 KB.
+  about 140 KB.
 - **Verification:**
-  - Test — `apps/house/panel/src/sensor_guide.zig` › "sensor guide: frames 1 to 4 at 1.2 s each, then frame 4 stays"
+  - Test — `apps/house/panel/src/sensor_guide.zig` › "sensor guide: key frames 1.2 s, the frames between them less, then the last frame stays"
   - Test — `apps/house/panel/src/sensor_guide.zig` › "sensor guide: a tap plays it again from frame 1, Close closes"
-  - Test — `apps/house/panel/src/sensor_guide.zig` › "sensor guide: the screen fits, and the last frame has the red marks"
-  - Demonstration — a PNG with `--screen sensor-guide:N`, N from 1 to 4
+  - Test — `apps/house/panel/src/sensor_guide.zig` › "sensor guide: the screen fits, and only the last frame has the red marks and the words"
+  - Demonstration — a PNG with `--screen sensor-guide:N`, N from 1 to 10
 - **Relations:** depends-on REQ-HOUSE-021
