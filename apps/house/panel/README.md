@@ -17,6 +17,8 @@ same `view.zig` as WebAssembly, so both show the same pixels.
 | `src/pong.zig` | Pong for two players. |
 | `src/snake.zig` | Snake for one player, with the best score of the tablet. |
 | `src/flags.zig` | The flags of this tablet, from `/api/house/netthings/config`. |
+| `src/sensor_guide.zig` | The animation that shows where the sensor pairing button is. |
+| `src/sensor_guide_art.*` | The frames of the guide, made by `tools/svg2zig.mjs` from `art/`. Do not edit. |
 | `src/main.zig` | The tablet: fetch, framebuffer, touch, the main loop. |
 | `src/wasm.zig` | The web page: the view as WebAssembly exports. |
 
@@ -30,7 +32,7 @@ Zig 0.17.0 (`build.zig.zon`).
 zig build                                  # zig-out/bin/house-panel (this machine)
 zig build -Dtarget=arm-linux-musleabihf -Dcpu=cortex_a7 -Doptimize=small   # the tablet
 zig build wasm -Doptimize=small            # zig-out/web/house-panel.wasm
-zig build test                             # the tests of view, setup, menu, pong and snake
+zig build test                             # the tests of view, setup, menu, pong, snake and sensor_guide
 zig-out/bin/house-panel --png out.png --url http://127.0.0.1:4131/api/house/public
 zig-out/bin/house-panel --png out.png --auto --page 2 --url ...  # the auto button on, the third metric
 zig-out/bin/house-panel --png out.png --version v0.1.0 --url ...  # the version line under the status
@@ -42,6 +44,7 @@ zig-out/bin/house-panel --png out.png --screen pong-start # Pong before the firs
 zig-out/bin/house-panel --png out.png --screen snake      # a Snake frame, in play
 zig-out/bin/house-panel --png out.png --screen snake-start # Snake before the first touch
 zig-out/bin/house-panel --png out.png --screen snake-over # the game-over screen, with the top 10
+zig-out/bin/house-panel --png out.png --screen sensor-guide:4 # frame 4 (1 to 4) of the sensor guide
 zig-out/bin/house-panel --png out.png --setup list        # a Wi-Fi setup screen
 zig-out/bin/house-panel --png out.png --setup forget      # "Forget example-net?"
 zig-out/bin/house-panel --png out.png --setup list-away   # the saved network is not in range
@@ -129,6 +132,38 @@ takes about 16 us and a full frame about 5.3 ms.
 
 `yarn workspace house wasm` builds the WebAssembly and copies it to
 `../public/`. The Docker build makes its own copy.
+
+## Sensor guide
+
+The guide shows where the pairing button (SW1) of the Shelly H&T Gen3 is
+(REQ-HOUSE-032). The "Add sensor" flow uses it later. It has 4 frames of
+1.2 s each:
+
+1. The front of the sensor.
+2. The sensor turned, so its side shows.
+3. The back cover off: the 4 AA batteries.
+4. The inside, with a red circle and a red arrow on SW1, above the USB-C
+   socket.
+
+The guide then holds on frame 4. A tap plays it again. Close goes back.
+The menu does not open the guide yet. The WASM view does not have it.
+
+The art is original flat cartoon art, with no photo and no logo. To
+change it:
+
+```bash
+node art/draw.mjs        # writes art/sensor-guide-1.svg to -4.svg
+node tools/svg2zig.mjs   # writes src/sensor_guide_art.zig and .bin
+zig build && zig-out/bin/house-panel --png out.png --screen sensor-guide:4
+```
+
+`art/draw.mjs` keeps the palette and the shapes. Edit it, not the SVGs.
+`tools/svg2zig.mjs` uses resvg (`@resvg/resvg-js`, a dev dependency of
+the `house` workspace, so run `yarn` first). It makes one palette of 48
+colours for all frames, and writes each frame of 320 x 320 pixels as
+pairs of bytes (run, index). The four frames are about 70 KB. Commit the
+`.svg`, `.zig` and `.bin` files, so `zig build` needs no SVG tool.
+`--preview DIR` also writes the resvg render of each frame.
 
 ## Where it came from
 
