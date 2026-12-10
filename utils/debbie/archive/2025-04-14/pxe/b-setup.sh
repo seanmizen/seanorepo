@@ -70,7 +70,7 @@ d-i debian-installer/country string GB
 d-i keyboard-configuration/xkb-keymap select gb
 
 d-i netcfg/choose_interface select wlan0
-d-i netcfg/wireless_essid string mojodojo
+d-i netcfg/wireless_essid string example-net
 d-i netcfg/wireless_passphrase string casahouse
 # d-i netcfg/choose_interface select auto
 d-i netcfg/disable_dhcp boolean false
@@ -171,11 +171,11 @@ sudo systemctl enable --now NetworkManager
 
 echo "Creating static NM profiles" | tee -a "$LOG"
 
-# Ethernet — MAC 9C:EB:E8:4A:A5:79 → 192.168.1.4
+# Ethernet — MAC 00:00:00:00:00:01 → 192.168.1.4
 if ! nmcli -g NAME connection | grep -q '^static-ethernet$'; then
   sudo nmcli connection add type ethernet con-name static-ethernet \
     connection.interface-name "*" \
-    802-3-ethernet.mac-address 9C:EB:E8:4A:A5:79 \
+    802-3-ethernet.mac-address 00:00:00:00:00:01 \
     ipv4.method manual \
     ipv4.addresses 192.168.1.4/24 \
     ipv4.gateway 192.168.1.1 \
@@ -183,12 +183,12 @@ if ! nmcli -g NAME connection | grep -q '^static-ethernet$'; then
     autoconnect yes
 fi
 
-# Wi-Fi — MAC 48:45:20:40:E4:E9, SSID mojodojo → 192.168.1.5
+# Wi-Fi — MAC 00:00:00:00:00:02, SSID example-net → 192.168.1.5
 if ! nmcli -g NAME connection | grep -q '^static-wifi$'; then
   sudo nmcli connection add type wifi con-name static-wifi \
     connection.interface-name "*" \
-    802-11-wireless.ssid "mojodojo" \
-    802-11-wireless.mac-address 48:45:20:40:E4:E9 \
+    802-11-wireless.ssid "example-net" \
+    802-11-wireless.mac-address 00:00:00:00:00:02 \
     wifi-sec.key-mgmt wpa-psk wifi-sec.psk "casahouse" \
     ipv4.method manual \
     ipv4.addresses 192.168.1.5/24 \

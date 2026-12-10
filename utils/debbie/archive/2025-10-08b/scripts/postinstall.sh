@@ -36,7 +36,7 @@ if [ -z "${SERVER_NAME:-}" ]; then
     ETH_MAC=$(ip link show | grep -A1 "state UP" | grep "link/ether" | awk '{print $2}' | head -n1 | tr '[:lower:]' '[:upper:]' || true)
     WIFI_MAC=$(ip link show | grep -A1 "wlan" | grep "link/ether" | awk '{print $2}' | head -n1 | tr '[:lower:]' '[:upper:]' || true)
     
-    if [ "$ETH_MAC" = "9C:EB:E8:4A:A5:79" ] || [ "$WIFI_MAC" = "48:45:20:40:E4:E9" ]; then
+    if [ "$ETH_MAC" = "00:00:00:00:00:01" ] || [ "$WIFI_MAC" = "00:00:00:00:00:02" ]; then
         SERVER_NAME="debbie"
     else
         SERVER_NAME="trixie"
@@ -121,7 +121,7 @@ if [ "$SERVER_NAME" = "debbie" ]; then
     if ! nmcli -g NAME connection | grep -q '^static-ethernet$'; then
         sudo nmcli connection add type ethernet con-name static-ethernet \
             connection.interface-name "*" \
-            802-3-ethernet.mac-address "${ETH_MAC:-9C:EB:E8:4A:A5:79}" \
+            802-3-ethernet.mac-address "${ETH_MAC:-00:00:00:00:00:01}" \
             ipv4.method manual \
             ipv4.addresses "${ETH_IP:-192.168.1.6}/24" \
             ipv4.gateway "${GATEWAY:-192.168.1.1}" \
@@ -138,7 +138,7 @@ if [ "$SERVER_NAME" = "debbie" ]; then
         sudo nmcli connection add type wifi con-name static-wifi \
             connection.interface-name "*" \
             802-11-wireless.ssid "$WIFI_SSID" \
-            802-11-wireless.mac-address "${WIFI_MAC:-48:45:20:40:E4:E9}" \
+            802-11-wireless.mac-address "${WIFI_MAC:-00:00:00:00:00:02}" \
             wifi-sec.key-mgmt wpa-psk wifi-sec.psk "$WIFI_PSK" \
             ipv4.method manual \
             ipv4.addresses "${WIFI_IP:-192.168.1.7}/24" \
@@ -167,7 +167,7 @@ SYSCTL
     # still claim the preferred default route and blackhole every outbound
     # packet. Prefer ethernet only when it has carrier AND reaches the gateway.
     GW="${GATEWAY:-192.168.1.1}"
-    ETH_LOOKUP="$(echo "${ETH_MAC:-9C:EB:E8:4A:A5:79}" | tr '[:upper:]' '[:lower:]')"
+    ETH_LOOKUP="$(echo "${ETH_MAC:-00:00:00:00:00:01}" | tr '[:upper:]' '[:lower:]')"
     ETH_IFACE="$(ip -o link | awk -v mac="$ETH_LOOKUP" '$0 ~ mac {gsub(/:$/, "", $2); print $2; exit}' || true)"
 
     ethernet_reaches_gateway() {

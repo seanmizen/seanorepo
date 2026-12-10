@@ -212,7 +212,7 @@ pub fn main(init: std.process.Init) !void {
             info.version.set(version);
             info.image.set("netthings v0.1.1 2026-12-04T18:00Z kernel 6.12.118-bootmap");
             info.ip.set("10.9.8.154");
-            info.ssid.set("mojodojo");
+            info.ssid.set("example-net");
             var m = menu.Menu.open(info, 0);
             if (std.mem.eql(u8, which, "about")) m.screen = .about;
             menu.draw(&m, c);
@@ -402,7 +402,7 @@ fn sayHello(client: *std.http.Client, src: *Source) void {
 /// Made-up networks for the --png screens.
 fn demoSetup(which: []const u8, scroll: i32) setup.Setup {
     var su: setup.Setup = .{};
-    const names = [_][]const u8{ "mojodojo", "BT-7XK2PQ", "VM8812345", "SKYQ9F3A", "TALKTALK-55E1A0", "Pretty Fly for a WiFi", "Putney Library", "EE-Hub-a4f2", "BTWi-fi", "Virgin Media", "The LAN Before Time", "NETGEAR42", "Bill Wi the Science Fi", "PLUSNET-T7QK", "Starbucks", "DIRECT-6B-HP OfficeJet", "Hide Yo Kids Hide Yo WiFi", "vodafone-8C21", "Shell-FreeWiFi", "flat 3", "Ring-0b77", "Sonos_Q4wd", "linksys", "garage", "TP-Link_2F06" };
+    const names = [_][]const u8{ "example-net", "BT-7XK2PQ", "VM8812345", "SKYQ9F3A", "TALKTALK-55E1A0", "Pretty Fly for a WiFi", "guest", "EE-Hub-a4f2", "BTWi-fi", "Virgin Media", "The LAN Before Time", "NETGEAR42", "Bill Wi the Science Fi", "PLUSNET-T7QK", "Starbucks", "DIRECT-6B-HP OfficeJet", "Hide Yo Kids Hide Yo WiFi", "vodafone-8C21", "Shell-FreeWiFi", "network-2", "Ring-0b77", "Sonos_Q4wd", "linksys", "garage", "TP-Link_2F06" };
     var text: [8192]u8 = undefined;
     var w: std.Io.Writer = .fixed(&text);
     for (names, 0..) |n, k| {
@@ -410,7 +410,7 @@ fn demoSetup(which: []const u8, scroll: i32) setup.Setup {
         w.print("BSS 00:00:00:00:00:{x:0>2}(on wlan0)\n\tsignal: -{d}.00 dBm\n\tSSID: {s}\n{s}", .{ k, 38 + k * 2 + (k % 3) * 3, n, if (open) "" else "\tRSN:\t * Version: 1\n" }) catch break;
     }
     su.setScan(w.buffered());
-    su.setCurrent("mojodojo", "10.9.8.154");
+    su.setCurrent("example-net", "10.9.8.154");
     su.scrollTo(scroll);
     if (std.mem.eql(u8, which, "list")) return su;
     // The forget screens (REQ-HOUSE-024).

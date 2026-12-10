@@ -2,7 +2,7 @@
 # update.sh HOST [--image FILE] [--no-wait]: put a new image on a running
 # netthings tablet over SSH (REQ-NETTHINGS-004).
 #
-#   ./update.sh netthings-065d.local
+#   ./update.sh netthings-aaaa.local
 #   ./update.sh 10.9.8.155 --image ~/.cache/netthings/out/kernel.itb
 #
 # It copies the image (kernel.itb from build.sh), checks the copy, writes it

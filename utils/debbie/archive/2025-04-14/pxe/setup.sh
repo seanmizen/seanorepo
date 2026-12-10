@@ -89,7 +89,7 @@ d-i console-setup/layoutcode string gb
 
 ### Wi-Fi
 d-i netcfg/choose_interface select wlan0
-d-i netcfg/wireless_essid string mojodojo
+d-i netcfg/wireless_essid string example-net
 d-i netcfg/wireless_passphrase string casahouse
 d-i netcfg/get_hostname string debbie2
 d-i netcfg/get_domain string local
