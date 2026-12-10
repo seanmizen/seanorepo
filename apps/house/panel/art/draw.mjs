@@ -1,6 +1,8 @@
-// Write the 4 SVG frames of the sensor guide: where the pairing button
-// (SW1) of the Shelly H&T Gen3 is. Flat "how-to manual" cartoon style:
-// flat fills, one dark outline colour, a small palette.
+// Write the SVG frames of the sensor guide: where the black pairing
+// button of the Shelly H&T Gen3 is (REQ-HOUSE-032), and the result
+// picture (the display after the press). Flat "how-to manual" cartoon
+// style: flat fills, one dark outline colour, a small palette. The art
+// has no text labels.
 //
 //   node art/draw.mjs          (from apps/house/panel)
 //
@@ -28,8 +30,9 @@ const C = {
   copper: '#c98140',
   black: '#2b2d32',
   metal: '#aab0b7',
-  board: '#2f8f4e',
-  btn: '#c9cdd2',
+  board: '#fbfbf8',
+  btnTop: '#4a4e57',
+  handle: '#f0b429',
   red: '#e2312b',
   white: '#ffffff',
 };
@@ -51,6 +54,11 @@ const SEGS = {
   4: 'fgbc',
   7: 'abc',
   C: 'afed',
+  S: 'afgcd',
+  E: 'afged',
+  t: 'fged',
+  A: 'abcefg',
+  P: 'abefg',
 };
 
 // One segment: a long hexagon from (x0, y0) to (x1, y1), t thick.
@@ -98,8 +106,9 @@ function digit(ch, x, y, w, h, t, fill) {
 }
 
 // The display: battery icon, "23.3 °C", the Bluetooth mark and "47%".
-// A 170 x 150 box at (x, y).
-function display(x, y) {
+// A 170 x 150 box at (x, y). With `set`, it shows "SEt" and "AP" as the
+// real sensor does after a press of its button, with no °C and no %.
+function display(x, y, set = false) {
   const ink = C.lcdInk;
   let s = `<rect x="${x}" y="${y}" width="170" height="150" rx="5" fill="${C.lcd}" stroke="${C.ink}" stroke-width="4"/>`;
   // The battery icon, top right.
@@ -107,17 +116,24 @@ function display(x, y) {
   s += `<rect x="${x + 156}" y="${y + 16}" width="3" height="6" fill="${ink}"/>`;
   for (let i = 0; i < 4; i++)
     s += `<rect x="${x + 135 + i * 5}" y="${y + 16}" width="3.5" height="6" fill="${ink}"/>`;
-  // "23.3" and "°C".
   const dw = 30;
   const dh = 56;
   const dt = 6;
   const dy = y + 38;
-  s += digit(2, x + 12, dy, dw, dh, dt, ink);
-  s += digit(3, x + 48, dy, dw, dh, dt, ink);
-  s += `<rect x="${x + 82}" y="${dy + dh - 6}" width="6" height="6" fill="${ink}"/>`;
-  s += digit(3, x + 92, dy, dw, dh, dt, ink);
-  s += `<circle cx="${x + 132}" cy="${dy + 6}" r="3" fill="none" stroke="${ink}" stroke-width="2"/>`;
-  s += digit('C', x + 138, dy + 4, 16, 26, 3.5, ink);
+  if (set) {
+    s += digit('S', x + 22, dy, dw + 6, dh, dt, ink);
+    s += digit('E', x + 66, dy, dw + 6, dh, dt, ink);
+    s += digit('t', x + 110, dy, dw + 6, dh, dt, ink);
+  }
+  // "23.3" and "°C".
+  if (!set) s += digit(2, x + 12, dy, dw, dh, dt, ink);
+  if (!set) s += digit(3, x + 48, dy, dw, dh, dt, ink);
+  if (!set)
+    s += `<rect x="${x + 82}" y="${dy + dh - 6}" width="6" height="6" fill="${ink}"/>`;
+  if (!set) s += digit(3, x + 92, dy, dw, dh, dt, ink);
+  if (!set)
+    s += `<circle cx="${x + 132}" cy="${dy + 6}" r="3" fill="none" stroke="${ink}" stroke-width="2"/>`;
+  if (!set) s += digit('C', x + 138, dy + 4, 16, 26, 3.5, ink);
   // The Bluetooth mark, bottom left.
   const bx = x + 26;
   const by = y + 124;
@@ -129,8 +145,13 @@ function display(x, y) {
     [bx + 5, by - 5],
     [bx - 5, by + 5],
   ])}" fill="none" stroke="${ink}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
-  // "47%", bottom right.
+  // "47%" or "AP", bottom right.
   const sy = y + 108;
+  if (set) {
+    s += digit('A', x + 112, sy, 16, 30, 3.5, ink);
+    s += digit('P', x + 134, sy, 16, 30, 3.5, ink);
+    return s;
+  }
   s += digit(4, x + 92, sy, 16, 30, 3.5, ink);
   s += digit(7, x + 112, sy, 16, 30, 3.5, ink);
   s += `<circle cx="${x + 137}" cy="${sy + 6}" r="3" fill="none" stroke="${ink}" stroke-width="2"/>`;
@@ -161,68 +182,48 @@ function battery(x, y, up) {
   return s;
 }
 
-// "SW1" in small stroke letters, 6 x 9 each, at (x, y): the top left.
-function sw1(x, y, color) {
-  const d = [
-    // S
-    `M${x + 6},${y + 1}Q${x + 4},${y} ${x + 3},${y}Q${x},${y} ${x},${y + 2.2}Q${x},${y + 4.5} ${x + 3},${y + 4.5}Q${x + 6},${y + 4.5} ${x + 6},${y + 6.8}Q${x + 6},${y + 9} ${x + 3},${y + 9}Q${x + 1.5},${y + 9} ${x},${y + 8}`,
-    // W
-    `M${x + 8},${y}L${x + 9.5},${y + 9}L${x + 11},${y + 3}L${x + 12.5},${y + 9}L${x + 14},${y}`,
-    // 1
-    `M${x + 16.5},${y + 2}L${x + 18.5},${y}V${y + 9}`,
-  ].join('');
-  return `<path d="${d}" fill="none" stroke="${color}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>`;
-}
-
 // The inside of the case, seen from the back: a 240 x 240 case at (x, y).
-// SW1 is at (x + 203, y + 118). Returns the SVG.
-export const SW1 = { x: 203, y: 116 };
-function inside(x, y, opts = {}) {
+// The board is white, as on the real sensor. The pairing button is the
+// small black button at BUTTON, near the top of the board.
+export const BUTTON = { x: 205, y: 118 };
+function inside(x, y) {
   let s = '';
-  s += `<path d="${rrect(x, y, 240, 240, 30)}" fill="${C.case}" stroke="${C.ink}" stroke-width="5"/>`;
+  s += `<path d="${rrect(x, y, 240, 240, 34)}" fill="${C.case}" stroke="${C.ink}" stroke-width="5"/>`;
   // The battery bay.
   s += `<rect x="${x + 18}" y="${y + 22}" width="166" height="196" rx="5" fill="${C.cavity}" stroke="${C.ink}" stroke-width="3.5"/>`;
   for (let i = 0; i < 4; i++)
     s += battery(x + 24 + i * 39, y + 34, i % 2 === 1);
-  // The bay of the board: right of the batteries.
-  s += `<rect x="${x + 188}" y="${y + 92}" width="34" height="126" rx="4" fill="${C.cavity}" stroke="${C.ink}" stroke-width="3"/>`;
-  s += `<rect x="${x + 191}" y="${y + 96}" width="28" height="118" rx="3" fill="${C.board}" stroke="${C.ink}" stroke-width="2.5"/>`;
-  // SW1: a small square tactile button with a round top.
-  const bx = x + SW1.x;
-  const by = y + SW1.y;
-  s += `<rect x="${bx - 9}" y="${by - 9}" width="18" height="18" rx="2" fill="${C.btn}" stroke="${C.ink}" stroke-width="2.5"/>`;
-  s += `<circle cx="${bx}" cy="${by}" r="5" fill="${C.ink}"/>`;
-  if (opts.label) s += sw1(bx - 9, by + 14, C.white);
-  // A screw, then the USB-C socket (J1).
-  s += `<circle cx="${bx}" cy="${by + 40}" r="4" fill="${C.metal}" stroke="${C.ink}" stroke-width="2"/>`;
-  s += `<rect x="${bx - 7}" y="${by + 54}" width="14" height="32" rx="7" fill="${C.metal}" stroke="${C.ink}" stroke-width="2.5"/>`;
-  s += `<rect x="${bx - 2.5}" y="${by + 60}" width="5" height="20" rx="2.5" fill="${C.ink}"/>`;
+  // The white board: right of the batteries.
+  s += `<rect x="${x + 190}" y="${y + 94}" width="30" height="124" rx="4" fill="${C.board}" stroke="${C.ink}" stroke-width="3"/>`;
+  // The button: a black square with a round top.
+  const bx = x + BUTTON.x;
+  const by = y + BUTTON.y;
+  s += `<rect x="${bx - 10}" y="${by - 10}" width="20" height="20" rx="3" fill="${C.black}" stroke="${C.ink}" stroke-width="2.5"/>`;
+  s += `<circle cx="${bx}" cy="${by}" r="5.5" fill="${C.btnTop}"/>`;
+  // A screw, then the charging socket. No labels.
+  s += `<circle cx="${bx}" cy="${by + 32}" r="4" fill="${C.metal}" stroke="${C.ink}" stroke-width="2"/>`;
+  s += `<rect x="${bx - 7}" y="${by + 48}" width="14" height="32" rx="7" fill="${C.metal}" stroke="${C.ink}" stroke-width="2.5"/>`;
+  s += `<rect x="${bx - 2.5}" y="${by + 54}" width="5" height="20" rx="2.5" fill="${C.ink}"/>`;
   return s;
 }
 
 // ---- the case from outside -----------------------------------------------------
 
 // The front of the case: a 240 x 240 case at (x, y).
-function front(x, y) {
+function front(x, y, set = false) {
   let s = `<path d="${rrect(x, y, 240, 240, 34)}" fill="${C.case}" stroke="${C.ink}" stroke-width="5"/>`;
-  s += display(x + 35, y + 30);
+  s += display(x + 35, y + 30, set);
   s += `<circle cx="${x + 120}" cy="${y + 210}" r="6" fill="${C.logo}" stroke="${C.ink}" stroke-width="2"/>`;
   return s;
 }
 
-// A box with depth: copies of the case outline along (dx, dy). The first
-// layer is a thick outline, the second the side colour, so the edge of the
-// box has one clean outline. `face` draws on top.
-function box(x, y, w, h, r, dx, dy, face, n = 24) {
-  const path = rrect(x, y, w, h, r);
-  let a = '';
-  let b = '';
-  for (let i = n; i >= 1; i--) {
-    const t = `translate(${f((dx * i) / n)} ${f((dy * i) / n)})`;
-    a += `<path d="${path}" transform="${t}" fill="${C.ink}" stroke="${C.ink}" stroke-width="10"/>`;
-    b += `<path d="${path}" transform="${t}" fill="${C.side}"/>`;
-  }
-  return a + b + face;
+// The back of the case, closed: a 240 x 240 case at (x, y). The back
+// cover is the whole back of the case, so the back is plain. The slot to
+// open it is at the middle of the bottom edge.
+function back(x, y) {
+  let s = `<path d="${rrect(x, y, 240, 240, 34)}" fill="${C.case}" stroke="${C.ink}" stroke-width="5"/>`;
+  s += `<rect x="${x + 100}" y="${y + 228}" width="40" height="14" rx="4" fill="${C.ink}"/>`;
+  return s;
 }
 
 // A thick arrow from (x0, y0) to (x1, y1). Straight shaft.
@@ -285,43 +286,264 @@ function arcArrow(cx, cy, rx, ry, a0, a1, fill, w = 12) {
   return `<polygon points="${pts(p)}" fill="${fill}" stroke="${C.ink}" stroke-width="3.5" stroke-linejoin="round"/>`;
 }
 
+// ---- 3D: the case in a simple view, for the turn and the cover ------------------
+//
+// The case is 240 x 240 x DEPTH. Model axes: x to the right, y down, z to
+// the front (the display). The back cover is the back COVER of the depth.
+// The view turns the case by `yaw` about its vertical axis and looks at it
+// from a little below (PITCH), so the cover is seen to lift from the
+// bottom. The view is orthographic, so each flat
+// face maps to the screen by an affine transform: the face art (front,
+// back, inside) draws with an SVG matrix.
+
+const DEPTH = 76;
+const COVER = 18;
+const PITCH = (-15 * Math.PI) / 180;
+
+function view(yawDeg, s, cx, cy) {
+  const y = (yawDeg * Math.PI) / 180;
+  const cy_ = Math.cos(y);
+  const sy_ = Math.sin(y);
+  const cp = Math.cos(PITCH);
+  const sp = Math.sin(PITCH);
+  // The linear part of the projection.
+  const lin = ([x, yy, z]) => [
+    s * (cy_ * x + sy_ * z),
+    s * (-sy_ * sp * x + cp * yy + cy_ * sp * z),
+  ];
+  return {
+    lin,
+    p: (v) => {
+      const [a, b] = lin(v);
+      return [cx + a, cy + b];
+    },
+    // The part of a vector toward the eye: > 0 faces the eye.
+    depth: ([x, yy, z]) => (-sy_ * x + cy_ * z) * cp - yy * sp,
+  };
+}
+
+const add = (a, b, k = 1) => [
+  a[0] + b[0] * k,
+  a[1] + b[1] * k,
+  a[2] + b[2] * k,
+];
+
+// The outline of the 240 x 240 face (radius 34) as points (u, v).
+function outline() {
+  const r = 34;
+  const out = [];
+  const corners = [
+    [240 - r, r, -90],
+    [240 - r, 240 - r, 0],
+    [r, 240 - r, 90],
+    [r, r, 180],
+  ];
+  for (const [cx, cy, a0] of corners)
+    for (let i = 0; i <= 6; i++) {
+      const a = ((a0 + i * 15) * Math.PI) / 180;
+      out.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]);
+    }
+  return out;
+}
+const OUTLINE = outline();
+
+function hull(points) {
+  const p = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cross = (o, a, b) =>
+    (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lower = [];
+  for (const q of p) {
+    while (lower.length >= 2 && cross(lower.at(-2), lower.at(-1), q) <= 0)
+      lower.pop();
+    lower.push(q);
+  }
+  const upper = [];
+  for (const q of p.reverse()) {
+    while (upper.length >= 2 && cross(upper.at(-2), upper.at(-1), q) <= 0)
+      upper.pop();
+    upper.push(q);
+  }
+  return lower.slice(0, -1).concat(upper.slice(0, -1));
+}
+
+// A slab: the face (u, v) in 0..240 is at O + u U + v V, and the slab
+// goes from there along N for `t`. `art0` draws the face at 0 (seen from
+// the -N side), `art1` the face at t. Only the face toward the eye draws.
+function slab(vw, { O, U, V, N, t }, art0, art1) {
+  const at = (w, [u, v]) => vw.p(add(add(add(O, N, w), U, u), V, v));
+  const near = vw.depth(N) > 0 ? t : 0;
+  const far = t - near;
+  const nearPts = OUTLINE.map((q) => at(near, q));
+  const farPts = OUTLINE.map((q) => at(far, q));
+  let s = `<polygon points="${pts(hull([...nearPts, ...farPts]))}" fill="${C.side}" stroke="${C.ink}" stroke-width="3.5" stroke-linejoin="round"/>`;
+  const [a, b] = vw.lin(U);
+  const [c, d] = vw.lin(V);
+  const [e, g] = at(near, [0, 0]);
+  const art = near === t ? art1 : art0;
+  s += `<g transform="matrix(${[a, b, c, d, e, g].map(f).join(' ')})">${art(0, 0)}</g>`;
+  s += `<polygon points="${pts(nearPts)}" fill="none" stroke="${C.ink}" stroke-width="3.5" stroke-linejoin="round"/>`;
+  return s;
+}
+
+// Turn a vector about the x axis by `deg`: + moves +y toward -z.
+function turnX(v, deg) {
+  const a = (deg * Math.PI) / 180;
+  return [
+    v[0],
+    v[1] * Math.cos(a) + v[2] * Math.sin(a),
+    -v[1] * Math.sin(a) + v[2] * Math.cos(a),
+  ];
+}
+
+const H = DEPTH / 2;
+// The whole closed case: the front at z = +H, the back at z = -H.
+const closedCase = {
+  O: [-120, -120, H],
+  U: [1, 0, 0],
+  V: [0, 1, 0],
+  N: [0, 0, -1],
+  t: DEPTH,
+};
+// The case with the cover off: the open back at z = -H + COVER. Seen
+// from the back, so u goes along -x.
+const openCase = {
+  O: [120, -120, -H + COVER],
+  U: [-1, 0, 0],
+  V: [0, 1, 0],
+  N: [0, 0, 1],
+  t: DEPTH - COVER,
+};
+// The back cover, opened by `deg` about its top edge (the bottom comes
+// out first), then moved by `move`.
+function cover(deg, move = [0, 0, 0]) {
+  const pivot = [0, -120, -H];
+  const rel = [120, 0, COVER];
+  const O = add(add(pivot, turnX(rel, deg)), move);
+  return {
+    O,
+    U: [-1, 0, 0],
+    V: turnX([0, 1, 0], deg),
+    N: turnX([0, 0, -1], deg),
+    t: COVER,
+  };
+}
+
+const plainFront = (x, y) => front(x, y);
+const inner = (x, y) => inside(x, y);
+
+// A flat-head screwdriver, no hand. Its flat tip is at (x, y) on the
+// screen, and the handle goes away from the tip at `deg` (0 = right,
+// 90 = down).
+function screwdriver([x, y], deg) {
+  const g = (body) =>
+    `<g transform="translate(${f(x)} ${f(y)}) rotate(${f(deg)}) scale(0.8)">${body}</g>`;
+  let s = '';
+  // The flat blade: wide and thin at the tip, then the round shaft.
+  s += `<polygon points="${pts([
+    [0, -5],
+    [16, -3.5],
+    [16, 3.5],
+    [0, 5],
+  ])}" fill="${C.metal}" stroke="${C.ink}" stroke-width="3" stroke-linejoin="round"/>`;
+  s += `<rect x="15" y="-3.5" width="74" height="7" fill="${C.metal}" stroke="${C.ink}" stroke-width="3"/>`;
+  // The handle, with 2 grooves.
+  s += `<rect x="86" y="-12" width="76" height="24" rx="10" fill="${C.handle}" stroke="${C.ink}" stroke-width="3.5"/>`;
+  s += `<path d="M104,-5h40M104,5h40" stroke="${C.ink}" stroke-width="2.5" stroke-linecap="round"/>`;
+  return g(s);
+}
+
 // ---- the frames ----------------------------------------------------------------
 
-const svg = (body) =>
-  `<svg xmlns="http://www.w3.org/2000/svg" width="${SIZE}" height="${SIZE}" viewBox="0 0 ${SIZE} ${SIZE}">\n<rect width="${SIZE}" height="${SIZE}" fill="${C.bg}"/>\n${body}\n</svg>\n`;
+const svg = (body, size = SIZE) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">\n<rect width="${size}" height="${size}" fill="${C.bg}"/>\n${body}\n</svg>\n`;
 
-// 1. The front.
-const frame1 = svg(front(40, 40));
+// One camera for all the frames: the same angle, scale and position. The
+// case turns inside the view. BACK_YAW is the case seen from the back, a
+// little turned, so the side shows, the cover can lift, and the button
+// on the board is easy to see.
+const S3 = 0.84;
+const CX = 160;
+const CY = 140;
+const BACK_YAW = 196;
+const backView = view(BACK_YAW, S3, CX, CY);
 
-// 2. Turned: the side shows. The front is narrower, and the depth goes
-// back to the right.
-const frame2 = svg(
-  `<g transform="translate(60 36) scale(0.72 0.84)">${box(0, 0, 240, 240, 34, 42, -12, front(0, 0))}</g>` +
-    arcArrow(160, 248, 112, 44, 162, 18, C.white, 12),
+// Frames 1 to 5: the case turns over, about its vertical axis, from the
+// front to the back. A white arrow under the case shows the way.
+const turnArrow = arcArrow(160, 270, 122, 30, 165, 15, C.white, 12);
+const turn = (yaw, arrowOn) =>
+  svg(
+    slab(view(yaw, S3, CX, CY), closedCase, plainFront, back) +
+      (arrowOn ? turnArrow : ''),
+  );
+
+// The slot of a cover on the screen: the middle of its bottom edge, on
+// the outer face.
+const slotOf = (cv) =>
+  backView.p(add(add(add(cv.O, cv.N, cv.t * 0.6), cv.U, 120), cv.V, 236));
+
+// The screwdriver comes from the right, a little below.
+const TOOL_DEG = 30;
+
+// A frame of the cover: open by `deg` about its top edge, then moved by
+// `move`. `tool` is null (no tool), or the gap in pixels between the tip
+// and the slot along the tool (0 = the tip is in the slot), and `toolTurn`
+// tilts the tool as it levers.
+function coverFrame(deg, move, tool, toolTurn = 0) {
+  const cv = cover(deg, move);
+  let s =
+    deg === 0 && !move
+      ? slab(backView, closedCase, plainFront, back)
+      : slab(backView, openCase, inner, plainFront) +
+        slab(backView, cv, back, back);
+  if (tool !== null) {
+    const [x, y] = slotOf(cv);
+    const a = ((TOOL_DEG + toolTurn) * Math.PI) / 180;
+    s += screwdriver(
+      [x + Math.cos(a) * tool, y + Math.sin(a) * tool],
+      TOOL_DEG + toolTurn,
+    );
+  }
+  return svg(s);
+}
+
+// The last frame: the same view, the cover gone, a red circle and a red
+// arrow on the button.
+function pressFrame() {
+  const [bx, by] = backView.p(
+    add(add(openCase.O, openCase.U, BUTTON.x), openCase.V, BUTTON.y),
+  );
+  return svg(
+    slab(backView, openCase, inner, plainFront) +
+      `<circle cx="${f(bx)}" cy="${f(by)}" r="22" fill="none" stroke="${C.ink}" stroke-width="12"/>` +
+      `<circle cx="${f(bx)}" cy="${f(by)}" r="22" fill="none" stroke="${C.red}" stroke-width="7"/>` +
+      arrow(SIZE - 12, 12, bx + 14, by - 20, C.red, 15),
+  );
+}
+
+const frames = [
+  turn(0, true),
+  turn(50, true),
+  turn(95, true),
+  turn(145, true),
+  turn(BACK_YAW, false),
+  coverFrame(0, undefined, 32),
+  coverFrame(0, undefined, 0),
+  coverFrame(12, undefined, 0, 8),
+  coverFrame(30, undefined, 0, 16),
+  coverFrame(48, [-70, -40, -80], null),
+  pressFrame(),
+];
+
+// The result: the front of the sensor after the press, with "SEt" and
+// "AP". Its own picture, next to the animation.
+export const RESULT = 240;
+const result = svg(
+  `<g transform="translate(10 10) scale(${(RESULT - 20) / 240})">${front(0, 0, true)}</g>`,
+  RESULT,
 );
 
-// 3. The back cover off: the batteries show. The cover lifts away to the
-// top left.
-const frame3 = svg(
-  `<g transform="translate(100 82) scale(0.8 0.84)">${box(0, 0, 240, 240, 30, -40, -12, inside(0, 0))}</g>` +
-    `<g transform="translate(12 14) rotate(-14 45 45) scale(0.36)">${box(0, 0, 240, 240, 30, 24, 22, `<path d="${rrect(0, 0, 240, 240, 30)}" fill="${C.case}" stroke="${C.ink}" stroke-width="10"/>`, 10)}</g>` +
-    arrow(156, 156, 110, 116, C.white, 11),
-);
-
-// 4. The inside, straight on: SW1 has a red circle and a red arrow.
-const ox = 24;
-const oy = 46;
-const sx = ox + SW1.x;
-const sy = oy + SW1.y;
-const frame4 = svg(
-  inside(ox, oy, { label: true }) +
-    `<circle cx="${sx}" cy="${sy + 4}" r="24" fill="none" stroke="${C.ink}" stroke-width="11"/>` +
-    `<circle cx="${sx}" cy="${sy + 4}" r="24" fill="none" stroke="${C.red}" stroke-width="6"/>` +
-    arrow(SIZE - 14, 14, sx + 17, sy - 20, C.red, 16),
-);
-
-const frames = [frame1, frame2, frame3, frame4];
 frames.forEach((s, i) => {
   writeFileSync(join(here, `sensor-guide-${i + 1}.svg`), s);
 });
-console.log(`wrote ${frames.length} frames to ${here}`);
+writeFileSync(join(here, 'sensor-result.svg'), result);
+console.log(`wrote ${frames.length} frames and the result to ${here}`);

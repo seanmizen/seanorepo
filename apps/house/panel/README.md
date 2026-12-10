@@ -44,7 +44,7 @@ zig-out/bin/house-panel --png out.png --screen pong-start # Pong before the firs
 zig-out/bin/house-panel --png out.png --screen snake      # a Snake frame, in play
 zig-out/bin/house-panel --png out.png --screen snake-start # Snake before the first touch
 zig-out/bin/house-panel --png out.png --screen snake-over # the game-over screen, with the top 10
-zig-out/bin/house-panel --png out.png --screen sensor-guide:4 # frame 4 (1 to 4) of the sensor guide
+zig-out/bin/house-panel --png out.png --screen sensor-guide:11 # frame 11 (1 to 11) of the sensor guide
 zig-out/bin/house-panel --png out.png --setup list        # a Wi-Fi setup screen
 zig-out/bin/house-panel --png out.png --setup forget      # "Forget example-net?"
 zig-out/bin/house-panel --png out.png --setup list-away   # the saved network is not in range
@@ -135,33 +135,52 @@ takes about 16 us and a full frame about 5.3 ms.
 
 ## Sensor guide
 
-The guide shows where the pairing button (SW1) of the Shelly H&T Gen3 is
-(REQ-HOUSE-032). The "Add sensor" flow uses it later. It has 4 frames of
-1.2 s each:
+The guide shows where the pairing button of the Shelly H&T Gen3 is
+(REQ-HOUSE-032): the small black button on the white board inside the
+case. The "Add sensor" flow uses it later. The screen has a status line
+at the top (`Guide.status`, "Find the button" by default). The `--png`
+demo shows "Scanning for your sensor..." there. Under it, side by side:
+the animation, a big arrow, and a picture of the front of the sensor
+with "SEt" and "AP" on its screen, as the real sensor shows after a
+press.
+The picture is faint until the last frame.
+
+The animation has 11 frames, all with one camera: the same angle,
+scale and position. Key frames show for 1.2 s, the frames between them
+for less (`frame_ms`):
 
 1. The front of the sensor.
-2. The sensor turned, so its side shows.
-3. The back cover off: the 4 AA batteries.
-4. The inside, with a red circle and a red arrow on SW1, above the USB-C
-   socket.
+2. to 4. The sensor turns over about its vertical axis, a white arrow
+   under it.
+5. The back, with the slot at the bottom edge of the back cover.
+6. A flat-head screwdriver comes to the slot.
+7. The flat tip is in the slot.
+8. and 9. The screwdriver levers, and the cover lifts from the bottom.
+10. The cover comes away: the 4 AA batteries show.
+11. The same view with no cover, a red circle and a red arrow on the
+    black button.
 
-The guide then holds on frame 4. A tap plays it again. Close goes back.
+Only frame 11 has words, under the animation: "Remove the back cover of
+the sensor. Press the black button once." The art has no text labels.
+Frame 11 stays for 8 s, then the animation plays again. A tap plays it
+again at once. Close goes back.
 The menu does not open the guide yet. The WASM view does not have it.
 
 The art is original flat cartoon art, with no photo and no logo. To
 change it:
 
 ```bash
-node art/draw.mjs        # writes art/sensor-guide-1.svg to -4.svg
+node art/draw.mjs        # writes art/sensor-guide-N.svg and art/sensor-result.svg
 node tools/svg2zig.mjs   # writes src/sensor_guide_art.zig and .bin
-zig build && zig-out/bin/house-panel --png out.png --screen sensor-guide:4
+zig build && zig-out/bin/house-panel --png out.png --screen sensor-guide:11
 ```
 
 `art/draw.mjs` keeps the palette and the shapes. Edit it, not the SVGs.
 `tools/svg2zig.mjs` uses resvg (`@resvg/resvg-js`, a dev dependency of
 the `house` workspace, so run `yarn` first). It makes one palette of 48
-colours for all frames, and writes each frame of 320 x 320 pixels as
-pairs of bytes (run, index). The four frames are about 70 KB. Commit the
+colours for all images, and writes each frame of 320 x 320 pixels (and
+the result picture of 240 x 240) as pairs of bytes (run, index). The
+art is about 140 KB. Commit the
 `.svg`, `.zig` and `.bin` files, so `zig build` needs no SVG tool.
 `--preview DIR` also writes the resvg render of each frame.
 
