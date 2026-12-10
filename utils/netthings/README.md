@@ -191,6 +191,7 @@ check, so on that tablet only the first U-Boot copy can start.
 | `update-failed` | The versions whose trial boot failed, one on each line. The tablet does not install them again. | `nt-update` |
 | `update-off` | When the file is there, the tablet checks for no update | SSH |
 | `panel-flags.json` | The last good copy of the tablet's flags (REQ-HOUSE-031) | The panel |
+| `panel-brightness` | The screen brightness step, 1 to 5 (REQ-HOUSE-033). With no file, the kernel default stays. | The panel (Settings, Brightness) |
 
 A long press (2 s) on the status corner of the panel opens the Wi-Fi
 setup. The setup also opens by itself when the tablet has no network.
@@ -362,6 +363,24 @@ two battery values:
 
 To see the values on a tablet: `cat /sys/class/power_supply/axp20x-battery/voltage_min`
 (3300000) and `.../constant_charge_current` (450000).
+
+## Screen brightness
+
+The LCD has a PWM backlight. The image needs no kernel or device tree
+change for it. The device tree (`dts/netthings.dts`, node `backlight`)
+has `compatible = "pwm-backlight"` on PWM 0 (`1c21400.pwm`, period 50 us,
+inverse polarity). Its `brightness-levels` are 0, 10, 20 ... 100 % duty,
+and `default-brightness-level` is 8. The kernel shows it in sysfs:
+
+- `/sys/class/backlight/backlight/max_brightness`: 10.
+- `/sys/class/backlight/backlight/brightness`: 0 to 10. 0 is dark. 8 at
+  the start.
+
+A write to `brightness` changes the PWM duty at once (for example 3 gives
+15 000 ns of 50 000 ns). To see the duty:
+`grep pwm-0 /sys/kernel/debug/pwm`. The panel menu has 5 steps, 2, 4, 6,
+8 and 10, so the lowest step is never dark (REQ-HOUSE-033). The panel
+keeps the step in `/cfg/panel-brightness` and sets it at the start.
 
 ## Known faults (read before you change the kernel or U-Boot)
 

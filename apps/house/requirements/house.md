@@ -671,3 +671,30 @@ the same for each house in the area, so they do not.
   - Test — `apps/house/panel/src/sensor_guide.zig` › "sensor guide: the screen fits, and only the last frame has the red marks and the words"
   - Demonstration — a PNG with `--screen sensor-guide:N`, N from 1 to 11
 - **Relations:** depends-on REQ-HOUSE-021
+
+## REQ-HOUSE-033 — The panel sets the screen brightness in 5 steps
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1356
+- **Type:** functional
+- **Priority:** P2
+- **Statement:** When a person sets a brightness step (1 to 5) in the
+  settings menu, the house panel shall set the tablet backlight to that
+  step, keep the step in `/cfg/panel-brightness`, and set the same step at
+  the next start.
+- **Rationale:** The lowest step is not dark. A neighbour can make the wall tablet dimmer at night or
+  brighter in a sunny room. The backlight is a PWM backlight with values 0
+  to 10, and 0 is dark. The steps use 2, 4, 6, 8 and 10, so a person cannot
+  make the screen dark and lose the menu. The panel writes `/cfg` (NAND)
+  only when the step changes. With no file, the backlight stays at the
+  kernel default (8 of 10).
+- **Verification:**
+  - Test — `apps/house/panel/src/brightness.zig` › "brightness: 5 steps, the lowest step is not dark"
+  - Test — `apps/house/panel/src/brightness.zig` › "brightness: the step of a backlight value"
+  - Test — `apps/house/panel/src/brightness.zig` › "brightness: the file in /cfg"
+  - Test — `apps/house/panel/src/brightness.zig` › "brightness: each box is a tap target, and the screen fits"
+  - Test — `apps/house/panel/src/menu.zig` › "menu: Brightness sets a step, a slide sets it at once, Close goes back"
+  - Inspection — `apps/house/panel/src/main.zig` › `startBrightness`, `keepBrightness`
+  - Demonstration — a PNG with `--screen brightness:N`, N from 1 to 5
+- **Relations:** depends-on REQ-HOUSE-019

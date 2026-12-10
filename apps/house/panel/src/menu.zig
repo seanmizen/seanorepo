@@ -3,6 +3,7 @@
 //!
 //! 1. list: one large row for each item. Tap a row to open it.
 //! 2. about: the name, version and address of this tablet.
+//! 3. brightness: 5 steps for the screen brightness (brightness.zig).
 //!
 //! This file has no I/O: main.zig reads the files, gives the touch events
 //! to Menu, and opens the screen that each item names. So --png can draw
@@ -13,12 +14,13 @@
 //! 1. Add a value to `Item` and an entry to `entries`.
 //! 2. Give it an `Action`, or a `Screen` here if it is a page of text.
 //! 3. In main.zig (`runPanel`), open its screen for that action.
-//! Five rows fit on the screen. More rows need a scroll or two columns.
+//! Six rows fit on the screen. More rows need a scroll or two columns.
 
 const std = @import("std");
 const cv = @import("canvas.zig");
 const fonts = @import("fonts.zig");
 const ui = @import("setup.zig");
+const bright = @import("brightness.zig");
 
 const Canvas = cv.Canvas;
 const Rect = ui.Rect;
@@ -37,14 +39,15 @@ const GOOD: u32 = 0x4cd07a;
 const WARN: u32 = 0xffb02e;
 const ACCENT: u32 = 0x4fb3ff;
 
-pub const Item = enum { wifi, pong, snake, about };
+pub const Item = enum { wifi, brightness, pong, snake, about };
 
 const Entry = struct { item: Item, title: []const u8, hint: []const u8 };
 
 /// The rows of the menu, top first. The Wi-Fi row shows the network in
-/// use in place of its hint.
+/// use in place of its hint, and the Brightness row shows the step.
 pub const entries = [_]Entry{
     .{ .item = .wifi, .title = "Wi-Fi", .hint = "" },
+    .{ .item = .brightness, .title = "Brightness", .hint = "" },
     .{ .item = .pong, .title = "Pong", .hint = "Two players, one at each side" },
     .{ .item = .snake, .title = "Snake", .hint = "One player, with a best score" },
     .{ .item = .about, .title = "About", .hint = "Name, version and address" },
@@ -52,14 +55,17 @@ pub const entries = [_]Entry{
     // trains-only mode (Info.trains_only).
 };
 
-pub const Action = enum { none, close, wifi, pong, snake };
-pub const Screen = enum { list, about };
+/// `brightness`: a finger set a new step (Info.brightness) and lifted.
+/// main.zig keeps it in /cfg. While the finger moves, main.zig sets the
+/// backlight to Info.brightness.
+pub const Action = enum { none, close, wifi, pong, snake, brightness };
+pub const Screen = enum { list, about, brightness };
 
 /// The menu goes back to the panel after this time with no touch.
 pub const idle_ms: i64 = 2 * 60 * 1000;
 
 const list_y = 60;
-const row_h = 80;
+const row_h = 70;
 /// The tap area of Close is larger than the button. Each screen has Close
 /// at the same place, at the top right (REQ-HOUSE-021).
 const hit_close: Rect = .{ .x = 640, .y = 0, .w = 160, .h = 56 };
@@ -92,6 +98,8 @@ pub const Info = struct {
     ssid: Text = .{},
     /// No kiosk token: the panel shows the public view (trains only).
     trains_only: bool = false,
+    /// The screen brightness step, 1 to 5 (REQ-HOUSE-033).
+    brightness: u8 = 4,
 };
 
 pub const Menu = struct {
@@ -100,6 +108,8 @@ pub const Menu = struct {
     down: ?[2]i32 = null,
     at: [2]i32 = .{ 0, 0 },
     last_touch_ms: i64 = 0,
+    /// The brightness step when the finger went down.
+    step_at_press: u8 = 0,
 
     pub fn open(info: Info, now_ms: i64) Menu {
         return .{ .info = info, .last_touch_ms = now_ms };
@@ -114,12 +124,22 @@ pub const Menu = struct {
         m.down = .{ x, y };
         m.at = .{ x, y };
         m.last_touch_ms = now_ms;
+        m.step_at_press = m.info.brightness;
+        m.slide();
     }
 
     pub fn move(m: *Menu, x: i32, y: i32, now_ms: i64) void {
         if (m.down == null) return;
         m.at = .{ x, y };
         m.last_touch_ms = now_ms;
+        m.slide();
+    }
+
+    /// On the brightness screen, a finger on the boxes sets the step at
+    /// once, so a finger can also slide along them.
+    fn slide(m: *Menu) void {
+        if (m.screen != .brightness or hit_close.has(m.down.?)) return;
+        if (bright.stepAt(m.at)) |s| m.info.brightness = s;
     }
 
     /// A tap is a press and a release on the same target.
@@ -135,6 +155,10 @@ pub const Menu = struct {
                 if (rowAt(up) != k) return .none;
                 return switch (entries[k].item) {
                     .wifi => .wifi,
+                    .brightness => blk: {
+                        m.screen = .brightness;
+                        break :blk .none;
+                    },
                     .pong => .pong,
                     .snake => .snake,
                     .about => blk: {
@@ -146,6 +170,13 @@ pub const Menu = struct {
             .about => {
                 if (hit_close.has(d) and hit_close.has(up)) m.screen = .list;
                 return .none;
+            },
+            .brightness => {
+                if (hit_close.has(d)) {
+                    if (hit_close.has(up)) m.screen = .list;
+                    return .none;
+                }
+                return if (m.info.brightness != m.step_at_press) .brightness else .none;
             },
         }
     }
@@ -172,6 +203,12 @@ pub fn draw(m: *const Menu, c: Canvas) void {
     switch (m.screen) {
         .list => drawList(m, c),
         .about => drawAbout(m, c),
+        .brightness => {
+            ui.header(c, "Brightness");
+            ui.button(c, ui.btn_close, "Close", TEXT, m.isDown(hit_close));
+            const p = if (m.down) |d| (if (hit_close.has(d)) null else bright.stepAt(m.at)) else null;
+            bright.draw(c, m.info.brightness, p);
+        },
     }
 }
 
@@ -183,7 +220,7 @@ fn drawList(m: *const Menu, c: Canvas) void {
         const r = rowRect(k);
         if (m.isDown(r)) c.fill(r.x, r.y, r.w, r.h - 1, KEY);
         c.fill(16, r.y + r.h - 1, W - 32, 1, EDGE);
-        _ = c.text(fonts.t32, 32, r.y + 10, e.title, 1, TEXT);
+        _ = c.text(fonts.t32, 32, r.y + 8, e.title, 1, TEXT);
         var hint = e.hint;
         var col = DIM;
         if (e.item == .wifi) {
@@ -196,8 +233,9 @@ fn drawList(m: *const Menu, c: Canvas) void {
                 col = WARN;
             }
         }
-        _ = ui.label(c, fonts.t16, 34, r.y + 50, hint, 680, col, false);
-        chevron(c, W - 48, r.y + 26, DIM);
+        if (e.item == .brightness) hint = std.fmt.bufPrint(&hb, "{d} of {d}", .{ m.info.brightness, bright.steps }) catch "";
+        _ = ui.label(c, fonts.t16, 34, r.y + 46, hint, 680, col, false);
+        chevron(c, W - 48, r.y + 21, DIM);
     }
 }
 
@@ -243,9 +281,9 @@ fn tap(m: *Menu, x: i32, y: i32) Action {
 test "menu: each row opens its item, Close closes" {
     var m = Menu.open(.{}, 0);
     try std.testing.expectEqual(Action.wifi, tap(&m, 300, list_y + 10));
-    try std.testing.expectEqual(Action.pong, tap(&m, 300, list_y + row_h + 40));
-    try std.testing.expectEqual(Action.snake, tap(&m, 300, list_y + 2 * row_h + 40));
-    try std.testing.expectEqual(Action.none, tap(&m, 300, list_y + 3 * row_h + 40));
+    try std.testing.expectEqual(Action.pong, tap(&m, 300, list_y + 2 * row_h + 40));
+    try std.testing.expectEqual(Action.snake, tap(&m, 300, list_y + 3 * row_h + 40));
+    try std.testing.expectEqual(Action.none, tap(&m, 300, list_y + 4 * row_h + 40));
     try std.testing.expect(m.screen == .about);
     // About's Close is at the same place as the menu's: back to the list.
     try std.testing.expectEqual(Action.none, tap(&m, 40, 20));
@@ -272,4 +310,29 @@ test "menu: idle after 2 minutes with no touch" {
     m.press(10, 300, 5000);
     try std.testing.expect(!m.idle(1000 + idle_ms));
     try std.testing.expect(m.idle(5000 + idle_ms));
+}
+
+test "menu: Brightness sets a step, a slide sets it at once, Close goes back" {
+    var m = Menu.open(.{}, 0);
+    try std.testing.expectEqual(Action.none, tap(&m, 300, list_y + row_h + 30));
+    try std.testing.expect(m.screen == .brightness);
+    try std.testing.expectEqual(4, m.info.brightness);
+    // A tap on step 2.
+    const b2 = bright.boxRect(2);
+    try std.testing.expectEqual(Action.brightness, tap(&m, b2.x + 20, b2.y + 20));
+    try std.testing.expectEqual(2, m.info.brightness);
+    // A tap on the step now in use: no change, nothing to keep.
+    try std.testing.expectEqual(Action.none, tap(&m, b2.x + 20, b2.y + 20));
+    // A finger that slides from step 1 to step 5 sets each step on the way.
+    const b1 = bright.boxRect(1);
+    const b5 = bright.boxRect(5);
+    m.press(b1.x + 10, b1.y + 50, 0);
+    try std.testing.expectEqual(1, m.info.brightness);
+    m.move(b5.x + 10, b5.y + 50, 0);
+    try std.testing.expectEqual(5, m.info.brightness);
+    try std.testing.expectEqual(Action.brightness, m.release(b5.x + 10, b5.y + 50, 0));
+    // Close is at the same place as on the other screens.
+    try std.testing.expectEqual(Action.none, tap(&m, 760, 20));
+    try std.testing.expect(m.screen == .list);
+    try std.testing.expectEqual(5, m.info.brightness);
 }

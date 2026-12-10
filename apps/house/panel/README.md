@@ -14,6 +14,7 @@ same `view.zig` as WebAssembly, so both show the same pixels.
 | `src/png.zig` | A small PNG writer, for `--png`. |
 | `src/setup.zig` | The Wi-Fi setup screens. |
 | `src/menu.zig` | The settings menu and the About screen. |
+| `src/brightness.zig` | The screen brightness steps and their screen. |
 | `src/pong.zig` | Pong for two players. |
 | `src/snake.zig` | Snake for one player, with the best score of the tablet. |
 | `src/flags.zig` | The flags of this tablet, from `/api/house/netthings/config`. |
@@ -35,13 +36,14 @@ Zig 0.17.0 (`build.zig.zon`).
 zig build                                  # zig-out/bin/house-panel (this machine)
 zig build -Dtarget=arm-linux-musleabihf -Dcpu=cortex_a7 -Doptimize=small   # the tablet
 zig build wasm -Doptimize=small            # zig-out/web/house-panel.wasm
-zig build test                             # the tests of view, setup, menu, pong, snake and sensor_guide
+zig build test                             # the tests of view, setup, menu, pong, snake, sensor_guide and brightness
 zig-out/bin/house-panel --png out.png --url http://127.0.0.1:4131/api/house/public
 zig-out/bin/house-panel --png out.png --auto --page 2 --url ...  # the auto button on, the third metric
 zig-out/bin/house-panel --png out.png --version v0.1.0 --url ...  # the version line under the status
 zig-out/bin/house-panel --png out.png --age 845 --url ...  # the status of 14-minute-old data ("offline": no data)
 zig-out/bin/house-panel --png out.png --screen menu       # the settings menu
 zig-out/bin/house-panel --png out.png --screen about --version v0.1.0  # About
+zig-out/bin/house-panel --png out.png --screen brightness:2  # the brightness screen at step 2 (1 to 5)
 zig-out/bin/house-panel --png out.png --screen pong       # a Pong frame, in play
 zig-out/bin/house-panel --png out.png --screen pong-start # Pong before the first touch
 zig-out/bin/house-panel --png out.png --screen snake      # a Snake frame, in play
@@ -73,9 +75,21 @@ bottom right. To add a flag, see the comment at the top of `src/flags.zig`.
 
 ## Settings menu
 
-The menu has one row for each item: Wi-Fi, Pong, Snake and About. To add an item,
+The menu has one row for each item: Wi-Fi, Brightness, Pong, Snake and About. To add an item,
 see the comment at the top of `src/menu.zig`. The menu goes back to the
 panel after 2 minutes with no touch. The WASM view has no menu.
+
+## Brightness
+
+The Brightness screen has 5 boxes, 1 (dimmer) to 5 (brighter)
+(REQ-HOUSE-033). A tap on a box sets that step. A finger that slides along
+the boxes sets each step on the way. The screen changes at once. The
+steps set the backlight to 2, 4, 6, 8 and 10 of 10
+(`/sys/class/backlight/backlight`). 0 is dark, so no step uses it. When
+the finger lifts on a new step, the panel writes the step to
+`/cfg/panel-brightness` (`--brightness-file`). It writes only when the
+step changes. At the start the panel sets the step in the file. With no
+file, the backlight stays at the kernel default (8 of 10, step 4).
 
 ## Wi-Fi setup
 
