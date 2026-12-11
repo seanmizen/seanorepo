@@ -57,6 +57,7 @@
 | [`REQ-HOUSE-050`](house.md#req-house-050--a-neighbour-adds-and-removes-a-bright-account-from-the-menu) | A neighbour adds and removes a Bright account from the menu | active | functional | P1 | sean |
 | [`REQ-HOUSE-051`](house.md#req-house-051--the-bright-password-stays-on-the-tablet-and-goes-only-to-glow) | The Bright password stays on the tablet and goes only to Glow | active | constraint | P1 | sean |
 | [`REQ-HOUSE-052`](house.md#req-house-052--the-tablet-reads-glow-in-the-background-at-most-each-30-minutes) | The tablet reads Glow in the background, at most each 30 minutes | active | functional | P1 | sean |
+| [`REQ-HOUSE-053`](house.md#req-house-053--the-energy-card-shows-48-h-7-days-or-30-days) | The Energy card shows 48 h, 7 days or 30 days | active | functional | P2 | sean |
 
 ## Dependency graph
 
@@ -114,6 +115,7 @@ graph TD
   REQ_HOUSE_050["REQ-HOUSE-050<br/>A neighbour adds and removes a Bright account from the menu"]
   REQ_HOUSE_051["REQ-HOUSE-051<br/>The Bright password stays on the tablet and goes only to Glow"]
   REQ_HOUSE_052["REQ-HOUSE-052<br/>The tablet reads Glow in the background, at most each 30 minutes"]
+  REQ_HOUSE_053["REQ-HOUSE-053<br/>The Energy card shows 48 h, 7 days or 30 days"]
   REQ_NETTHINGS_012["REQ-NETTHINGS-012<br/>The tablet can forget its Wi-Fi network"]
   REQ_NETTHINGS_013["REQ-NETTHINGS-013<br/>Only a signed tag release updates the tablets"]
   REQ_NETTHINGS_018["REQ-NETTHINGS-018<br/>Each update check sends the tablet id and version"]
@@ -169,6 +171,7 @@ graph TD
   REQ_HOUSE_050 -->|depends-on| REQ_HOUSE_021
   REQ_HOUSE_051 -->|depends-on| REQ_HOUSE_049
   REQ_HOUSE_052 -->|depends-on| REQ_HOUSE_049
+  REQ_HOUSE_053 -->|depends-on| REQ_HOUSE_049
 ```
 
 ## Derived reverse links
@@ -193,4 +196,4 @@ graph TD
 - `REQ-HOUSE-037` — required-by REQ-HOUSE-046, required-by REQ-HOUSE-049
 - `REQ-HOUSE-038` — required-by REQ-HOUSE-041, required-by REQ-HOUSE-047
 - `REQ-HOUSE-040` — required-by REQ-HOUSE-041, required-by REQ-HOUSE-042, required-by REQ-HOUSE-043
-- `REQ-HOUSE-049` — required-by REQ-HOUSE-051, required-by REQ-HOUSE-052
+- `REQ-HOUSE-049` — required-by REQ-HOUSE-051, required-by REQ-HOUSE-052, required-by REQ-HOUSE-053

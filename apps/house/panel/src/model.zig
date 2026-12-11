@@ -36,6 +36,14 @@ pub const Metric = struct {
     /// Times (Unix seconds) that get a faint dotted line in the graph: each
     /// UK midnight of the Energy tile.
     marks: []const i64 = &.{},
+    /// The seconds of one point of `series`: 1800 (a half-hour), 3 hours
+    /// (7d) or a day (30d) (REQ-HOUSE-053).
+    slot_s: i64 = 1800,
+    /// The x labels under the graph (left, middle, right). Empty: from
+    /// the hours ("-48h", "-24h", "now").
+    x_labels: []const []const u8 = &.{},
+    /// The marks are day lines: fainter, with no "00:00" label.
+    marks_faint: bool = false,
 };
 
 pub const Room = struct {
@@ -49,6 +57,9 @@ pub const Room = struct {
     /// The card keeps its own y axis, also next to a card with the same
     /// metric (the Energy tile, REQ-HOUSE-049).
     own_axis: bool = false,
+    /// The card has the range switch "48h | 7d | 30d" (the Energy card on
+    /// the tablet, REQ-HOUSE-053).
+    ranges: bool = false,
 };
 
 pub const Line = struct {

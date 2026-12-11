@@ -1238,12 +1238,43 @@ the same for each house in the area, so they do not.
 - **Rationale:** Glow documents no rate limit, and its data is about 30
   minutes late. A read never stops the drawing or the touch. Each read
   calls `catchup`, then `readings` from the newest half-hour held. A 401
-  makes the tablet log in again once. An account with no meter is
+  or a 404 (Glow's answer to a bad or expired token) makes the tablet
+  log in again once. An account with no meter is
   checked each hour.
 - **Verification:**
   - Test — `apps/house/panel/src/energy.zig` › "energy: reads at :05 and :35, never closer than 30 minutes, back off after errors"
   - Test — `apps/house/panel/src/energy.zig` › "fake Glow: a 401 in a session logs in again once"
+  - Test — `apps/house/panel/src/energy.zig` › "fake Glow: a token that goes bad in a session (404, as the real API) logs in again once"
   - Test — `apps/house/panel/src/energy.zig` › "fake Glow: a 500 backs off 1 h, then 2 h, and the readings stay"
-  - Test — `apps/house/panel/src/energy.zig` › "fake Glow on a socket: std.http.Client logs in, reads, and logs in again after a 401"
+  - Test — `apps/house/panel/src/energy.zig` › "fake Glow on a socket: std.http.Client logs in, reads, and logs in again after a bad token (404)"
   - Inspection — `apps/house/panel/src/main.zig` › `startEnergy`
+- **Relations:** depends-on REQ-HOUSE-049
+
+## REQ-HOUSE-053 — The Energy card shows 48 h, 7 days or 30 days
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1383
+- **Type:** functional
+- **Priority:** P2
+- **Statement:** When a person taps a segment of the range switch "48h |
+  7d | 30d" at the top right of an Energy card, the house panel shall
+  show that range on the card, until 5 minutes pass with no touch.
+- **Rationale:** A neighbour wants to compare days and weeks, not only
+  today. On 48h the card shows half-hour bars and "Today so far". On 7d
+  it shows bars of 3 hours ("Pence per 3 hours", "kWh per 3 hours") and
+  "Last 7 days". On 30d it shows bars of one UK day ("£ per day", "kWh
+  per day") and "Last 30 days". After 5 minutes with no touch, the card
+  goes back to 48h. Each segment has a touch target of at least 44 by 44 px, and a
+  tap there does not change the metric. A thin bar under the segment on
+  show shrinks over the 5 minutes, so a person who passes sees that the
+  card is not on 48h. The tablet reads 7d (PT1H, summed into 3-hour
+  bars) and 30d (P1D, with the offset of UK time) only while that range
+  is on show, and at most each 30 minutes. The sensor cards get no
+  switch: they keep only 48 h.
+- **Verification:**
+  - Test — `apps/house/panel/src/energy.zig` › "fake Glow: 7d and 30d are read only while on show, then at most each 30 minutes (REQ-HOUSE-053)"
+  - Test — `apps/house/panel/src/energy.zig` › "energy: 30d reads UK days: offset -60 in BST, and the day bars start at UK midnight"
+  - Test — `apps/house/panel/src/view.zig` › "rangeHit: each segment of the range switch has a target of 44 by 44 px, and other taps are not on it (REQ-HOUSE-053)"
+  - Demonstration — PNGs with `--screen panel-energy:0:0:0:1`, `panel-energy:0:0:0:2` and `panel-energy:3:1:0:1:back`
 - **Relations:** depends-on REQ-HOUSE-049

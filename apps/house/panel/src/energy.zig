@@ -44,6 +44,13 @@ pub const jitter_max_s: i64 = 120;
 pub const backoff_s = [_]i64{ 3600, 2 * 3600, 4 * 3600, 6 * 3600 };
 /// Log in again when the token expires in less than this.
 pub const token_margin_s: i64 = 3600;
+/// 7d and 30d (REQ-HOUSE-053): read only while the range is on show, and
+/// never more often than this.
+pub const range_every_s: i64 = 30 * 60;
+/// 7d: 56 bars of 3 hours. 30d: 30 bars of one UK day.
+pub const week_bars: usize = 56;
+pub const week_step_s: i64 = 3 * 3600;
+pub const month_bars: usize = 30;
 
 pub const max_email = 96;
 pub const max_password = 96;
@@ -400,11 +407,82 @@ pub const Series = struct {
     }
 };
 
+/// The bars of the 7d or the 30d range (REQ-HOUSE-053): the sums of the
+/// points of each bar. A bar with no point with a value is null.
+pub const Long = struct {
+    v: [week_bars]?f32 = @splat(null),
+    n: usize = 0,
+    step_s: i64 = 0,
+    /// The start of the first bar.
+    start_s: i64 = 0,
+    /// When the tablet read it. 0: never.
+    at_s: i64 = 0,
+
+    pub fn init(n: usize, step_s: i64, start_s: i64) Long {
+        return .{ .n = n, .step_s = step_s, .start_s = start_s };
+    }
+
+    /// Add a point at `t` to its bar. `nearest`: the bar whose start is
+    /// nearest to `t` (a day of Glow can start at UTC or UK midnight).
+    pub fn add(l: *Long, t: i64, v: ?f64, nearest: bool) void {
+        const x = v orelse return;
+        const d = t - l.start_s + (if (nearest) @divTrunc(l.step_s, 2) else 0);
+        const i = @divFloor(d, l.step_s);
+        if (i < 0 or i >= l.n) return;
+        const k: usize = @intCast(i);
+        l.v[k] = @floatCast(@as(f64, l.v[k] orelse 0) + x);
+    }
+
+    /// The sum of all the bars. Null when none has a value.
+    pub fn total(l: *const Long) ?f64 {
+        var t: f64 = 0;
+        var any = false;
+        for (l.v[0..l.n]) |p| if (p) |x| {
+            t += x;
+            any = true;
+        };
+        return if (any) t else null;
+    }
+
+    pub fn end(l: *const Long) i64 {
+        return l.start_s + @as(i64, @intCast(l.n)) * l.step_s;
+    }
+};
+
+/// The start of the 7d window: 56 bars of 3 hours in UK time, the last
+/// one holds now.
+pub fn weekStart(now_s: i64) i64 {
+    const off = hist.ukOffsetS(now_s);
+    const end = (@divFloor(now_s + off, week_step_s) + 1) * week_step_s - off;
+    return end - @as(i64, week_bars) * week_step_s;
+}
+
+/// The start of the 30d window: UK midnight 29 days before today.
+pub fn monthStart(now_s: i64) i64 {
+    return ukDayStart(ukDayStart(now_s) - 29 * 86400 + 12 * 3600);
+}
+
+/// The `offset` of a P1D read, in minutes: UK days. BST is -60.
+pub fn dayOffsetMin(now_s: i64) i64 {
+    return -@divTrunc(hist.ukOffsetS(now_s), 60);
+}
+
 /// The readings of an account. `has` says which resources it has: a card
 /// shows for each fuel with a usage resource, also before the first read.
 pub const Data = struct {
     has: [2][2]bool = @splat(@splat(false)),
     s: [2][2]Series = @splat(@splat(.{})),
+    /// 7d and 30d, read while the range is on show (REQ-HOUSE-053).
+    week: [2][2]Long = @splat(@splat(.{})),
+    month: [2][2]Long = @splat(@splat(.{})),
+
+    pub fn long(d: *Data, range: u8, f: Fuel, k: Kind) *Long {
+        return if (range == 1) &d.week[@backingInt(f)][@backingInt(k)] else &d.month[@backingInt(f)][@backingInt(k)];
+    }
+
+    pub fn longConst(d: *const Data, range: u8, f: Fuel, k: Kind) *const Long {
+        return if (range == 1) &d.week[@backingInt(f)][@backingInt(k)] else &d.month[@backingInt(f)][@backingInt(k)];
+    }
 
     pub fn series(d: *Data, f: Fuel, k: Kind) *Series {
         return &d.s[@backingInt(f)][@backingInt(k)];
@@ -477,12 +555,19 @@ pub const Cards = struct {
     notes: [2][2][48]u8 = undefined,
     shorts: [2][2][8]u8 = undefined,
     /// The UK midnights in the window of the graph.
-    marks: [3]i64 = undefined,
+    marks: [8]i64 = undefined,
 
+    /// The cards for the web page: 48 h, with no range switch.
     pub fn build(cs: *Cards, d: *const Data, now_s: i64, dash_now: i64, hours: i32) []const model.Room {
+        return cs.buildRange(d, now_s, dash_now, hours, 0, false);
+    }
+
+    /// The cards of range `range` (0: 48h, 1: 7d, 2: 30d). `switch_on`:
+    /// the cards have the range switch (the tablet, REQ-HOUSE-053).
+    pub fn buildRange(cs: *Cards, d: *const Data, now_s: i64, dash_now: i64, hours: i32, range: u8, switch_on: bool) []const model.Room {
         const nb: usize = @intCast(std.math.clamp(@divTrunc(@as(i64, hours) * 3600, slot_s), 2, n_slots));
         const today = ukDayStart(now_s);
-        cs.marks = .{ today, ukDayStart(today - 1), ukDayStart(ukDayStart(today - 1) - 1) };
+        for (&cs.marks, 0..) |*m, i| m.* = if (i == 0) today else ukDayStart(cs.marks[i - 1] - 1);
         // The end of the slot of now: the end of the last bar.
         const end_s = (@divFloor(now_s, slot_s) + 1) * slot_s;
         var n: usize = 0;
@@ -509,7 +594,8 @@ pub const Cards = struct {
                 cs.metrics[n][nm] = if (k == .usage)
                     .{ .metric = "energy", .label = "Today so far", .tray_label = "Usage", .unit = "kWh", .decimals = 1, .now = total, .age_s = age, .series = bars, .note = note, .note_short = short, .min_span = 0.5, .bars = true, .graph_unit = "kWh per half hour", .end_s = end_s, .marks = &cs.marks }
                 else
-                    .{ .metric = "cost", .label = "Today so far", .tray_label = "Cost", .unit = "", .prefix = "£", .decimals = 2, .now = total, .age_s = age, .series = bars, .note = note, .note_short = short, .min_span = 10, .bars = true, .aside = "(plus provider charges)", .graph_unit = "Pence per half hour", .end_s = end_s, .marks = &cs.marks };
+                    .{ .metric = "cost", .label = "Today so far", .tray_label = "Cost", .unit = "", .prefix = "£", .decimals = 2, .now = total, .age_s = age, .series = bars, .note = note, .note_short = short, .min_span = 10, .bars = true, .aside = "(plus provider charges)", .graph_unit = "Pence per half hour", .end_s = end_s, .marks = cs.marks[0..3] };
+                if (range == 1 or range == 2) longMetricImpl(cs, &cs.metrics[n][nm], &cs.series[n][nm], d.longConst(range, f, k), range, k);
                 nm += 1;
             }
             cs.rooms[n] = .{
@@ -518,12 +604,38 @@ pub const Cards = struct {
                 .metrics = cs.metrics[n][0..nm],
                 .stale_s = stale_s,
                 .own_axis = true,
+                .ranges = switch_on,
             };
             n += 1;
         }
         return cs.rooms[0..n];
     }
 };
+
+const week_labels = [_][]const u8{ "-7d", "-3.5d", "now" };
+const month_labels = [_][]const u8{ "-30d", "-15d", "now" };
+
+fn longMetricImpl(cs: *Cards, m: *model.Metric, buf: *[n_slots]?f64, l: *const Long, range: u8, k: Kind) void {
+    const bars = buf[0..l.n];
+    // 7d cost: pence per 3 hours. 30d cost: pounds per day.
+    const scale: f64 = if (k == .cost and range == 1) 100 else 1;
+    for (bars, 0..) |*p, i| p.* = if (l.at_s == 0) null else if (l.v[i]) |x| @as(f64, x) * scale else null;
+    m.series = bars;
+    m.now = if (l.at_s == 0) null else l.total();
+    m.label = if (range == 1) "Last 7 days" else "Last 30 days";
+    m.slot_s = l.step_s;
+    m.end_s = l.end();
+    m.x_labels = if (range == 1) &week_labels else &month_labels;
+    m.marks = if (range == 1) cs.marks[0..] else &.{};
+    m.marks_faint = true;
+    if (k == .cost) {
+        m.graph_unit = if (range == 1) "Pence per 3 hours" else "£ per day";
+        m.min_span = if (range == 1) 20 else 5;
+    } else {
+        m.graph_unit = if (range == 1) "kWh per 3 hours" else "kWh per day";
+        m.min_span = if (range == 1) 1 else 10;
+    }
+}
 
 // ---- the link to the Energy screen ---------------------------------------------
 
@@ -555,6 +667,21 @@ pub const Link = struct {
     gen: u32 = 0,
     cmd: ?Cmd = null,
     shown: View = .{},
+    /// The range on show (0: 48h, 1: 7d, 2: 30d). The worker reads 7d or
+    /// 30d only while it is on show (REQ-HOUSE-053).
+    range: u8 = 0,
+
+    pub fn setRange(l: *Link, r: u8) void {
+        l.acquire();
+        defer l.lock.unlock();
+        l.range = r;
+    }
+
+    fn wantRange(l: *Link) u8 {
+        l.acquire();
+        defer l.lock.unlock();
+        return l.range;
+    }
 
     fn acquire(l: *Link) void {
         while (!l.lock.tryLock()) std.Thread.yield() catch {};
@@ -729,6 +856,8 @@ pub const Worker = struct {
     prng: std.Random.DefaultPrng = .init(1),
     /// A kept account that Bright refused at a later login.
     refused: bool = false,
+    /// The next time that 7d and 30d can be read (REQ-HOUSE-053).
+    range_next: [2]i64 = .{ 0, 0 },
     /// The answer of the last request.
     buf: [64 * 1024]u8 = undefined,
 
@@ -761,6 +890,46 @@ pub const Worker = struct {
             },
         };
         if (w.has_cfg and w.sched.due(now_s)) w.poll(t.gen, now_s);
+        const want = w.link.wantRange();
+        if ((want == 1 or want == 2) and w.has_cfg and w.cfg.res.any() and now_s >= w.range_next[want - 1]) w.pollRange(t.gen, want, now_s);
+    }
+
+    /// Read the 7d or the 30d bars (REQ-HOUSE-053). Good or bad, the next
+    /// read of this range is range_every_s later.
+    fn pollRange(w: *Worker, gen: u32, range: u8, now_s: i64) void {
+        w.range_next[range - 1] = now_s + range_every_s;
+        var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+        defer arena.deinit();
+        w.pollRangeOnce(arena.allocator(), range, now_s) catch |err| {
+            log("read of {s} failed: {s}", .{ if (range == 1) "7d" else "30d", @errorName(err) });
+        };
+        _ = w.link.publish(gen, w.shownView());
+    }
+
+    fn pollRangeOnce(w: *Worker, a: std.mem.Allocator, range: u8, now_s: i64) !void {
+        var ub: [512]u8 = undefined;
+        for (fuels) |f| for (kinds) |k| {
+            if (!w.cfg.res.has(f, k)) continue;
+            const id = w.cfg.res.id(f, k);
+            var fb: [19]u8 = undefined;
+            var tb: [19]u8 = undefined;
+            const to = isoUtc(&tb, now_s);
+            var l: Long = undefined;
+            const u = if (range == 1) blk: {
+                // 7d: hours (PT1H), summed into bars of 3 hours.
+                l = Long.init(week_bars, week_step_s, weekStart(now_s));
+                break :blk try w.url(&ub, "resource/{s}/readings?from={s}&to={s}&period=PT1H&offset=0&function=sum&nulls=1", .{ id, isoUtc(&fb, l.start_s), to });
+            } else blk: {
+                // 30d: UK days (P1D, offset -60 in BST).
+                l = Long.init(month_bars, 86400, monthStart(now_s));
+                break :blk try w.url(&ub, "resource/{s}/readings?from={s}&to={s}&period=P1D&offset={d}&function=sum&nulls=1", .{ id, isoUtc(&fb, l.start_s), to, dayOffsetMin(now_s) });
+            };
+            const body = try w.get(a, u, now_s);
+            for (try parseReadings(a, body, k)) |p| if (p.t <= now_s) l.add(p.t, p.v, range == 2);
+            l.at_s = now_s;
+            w.data.long(range, f, k).* = l;
+        };
+        w.share.put(&w.data);
     }
 
     /// Remove: the file, the account, the token and the readings.
@@ -773,6 +942,7 @@ pub const Worker = struct {
         w.refused = false;
         w.data = .{};
         w.sched = .{};
+        w.range_next = .{ 0, 0 };
         w.share.put(&w.data);
         log("account removed", .{});
     }
@@ -808,6 +978,7 @@ pub const Worker = struct {
         w.has_cfg = true;
         w.refused = false;
         w.data = .{};
+        w.range_next = .{ 0, 0 };
         w.data.setResources(&res);
         w.save();
         w.share.put(&w.data);
@@ -861,19 +1032,29 @@ pub const Worker = struct {
         }
     }
 
-    /// A GET with the token. A 401 logs in again once, then tries once
-    /// more.
+    /// A GET with the token. A 401 or a 404 logs in again once, then
+    /// tries once more. Glow answers a bad or expired token with
+    /// 404 {"error":"Not found"} (GLOW.md, seen on 2026-12-11).
     fn get(w: *Worker, a: std.mem.Allocator, u: []const u8, now_s: i64) ![]const u8 {
         try w.ensureToken(a, now_s);
         var r = try w.http.request(.GET, u, w.token.get(), null, &w.buf);
-        if (r.status == 401) {
+        if (r.status == 401 or r.status == 404) {
             w.token.wipe();
             try w.ensureToken(a, now_s);
             r = try w.http.request(.GET, u, w.token.get(), null, &w.buf);
         }
-        if (r.status == 401) return error.Unauthorized;
+        if (r.status == 401 or r.status == 404) return error.Unauthorized;
         if (r.status != 200) return error.HttpStatus;
         return r.body;
+    }
+
+    /// Only the login, for `house-panel --glow-login-test`. True: logged
+    /// in. The token is wiped at once: nobody sees it.
+    pub fn loginTest(w: *Worker, email: []const u8, password: []const u8) !bool {
+        var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+        defer arena.deinit();
+        defer w.token.wipe();
+        return w.login(arena.allocator(), email, password, 0);
     }
 
     fn ensureToken(w: *Worker, a: std.mem.Allocator, now_s: i64) !void {
@@ -955,43 +1136,82 @@ pub const Worker = struct {
 // ---- demo data -----------------------------------------------------------------
 
 /// Made-up readings for the --png screens and --serve-demo: 48 h of
-/// half-hours up to an hour ago. A base load of 0.1 to 0.2 kWh at night,
-/// a morning and an evening peak of up to about 1.5 kWh, and a kettle
-/// now and then. The cost is 24.5p for each kWh.
+/// half-hours up to an hour ago, and the 7d and 30d bars. A base load of
+/// 0.1 to 0.2 kWh at night, a morning and an evening peak of up to about
+/// 1.5 kWh, and a kettle now and then. The cost is 24.5p for each kWh.
 pub fn demoData(d: *Data, now_s: i64, gas: bool) void {
     d.* = .{};
     for (fuels) |f| for (kinds) |k| {
         if (f == .gas and !gas) continue;
         d.has[@backingInt(f)][@backingInt(k)] = true;
     };
-    var b = @divFloor(now_s - history_hours * 3600, slot_s) + 1;
+    // Days before this one get a day factor, so that the 30d bars differ.
+    const steady = @divFloor(now_s, 86400) - 2;
+    for (fuels) |f| for (kinds) |k| {
+        d.week[@backingInt(f)][@backingInt(k)] = Long.init(week_bars, week_step_s, weekStart(now_s));
+        d.month[@backingInt(f)][@backingInt(k)] = Long.init(month_bars, 86400, monthStart(now_s));
+    };
     const end = @divFloor(now_s, slot_s) - 1;
+    var b = @divFloor(monthStart(now_s), slot_s);
     while (b < end) : (b += 1) {
         const t = b * slot_s;
-        // Two made-up random numbers for each half-hour, 0 to 1.
-        var x: u64 = @as(u64, @bitCast(b)) *% 0x9E3779B97F4A7C15;
-        x ^= x >> 29;
-        x *%= 0xBF58476D1CE4E5B9;
-        x ^= x >> 32;
-        const r1: f64 = @as(f64, @floatFromInt(x & 0xffff)) / 65535.0;
-        const r2: f64 = @as(f64, @floatFromInt((x >> 16) & 0xffff)) / 65535.0;
-        const h: f64 = @as(f64, @floatFromInt(@mod(t + hist.ukOffsetS(t), 86400))) / 3600.0;
-        const morning = @exp(-((h - 7.5) * (h - 7.5)) / 0.8);
-        const evening = @exp(-((h - 18.75) * (h - 18.75)) / 2.0);
-        const awake = h >= 7 and h < 23;
-        var e = 0.11 + 0.08 * r1 + 0.75 * morning + 1.0 * evening * (0.8 + 0.3 * r2);
-        if (awake) e += 0.05 + 0.08 * r2;
-        // A kettle now and then, away from the peaks.
-        if (awake and r2 > 0.88 and morning + evening < 0.3) e += 0.5;
-        e = @round(e * 1000) / 1000;
-        d.series(.electricity, .usage).put(t, e);
-        d.series(.electricity, .cost).put(t, e * 0.245);
-        if (gas) {
-            const g = @round((0.3 + 2.4 * morning + 1.8 * evening + 0.2 * r1) * 1000) / 1000;
-            d.series(.gas, .usage).put(t, g);
-            d.series(.gas, .cost).put(t, g * 0.063);
+        const e = demoKwh(b, steady);
+        const g = demoGas(b);
+        for (fuels) |f| {
+            if (f == .gas and !gas) continue;
+            const u = if (f == .electricity) e else g;
+            const c = if (f == .electricity) e * 0.245 else g * 0.063;
+            if (t > now_s - history_hours * 3600) {
+                d.series(f, .usage).put(t, u);
+                d.series(f, .cost).put(t, c);
+            }
+            for ([_]u8{ 1, 2 }) |r| {
+                d.long(r, f, .usage).add(t, u, false);
+                d.long(r, f, .cost).add(t, c, false);
+            }
         }
     }
+    for (fuels) |f| for (kinds) |k| {
+        d.week[@backingInt(f)][@backingInt(k)].at_s = now_s;
+        d.month[@backingInt(f)][@backingInt(k)].at_s = now_s;
+    };
+}
+
+fn demoRandom(b: i64) [2]f64 {
+    var x: u64 = @as(u64, @bitCast(b)) *% 0x9E3779B97F4A7C15;
+    x ^= x >> 29;
+    x *%= 0xBF58476D1CE4E5B9;
+    x ^= x >> 32;
+    return .{ @as(f64, @floatFromInt(x & 0xffff)) / 65535.0, @as(f64, @floatFromInt((x >> 16) & 0xffff)) / 65535.0 };
+}
+
+fn demoHour(t: i64) f64 {
+    return @as(f64, @floatFromInt(@mod(t + hist.ukOffsetS(t), 86400))) / 3600.0;
+}
+
+/// The demo kWh of the half-hour `b`. A day before `steady_day` gets a
+/// day factor of 0.8 to 1.25.
+pub fn demoKwh(b: i64, steady_day: i64) f64 {
+    const t = b * slot_s;
+    const r = demoRandom(b);
+    const h = demoHour(t);
+    const morning = @exp(-((h - 7.5) * (h - 7.5)) / 0.8);
+    const evening = @exp(-((h - 18.75) * (h - 18.75)) / 2.0);
+    const awake = h >= 7 and h < 23;
+    var e = 0.11 + 0.08 * r[0] + 0.75 * morning + 1.0 * evening * (0.8 + 0.3 * r[1]);
+    if (awake) e += 0.05 + 0.08 * r[1];
+    // A kettle now and then, away from the peaks.
+    if (awake and r[1] > 0.88 and morning + evening < 0.3) e += 0.5;
+    const day = @divFloor(t, 86400);
+    if (day < steady_day) e *= 0.8 + 0.45 * demoRandom(day *% 7919)[0];
+    return @round(e * 1000) / 1000;
+}
+
+fn demoGas(b: i64) f64 {
+    const h = demoHour(b * slot_s);
+    const morning = @exp(-((h - 7.5) * (h - 7.5)) / 0.8);
+    const evening = @exp(-((h - 18.75) * (h - 18.75)) / 2.0);
+    return @round((0.3 + 2.4 * morning + 1.8 * evening + 0.2 * demoRandom(b)[0]) * 1000) / 1000;
 }
 
 // ---- tests ---------------------------------------------------------------------
@@ -1264,9 +1484,16 @@ const Fake = struct {
     broken: bool = false,
     /// After this many readings, the token of the login now stops working.
     expire_after: ?u32 = null,
+    /// The answer to a bad token. The real Glow API answers 404 (seen on
+    /// 2026-12-11), not 401.
+    bad_token_status: u16 = 404,
     exp: ?i64 = null,
     reads: u32 = 0,
     catchups: u32 = 0,
+    /// Reads with period PT1H and P1D, and the offset of the last P1D.
+    hour_reads: u32 = 0,
+    day_reads: u32 = 0,
+    day_offset: ?i64 = null,
     /// The last login body, and each request that did not have the right
     /// applicationId.
     login_body: [256]u8 = undefined,
@@ -1293,7 +1520,7 @@ const Fake = struct {
         }
         var tb: [16]u8 = undefined;
         const want = std.fmt.bufPrint(&tb, "tok-{d}", .{f.valid}) catch "";
-        if (token == null or !std.mem.eql(u8, token.?, want)) return .{ .status = 401, .body = "{\"error\":\"token\"}" };
+        if (token == null or !std.mem.eql(u8, token.?, want)) return .{ .status = f.bad_token_status, .body = if (f.bad_token_status == 404) "{\"error\":\"Not found\"}" else "{\"error\":\"token\"}" };
         if (std.mem.eql(u8, path, "virtualentity")) return .{ .status = 200, .body = if (f.no_entity) "[]" else ve };
         if (std.mem.eql(u8, path, "virtualentity/ve-0001/resources")) {
             w.writeAll("{\"veId\":\"ve-0001\",\"resources\":[{\"resourceId\":\"e-use\",\"classifier\":\"electricity.consumption\",\"baseUnit\":\"kWh\"},{\"resourceId\":\"e-cost\",\"classifier\":\"electricity.consumption.cost\",\"baseUnit\":\"pence\"}") catch {};
@@ -1315,6 +1542,28 @@ const Fake = struct {
             const to = parseIso(query(path, "to") orelse return .{ .status = 400, .body = "" }) orelse return .{ .status = 400, .body = "" };
             const cost = std.mem.indexOf(u8, path, "-cost/") != null;
             w.print("{{\"status\":\"OK\",\"units\":\"{s}\",\"data\":[", .{if (cost) "pence" else "kWh"}) catch {};
+            const period = query(path, "period") orelse "PT30M";
+            if (!std.mem.eql(u8, period, "PT30M")) {
+                // PT1H: 1 kWh (25p) each hour. P1D: 24 kWh (600p) each
+                // day, from `from`. Up to `to`.
+                const hour = std.mem.eql(u8, period, "PT1H");
+                if (!hour and !std.mem.eql(u8, period, "P1D")) return .{ .status = 400, .body = "" };
+                if (hour) f.hour_reads += 1 else {
+                    f.day_reads += 1;
+                    f.day_offset = std.fmt.parseInt(i64, query(path, "offset") orelse "", 10) catch null;
+                }
+                const step: i64 = if (hour) 3600 else 86400;
+                var t = if (hour) from - @mod(from, step) else from;
+                var k: usize = 0;
+                while (t < to) : (t += step) {
+                    if (k > 0) w.writeAll(",") catch {};
+                    const v: f64 = if (hour) 1 else 24;
+                    w.print("[{d},{d}]", .{ t, if (cost) v * 25 else v }) catch {};
+                    k += 1;
+                }
+                w.writeAll("]}") catch {};
+                return .{ .status = 200, .body = w.buffered() };
+            }
             var t = from - @mod(from, slot_s);
             var k: usize = 0;
             // The newest half-hour that Glow has ends 30 minutes before `to`.
@@ -1501,11 +1750,111 @@ test "fake Glow: electricity and gas give two cards, null points stay missing" {
     try testing.expect(vals > 60 and nulls > 20);
 }
 
+test "fake Glow: a token that goes bad in a session (404, as the real API) logs in again once" {
+    const r = try testing.allocator.create(Rig);
+    defer testing.allocator.destroy(r);
+    // The token stops working after the first reading: Glow answers 404.
+    r.* = .{ .fake = .{ .expire_after = 1 } };
+    r.init();
+    r.link.submit("person@example.com", "example-password");
+    r.w.step(t_now);
+    try testing.expectEqual(Status.ok, r.link.view().status);
+    try testing.expectEqual(@as(u32, 2), r.fake.logins);
+    try testing.expectEqual(@as(u32, 0), r.w.sched.fails);
+    try testing.expect(r.w.data.get(.electricity, .usage).newestEnd() != null);
+    // A token that each login loses at once: one more login, then a
+    // failed read, not a loop.
+    r.fake.expire_after = null;
+    r.fake.broken = true;
+    r.fake.valid = 0;
+    r.w.step(r.w.sched.next_s);
+    try testing.expectEqual(@as(u32, 3), r.fake.logins);
+    try testing.expectEqual(@as(u32, 1), r.w.sched.fails);
+}
+
+test "fake Glow: 7d and 30d are read only while on show, then at most each 30 minutes (REQ-HOUSE-053)" {
+    const r = try testing.allocator.create(Rig);
+    defer testing.allocator.destroy(r);
+    r.* = .{};
+    r.init();
+    r.link.submit("person@example.com", "example-password");
+    r.w.step(t_now);
+    try testing.expectEqual(Status.ok, r.link.view().status);
+    // 48h on show: no 7d or 30d read.
+    r.w.step(t_now + 5);
+    try testing.expectEqual(@as(u32, 0), r.fake.hour_reads + r.fake.day_reads);
+    // 7d: hours (PT1H), summed into 56 bars of 3 hours.
+    r.link.setRange(1);
+    r.w.step(t_now + 10);
+    try testing.expectEqual(@as(u32, 2), r.fake.hour_reads);
+    var d: Data = .{};
+    _ = r.share.copy(&d);
+    const wk = d.long(1, .electricity, .usage);
+    try testing.expectEqual(weekStart(t_now + 10), wk.start_s);
+    try testing.expectApproxEqAbs(@as(f32, 3), wk.v[0].?, 1e-6);
+    var cs: Cards = .{};
+    const rooms = cs.buildRange(&d, t_now + 10, t_now + 10, 48, 1, true);
+    const m = rooms[0].metrics;
+    try testing.expect(rooms[0].ranges);
+    try testing.expectEqualStrings("Pence per 3 hours", m[0].graph_unit);
+    try testing.expectEqualStrings("Last 7 days", m[0].label);
+    try testing.expectEqual(week_bars, m[0].series.len);
+    // A bar of 3 hours at 25p: 75p. The big number is the sum, in pounds.
+    try testing.expectApproxEqAbs(@as(f64, 75), m[0].series[0].?, 1e-6);
+    try testing.expectApproxEqAbs(wk.total().? * 0.25, m[0].now.?, 1e-6);
+    try testing.expectEqualStrings("kWh per 3 hours", m[1].graph_unit);
+    // Not again before 30 minutes.
+    r.w.step(t_now + 20 * 60);
+    try testing.expectEqual(@as(u32, 2), r.fake.hour_reads);
+    r.w.step(t_now + 10 + range_every_s);
+    try testing.expectEqual(@as(u32, 4), r.fake.hour_reads);
+    // 30d: UK days (P1D). In December the offset is 0.
+    r.link.setRange(2);
+    r.w.step(t_now + 30);
+    try testing.expectEqual(@as(u32, 2), r.fake.day_reads);
+    try testing.expectEqual(@as(?i64, 0), r.fake.day_offset);
+    _ = r.share.copy(&d);
+    const rooms2 = cs.buildRange(&d, t_now + 30, t_now + 30, 48, 2, true);
+    const m2 = rooms2[0].metrics;
+    try testing.expectEqualStrings("£ per day", m2[0].graph_unit);
+    try testing.expectEqualStrings("Last 30 days", m2[0].label);
+    try testing.expectEqual(month_bars, m2[0].series.len);
+    // A day of 600p: £6 a bar, 30 bars.
+    try testing.expectApproxEqAbs(@as(f64, 6), m2[0].series[0].?, 1e-6);
+    try testing.expectApproxEqAbs(@as(f64, 180), m2[0].now.?, 1e-6);
+    try testing.expectEqualStrings("kWh per day", m2[1].graph_unit);
+    // Back to 48h: no more 7d or 30d reads.
+    r.link.setRange(0);
+    r.w.step(t_now + 3 * range_every_s);
+    try testing.expectEqual(@as(u32, 4), r.fake.hour_reads);
+    try testing.expectEqual(@as(u32, 2), r.fake.day_reads);
+    // The web page gets no range switch.
+    try testing.expect(!cs.build(&d, t_now, t_now, 48)[0].ranges);
+}
+
+test "energy: 30d reads UK days: offset -60 in BST, and the day bars start at UK midnight" {
+    // 2026-07-02 12:00 UTC (BST).
+    const summer: i64 = 1_782_993_600;
+    try testing.expectEqual(@as(i64, -60), dayOffsetMin(summer));
+    try testing.expectEqual(@as(i64, 0), dayOffsetMin(t_now));
+    const start = monthStart(summer);
+    try testing.expectEqual(ukDayStart(summer) - 29 * 86400, start);
+    // A day of Glow at UTC midnight or at UK midnight goes in the same bar.
+    var l = Long.init(month_bars, 86400, start);
+    l.add(start, 1, true);
+    l.add(start + 3600, 2, true);
+    try testing.expectApproxEqAbs(@as(f32, 3), l.v[0].?, 1e-6);
+    try testing.expectEqual(@as(?f32, null), l.v[1]);
+    // 7d: 56 bars of 3 hours, the last one holds now.
+    try testing.expect(weekStart(t_now) + @as(i64, week_bars) * week_step_s > t_now);
+    try testing.expect(weekStart(t_now) + @as(i64, week_bars - 1) * week_step_s <= t_now);
+}
+
 test "fake Glow: a 401 in a session logs in again once" {
     const r = try testing.allocator.create(Rig);
     defer testing.allocator.destroy(r);
-    // The token stops working after the first reading.
-    r.* = .{ .fake = .{ .expire_after = 1 } };
+    // The token stops working after the first reading: a 401.
+    r.* = .{ .fake = .{ .expire_after = 1, .bad_token_status = 401 } };
     r.init();
     r.link.submit("person@example.com", "example-password");
     r.w.step(t_now);
@@ -1688,7 +2037,7 @@ const SocketFake = struct {
     }
 };
 
-test "fake Glow on a socket: std.http.Client logs in, reads, and logs in again after a 401" {
+test "fake Glow on a socket: std.http.Client logs in, reads, and logs in again after a bad token (404)" {
     const s = try testing.allocator.create(SocketFake);
     defer testing.allocator.destroy(s);
     s.* = .{ .fake = .{ .gas = true, .expire_after = 2 } };

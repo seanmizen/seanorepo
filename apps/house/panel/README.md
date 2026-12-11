@@ -71,6 +71,8 @@ zig-out/bin/house-panel --png out.png --screen pair-scanning # "Add sensor" (als
 zig-out/bin/house-panel --png out.png --screen panel-sensors:5:1 # the panel with 5 demo sensors, the second group of cards
 zig-out/bin/house-panel --png out.png --screen energy-none  # the Energy screen (also energy-add, -checking, -wrong, -no-answer, -no-meter, -set, -refused, -remove)
 zig-out/bin/house-panel --png out.png --screen panel-energy:2 # the panel with 2 demo sensors and a demo Electricity card (:N:G:P: group G, metric P, 1 is the usage)
+zig-out/bin/house-panel --png out.png --screen panel-energy:0:0:0:1 # the Electricity card on 7d (:R: 0 48h, 1 7d, 2 30d; :R:back adds the bar of the return to 48h)
+zig-out/bin/house-panel --glow-login-test EMAIL PASSWORD  # only the login to Glow: "refused", "ok" or "error <name>" (never the password or the token)
 zig-out/bin/house-panel --png out.png --setup list        # a Wi-Fi setup screen
 zig-out/bin/house-panel --png out.png --setup forget      # "Forget example-net?"
 zig-out/bin/house-panel --png out.png --setup list-away   # the saved network is not in range
@@ -451,7 +453,17 @@ the left, "Updated 14:30" at the right. "Updated 14:30" is the end of the
 newest half-hour. On a card of one third of the width, the right side
 is "14:30" only. "Today so far" moves to the name row, and the tray
 shows "£2.47" and "10.1 kWh" (no "Cost" and "Usage"). The card
-dims when that time is more than 26 h ago. The web page shows the same cards. The CSV files have the sensors
+dims when that time is more than 26 h ago.
+
+The range switch "48h | 7d | 30d" sits at the top right of the card
+(REQ-HOUSE-053). 7d shows bars of 3 hours ("Pence per 3 hours", "kWh per
+3 hours") and "Last 7 days". 30d shows bars of one UK day ("£ per day",
+"kWh per day") and "Last 30 days". Each segment has a touch target of
+at least 44 by 44 px, and a tap there does not change the metric. After
+5 minutes with no touch, the card goes back to 48h. A thin bar under the
+segment on show shrinks over those 5 minutes. The tablet reads 7d and
+30d only while that range is on show, and at most each 30 minutes. The
+sensor cards and the web page have no switch. The web page shows the same cards. The CSV files have the sensors
 only.
 
 `GLOW.md` has the API, the rules of the reads, and the points that are

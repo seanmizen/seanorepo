@@ -25,7 +25,8 @@ open-source clients pyglowmarkt and ha-hildebrandglow-dcc.
 | `GET virtualentity` | A JSON list. Each item has `veId`, and can have `name` and `postalCode`. |
 | `GET virtualentity/{veId}/resources` | `resources`: each has `resourceId`, `name`, `classifier` and `baseUnit`. The classifiers: `electricity.consumption`, `electricity.consumption.cost`, `gas.consumption`, `gas.consumption.cost`. |
 | `GET resource/{id}/readings` | Query `from` and `to` (`YYYY-MM-DDTHH:MM:SS`, UTC), `period=PT30M`, `offset=0`, `function=sum`, `nulls=1`. With `function=sum`, each point is the total of its period: the kWh (or the pence) used in that half-hour. The answer has `units` (`kWh` or `pence`) and `data`: a list of `[unix_seconds, value]`. A value can be null (missing). |
-| Periods | `PT30M` gives at most 10 days in one query. The tablet asks for 48 h at most. `PT1M` is for electricity only, and the meter network (DCC) gives half-hours only, so the tablet uses `PT30M`. |
+| Periods | `PT30M` gives at most 10 days in one query. The tablet asks for 48 h at most. `PT1M` is for electricity only, and the meter network (DCC) gives half-hours only, so the tablet uses `PT30M`. 7d: `PT1H` (at most 31 days in one query). 30d: `P1D` (at most 31 days), with `offset` in minutes for UK days (BST: `-60`). |
+| A bad token | Glow answers `GET virtualentity` and `GET resource/{id}/readings` with **404** `{"error":"Not found"}`, not 401. Seen live on 2026-12-11, with the expired example token of the Glow PDF. A wrong login is 401 with `{"valid":false}`. |
 | `GET resource/{id}/catchup` | Asks Glow to get the newest data from the meter network. Call it before a read. |
 | `GET resource/{id}/tariff` | `data[]` with `currentRates.rate` and `currentRates.standingCharge`, in pence. The tablet does not use it. |
 | Delay | The data is about 30 minutes late, sometimes up to a day. The clients read at about :05 and :35 past each hour. |
@@ -53,8 +54,16 @@ on its own thread.
    random time), and never less than 30 minutes after the last read.
 6. A failed read waits 1 h, then 2 h, then 4 h, then 6 h each time. The
    cards keep the readings that the tablet has.
-7. A 401 makes the worker log in again once, and try the call once more.
-   A second 401 is a failed read.
+7. A 401 or a 404 makes the worker log in again once, and try the call
+   once more. Glow answers a bad or expired token with 404. A second 401
+   or 404 is a failed read: no loop.
+8. 7d and 30d (REQ-HOUSE-053): the worker reads them only while that
+   range is on show, and at most each 30 minutes. 7d: `PT1H` from the
+   start of the first bar to now, summed into 56 bars of 3 hours (UK
+   time). 30d: `P1D` from UK midnight 29 days ago, with
+   `offset=0` (GMT) or `offset=-60` (BST). Each day point goes in the
+   bar whose start is nearest, so a day that starts at UTC midnight or
+   at UK midnight goes in the same bar.
 
 The readings and the token stay in RAM. After a restart the worker logs
 in and reads 48 h again.
@@ -107,6 +116,14 @@ first 401.
 
 ## Not confirmed
 
+- **P1D with an offset.** The tablet sends `from` as the UTC time of UK
+  midnight, and `offset=-60` in BST. It is not sure if Glow reads `from`
+  as UTC or as local time with an offset. In GMT (`offset=0`) both are
+  the same. Check the 30d bars in the summer.
+- **A 404 that is not a bad token.** A resource that Glow removed also
+  gets 404. The tablet then logs in again once and fails the read. It
+  does not loop.
+
 - **A refused login.** The contract says `valid: false`. The tablet also
   takes a 401 or a 403 to `POST auth` as a refused login.
 - **The standing charge.** It is not sure that the `.cost` half-hours
@@ -130,8 +147,9 @@ first 401.
 
 - `zig build test` runs the fake Glow server of `src/energy.zig`: a good
   login, a wrong login, no virtual entity, electricity only, electricity
-  and gas, null points, a 401 in a session, an expiry, and a 500 (the
-  wait). One test serves the fake on a socket on 127.0.0.1, and runs
+  and gas, null points, a 401 or a 404 for a bad token in a session,
+  an expiry, a 500 (the wait), and the 7d (`PT1H`) and 30d (`P1D`)
+  reads. One test serves the fake on a socket on 127.0.0.1, and runs
   `std.http.Client` against it.
 - `house-panel --glow-base http://127.0.0.1:<port>/api/v0-1/` points the
   tablet at a test server.
@@ -142,4 +160,12 @@ first 401.
   sensors and a demo Electricity card. The demo half-hours look real: a
   base load of 0.1 to 0.2 kWh at night, a morning and an evening peak of
   up to about 1.5 kWh, and a kettle now and then. The cost is 24.5p for
-  each kWh.
+  each kWh. `--screen panel-energy:N:G:P:R` draws range R (0: 48h, 1: 7d,
+  2: 30d), and `:R:back` adds the bar of the return to 48h.
+- `house-panel --glow-login-test EMAIL PASSWORD` runs only the login,
+  with the client and the code of the tablet. It prints one line:
+  `glow-login-test: refused`, `glow-login-test: ok` or
+  `glow-login-test: error <name>`. It never prints the password or the
+  token. On 2026-12-11, `nobody@example.com not-a-real-password` gave
+  `glow-login-test: refused` on the PC and on a tablet: the tablet
+  reaches Glow over TLS.
