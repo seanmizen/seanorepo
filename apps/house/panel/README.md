@@ -25,6 +25,7 @@ same `view.zig` as WebAssembly, so both show the same pixels.
 | `src/flags.zig` | The flags of this tablet, from `/api/house/netthings/config`. |
 | `src/sensor_guide.zig` | The animation that shows where the sensor pairing button is. |
 | `src/sensors.zig` | The tablet's own sensors: the store, the history, the readings, the Shelly requests. |
+| `src/durable.zig` | The full write of the year file on its own thread: a temp file, fsync, a rename. |
 | `src/sensor_year.zig` | One year of hourly buckets for each sensor: the ring in RAM, the file `/cfg/sensor-year.bin`, the 7d and 30d graphs. |
 | `src/pairing.zig` | "Add sensor": the pairing steps and their screens. |
 | `src/sensor_screen.zig` | The Sensors screen: the list, Change label, Remove. |
@@ -111,7 +112,9 @@ At the end of each hour, the panel makes the bucket of the hour from the
 48 h history and adds one small record for all sensors to the end of the
 year file. Each record has a CRC-32, so the load skips a torn record. A
 full write of the file removes the hours older than 366 days, at most
-once each day. Remove and "Delete all readings" write the full file at
+once each day. It runs on its own thread from a copy of the hours
+(`src/durable.zig`): a temp file, fsync, a rename, then fsync of the
+directory. Remove and "Delete all readings" write the full file at
 once. A tablet with only the 48 h file starts with an empty year, and
 the first end of an hour adds the 48 h of history to it.
 

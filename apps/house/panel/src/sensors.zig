@@ -900,6 +900,60 @@ pub const Cards = struct {
     band: [max_sensors][2][2][yr.month_points]?f64 = undefined,
     /// The UK midnights in the window of 7d (its day lines).
     marks: [8]i64 = undefined,
+    /// The series of 7d and 30d stay from one build to the next
+    /// (REQ-HOUSE-055): the panel builds the cards each 50 ms, and a full
+    /// build of 30d reads 720 hours for each sensor. `cache[i]` says what
+    /// the series of card i were built from.
+    cache: [max_sensors]?CacheKey = @splat(null),
+    /// The full builds and the builds of the newest hours or days only
+    /// (for the tests and `--bench`).
+    full_builds: usize = 0,
+    part_builds: usize = 0,
+
+    const CacheKey = struct {
+        range: u8,
+        /// The hour of now: an hour closes when it changes.
+        hour: i64,
+        /// Year.gen: an import, a Remove, a load.
+        gen: u32,
+        id: [id_len]u8,
+        name: Str(max_name),
+        /// The last reading of the sensor.
+        at_s: i64,
+
+        /// The same key, but for the time of the last reading.
+        fn sameBut(a: CacheKey, b: CacheKey) bool {
+            return a.range == b.range and a.hour == b.hour and a.gen == b.gen and
+                std.mem.eql(u8, &a.id, &b.id) and std.mem.eql(u8, a.name.get(), b.name.get());
+        }
+    };
+
+    /// Build the series of 7d or 30d of card i, all of them or (with
+    /// `from_s`) only the hours or days from the time `from_s`.
+    fn buildLong(cs: *Cards, s: *const Store, i: usize, now_s: i64, range: u8, from_s: ?i64) void {
+        for ([_]Which{ .t, .h }, 0..) |which, k| {
+            const buf = &cs.series[i][k];
+            if (range == 1) {
+                const cur = @divFloor(now_s, yr.hour_s);
+                const first = cur - @as(i64, yr.week_points - 1);
+                const from: i64 = if (from_s) |f| @max(@divFloor(f, yr.hour_s), first) else first;
+                var hr = from;
+                while (hr <= cur) : (hr += 1) buf[@intCast(hr - first)] = yr.hourOf(s, s.year, i, hr).get(which).meanF();
+            } else {
+                var d: usize = 0;
+                if (from_s) |f| {
+                    d = yr.month_points - 1;
+                    while (d > 0 and yr.monthDayStart(now_s, d) > f) d -= 1;
+                }
+                while (d < yr.month_points) : (d += 1) {
+                    const v = yr.monthDay(s, s.year, i, now_s, which, d);
+                    buf[d] = v[0];
+                    cs.band[i][k][0][d] = v[1];
+                    cs.band[i][k][1][d] = v[2];
+                }
+            }
+        }
+    }
 
     /// The cards of 48 h, with no range switch (the web page).
     pub fn build(cs: *Cards, s: *const Store, now_s: i64, dash_now: i64, hours: i32) []const model.Room {
@@ -915,6 +969,27 @@ pub const Cards = struct {
         for (&cs.marks, 0..) |*m, i| m.* = if (i == 0) today else energy.ukDayStart(cs.marks[i - 1] - 1);
         for (s.items[0..s.n], 0..) |*x, i| {
             const age: ?i64 = if (x.at_s > 0) @max(dash_now - x.at_s, 0) else null;
+            if (range == 1 or range == 2) {
+                const key: CacheKey = .{ .range = range, .hour = @divFloor(now_s, yr.hour_s), .gen = if (s.year) |y| y.gen else 0, .id = x.id, .name = x.name, .at_s = x.at_s };
+                if (cs.cache[i]) |old| {
+                    if (old.sameBut(key) and old.at_s == key.at_s) {
+                        // No change.
+                    } else if (old.sameBut(key) and old.at_s > 0 and key.at_s > old.at_s) {
+                        // A new reading: the hours (or days) from the
+                        // last reading before it. The 48 h history fills
+                        // the buckets since then.
+                        cs.buildLong(s, i, now_s, range, old.at_s);
+                        cs.part_builds += 1;
+                    } else {
+                        cs.buildLong(s, i, now_s, range, null);
+                        cs.full_builds += 1;
+                    }
+                } else {
+                    cs.buildLong(s, i, now_s, range, null);
+                    cs.full_builds += 1;
+                }
+                cs.cache[i] = key;
+            } else cs.cache[i] = null;
             cs.metrics[i] = .{
                 .{ .metric = "temp", .label = "Temp", .unit = "°C", .decimals = 1, .now = if (x.last.t) |v| v else null, .age_s = age },
                 .{ .metric = "humidity", .label = "Humidity", .unit = "%", .decimals = 0, .now = if (x.last.h) |v| v else null, .age_s = age },
@@ -924,7 +999,6 @@ pub const Cards = struct {
                 const buf = &cs.series[i][k];
                 switch (range) {
                     1 => {
-                        yr.week(s, s.year, i, now_s, which, buf[0..yr.week_points]);
                         m.series = buf[0..yr.week_points];
                         m.slot_s = yr.hour_s;
                         m.end_s = (@divFloor(now_s, yr.hour_s) + 1) * yr.hour_s;
@@ -935,7 +1009,6 @@ pub const Cards = struct {
                     2 => {
                         const lo = &cs.band[i][k][0];
                         const hi = &cs.band[i][k][1];
-                        yr.month(s, s.year, i, now_s, which, buf[0..yr.month_points], lo, hi);
                         m.series = buf[0..yr.month_points];
                         m.band_lo = lo;
                         m.band_hi = hi;
@@ -950,6 +1023,8 @@ pub const Cards = struct {
             }
             cs.rooms[i] = .{ .id = &x.id, .name = x.name.get(), .metrics = &cs.metrics[i], .stale_s = stale_s, .ranges = switch_on };
         }
+        // The cards after the last sensor: no cache (a sensor was removed).
+        for (cs.cache[s.n..]) |*c| c.* = null;
         return cs.rooms[0..s.n];
     }
 
@@ -1226,7 +1301,7 @@ test "cards: one card for each sensor, with a graph of the right length" {
     var s: Store = .{};
     _ = s.add(id_a, "Lounge", "");
     s.record(0, .{ .t = 20.5, .h = 45 }, 1_800_000_000, "");
-    var cs: Cards = undefined;
+    var cs: Cards = .{};
     const rooms = cs.build(&s, 1_800_000_060, 1_800_000_060, 48);
     try testing.expectEqual(@as(usize, 1), rooms.len);
     try testing.expectEqualStrings("Lounge", rooms[0].name);
@@ -1340,7 +1415,7 @@ test "cards: 7d has 168 hourly points and day lines, 30d has 30 days and a band,
     var s: Store = .{};
     _ = s.add(id_a, "Lounge", "");
     s.record(0, .{ .t = 20.5, .h = 45 }, 1_800_000_000, "");
-    var cs: Cards = undefined;
+    var cs: Cards = .{};
     const w = cs.buildRange(&s, 1_800_000_060, 1_800_000_060, 48, 1, true);
     try testing.expect(w[0].ranges);
     try testing.expectEqual(@as(usize, 168), w[0].metrics[0].series.len);
@@ -1356,6 +1431,84 @@ test "cards: 7d has 168 hourly points and day lines, 30d has 30 days and a band,
     try testing.expectEqualStrings("-30d", m[0].metrics[0].x_labels[0]);
     // The web page: 48 h and no switch.
     try testing.expect(!cs.build(&s, 1_800_000_060, 1_800_000_060, 48)[0].ranges);
+}
+
+test "cards: 7d and 30d build again only after a new range, hour, reading, year change, rename or remove" {
+    const y = try testing.allocator.create(Year);
+    defer testing.allocator.destroy(y);
+    y.* = .{};
+    var s: Store = .{ .year = y };
+    _ = s.add(id_a, "Lounge", "");
+    _ = s.add(id_b, "Hall", "");
+    const t0: i64 = 1_800_000_000 - @mod(1_800_000_000, 3600);
+    // Made-up readings.
+    s.record(0, .{ .t = 20, .h = 45 }, t0 + 60, "");
+    s.record(1, .{ .t = 18, .h = 50 }, t0 + 60, "");
+    const cs = try testing.allocator.create(Cards);
+    defer testing.allocator.destroy(cs);
+    cs.* = .{};
+    const fresh = try testing.allocator.create(Cards);
+    defer testing.allocator.destroy(fresh);
+    const Check = struct {
+        /// The cards in `cs` are the same as a full build.
+        fn same(c: *const Cards, f: *Cards, st: *const Store, now: i64, range: u8) !void {
+            f.* = .{};
+            const r = f.buildRange(st, now, now, 48, range, true);
+            for (r, 0..) |room, i| for (room.metrics, 0..) |m, k| {
+                try testing.expectEqualSlices(?f64, m.series, c.rooms[i].metrics[k].series);
+                try testing.expectEqualSlices(?f64, m.band_lo, c.rooms[i].metrics[k].band_lo);
+                try testing.expectEqualSlices(?f64, m.band_hi, c.rooms[i].metrics[k].band_hi);
+            };
+        }
+    };
+    var now = t0 + 600;
+    _ = cs.buildRange(&s, now, now, 48, 1, true);
+    try testing.expectEqual(@as(usize, 2), cs.full_builds);
+    // No change: no build, also 20 minutes later.
+    _ = cs.buildRange(&s, now, now, 48, 1, true);
+    now += 1200;
+    _ = cs.buildRange(&s, now, now, 48, 1, true);
+    try testing.expectEqual(@as(usize, 2), cs.full_builds);
+    try testing.expectEqual(@as(usize, 0), cs.part_builds);
+    // A reading of one sensor: only its newest hours.
+    s.record(0, .{ .t = 22, .h = 44 }, now, "");
+    _ = cs.buildRange(&s, now, now, 48, 1, true);
+    try testing.expectEqual(@as(usize, 2), cs.full_builds);
+    try testing.expectEqual(@as(usize, 1), cs.part_builds);
+    try Check.same(cs, fresh, &s, now, 1);
+    // The next hour: all cards.
+    now += 3600;
+    _ = cs.buildRange(&s, now, now, 48, 1, true);
+    try testing.expectEqual(@as(usize, 4), cs.full_builds);
+    try Check.same(cs, fresh, &s, now, 1);
+    // Another range: all cards. A reading on 30d: one part build.
+    _ = cs.buildRange(&s, now, now, 48, 2, true);
+    try testing.expectEqual(@as(usize, 6), cs.full_builds);
+    s.record(1, .{ .t = 17, .h = 52 }, now + 5, "");
+    _ = cs.buildRange(&s, now + 5, now + 5, 48, 2, true);
+    try testing.expectEqual(@as(usize, 6), cs.full_builds);
+    try testing.expectEqual(@as(usize, 2), cs.part_builds);
+    try Check.same(cs, fresh, &s, now + 5, 2);
+    // A change of the year (an import): all cards.
+    y.fill(id_a, @divFloor(t0, 3600) - 100, .t, .{ .mean = 190, .min = 180, .max = 200 });
+    _ = cs.buildRange(&s, now + 5, now + 5, 48, 2, true);
+    try testing.expectEqual(@as(usize, 8), cs.full_builds);
+    // A rename: that card.
+    try testing.expect(s.rename(1, "Landing"));
+    _ = cs.buildRange(&s, now + 5, now + 5, 48, 2, true);
+    try testing.expectEqual(@as(usize, 9), cs.full_builds);
+    // A remove: the year changes, and the card of Hall moves to place 0.
+    s.remove(0, 0);
+    _ = cs.buildRange(&s, now + 5, now + 5, 48, 2, true);
+    try testing.expectEqual(@as(usize, 10), cs.full_builds);
+    try testing.expect(cs.cache[1] == null);
+    try Check.same(cs, fresh, &s, now + 5, 2);
+    // 48h has no cache. Back to 7d: a full build.
+    _ = cs.buildRange(&s, now + 5, now + 5, 48, 0, true);
+    try testing.expect(cs.cache[0] == null);
+    _ = cs.buildRange(&s, now + 5, now + 5, 48, 1, true);
+    try testing.expectEqual(@as(usize, 11), cs.full_builds);
+    try testing.expectEqual(@as(usize, 2), cs.part_builds);
 }
 
 test "store: delete all readings, the sensors stay" {

@@ -170,6 +170,9 @@ pub const Year = struct {
     untidy: bool = false,
     /// The last full write (Unix seconds). 0: none since the start.
     last_compact_s: i64 = 0,
+    /// One more at each change of the hours. The sensor cards build 7d
+    /// and 30d again when it changes (`sensors.Cards`).
+    gen: u32 = 0,
 
     /// The most bytes of one append (closeHours).
     pub const append_max = close_max * recordLen(max_sensors);
@@ -222,6 +225,7 @@ pub const Year = struct {
     }
 
     fn setLocked(y: *Year, id: [id_len]u8, hour: i64, v: Hour) void {
+        y.gen +%= 1;
         if (y.newest > 0 and hour <= y.newest - @as(i64, n_hours)) return;
         const i = y.series(id) orelse return;
         y.advance(hour);
@@ -242,11 +246,23 @@ pub const Year = struct {
         if (!st.has()) return;
         y.acquire();
         defer y.lock.unlock();
+        y.gen +%= 1;
         if (y.newest > 0 and hour <= y.newest - @as(i64, n_hours)) return;
         const i = y.series(id) orelse return;
         y.advance(hour);
         const p = y.ser[i].hours[slot(hour)].ptr(which);
         if (!p.has()) p.* = st;
+    }
+
+    /// Copy the hours into `out`, for a full write on another thread
+    /// (durable.zig). The copy holds the lock.
+    pub fn snapshot(y: *Year, out: *Year) void {
+        y.acquire();
+        defer y.lock.unlock();
+        out.newest = y.newest;
+        out.n = y.n;
+        out.lock = .unlocked;
+        @memcpy(out.ser[0..y.n], y.ser[0..y.n]);
     }
 
     /// Remove the hours of sensor `id` (Remove, REQ-HOUSE-054). The file
@@ -255,6 +271,7 @@ pub const Year = struct {
         y.acquire();
         defer y.lock.unlock();
         const i = y.find(id) orelse return;
+        y.gen +%= 1;
         var k = i;
         while (k + 1 < y.n) : (k += 1) y.ser[k] = y.ser[k + 1];
         y.n -= 1;
@@ -268,6 +285,7 @@ pub const Year = struct {
         defer y.lock.unlock();
         y.n = 0;
         y.newest = 0;
+        y.gen +%= 1;
         y.must_rewrite = true;
     }
 
@@ -496,30 +514,40 @@ pub const month_points = 30;
 /// mean of the hourly means, the lowest minimum and the highest maximum.
 /// A day with no value is null in all three.
 pub fn month(store: *const sensors.Store, y: ?*const Year, i: usize, now_s: i64, which: sensors.Which, mean: *[month_points]?f64, lo: *[month_points]?f64, hi: *[month_points]?f64) void {
-    var day = energy.monthStart(now_s);
     for (0..month_points) |k| {
-        // The next UK midnight: 23, 24 or 25 hours later.
-        const next = energy.ukDayStart(day + 36 * 3600);
-        var sum: f64 = 0;
-        var n: f64 = 0;
-        var l: ?f64 = null;
-        var h: ?f64 = null;
-        var hr = @divFloor(day, hour_s);
-        while (hr * hour_s < next) : (hr += 1) {
-            const st = hourOf(store, y, i, hr).get(which);
-            const m = st.meanF() orelse continue;
-            sum += m;
-            n += 1;
-            const a = fromTenths(st.min) orelse m;
-            const b = fromTenths(st.max) orelse m;
-            l = if (l) |v| @min(v, a) else a;
-            h = if (h) |v| @max(v, b) else b;
-        }
-        mean[k] = if (n > 0) sum / n else null;
-        lo[k] = l;
-        hi[k] = h;
-        day = next;
+        const d = monthDay(store, y, i, now_s, which, k);
+        mean[k] = d[0];
+        lo[k] = d[1];
+        hi[k] = d[2];
     }
+}
+
+/// The start of day `k` (0 to 29) of 30d: a UK midnight.
+pub fn monthDayStart(now_s: i64, k: usize) i64 {
+    return energy.ukDayStart(energy.monthStart(now_s) + @as(i64, @intCast(k)) * 86400 + 12 * 3600);
+}
+
+/// Day `k` of `month`: the mean, the lowest and the highest value.
+pub fn monthDay(store: *const sensors.Store, y: ?*const Year, i: usize, now_s: i64, which: sensors.Which, k: usize) [3]?f64 {
+    const day = monthDayStart(now_s, k);
+    // The next UK midnight: 23, 24 or 25 hours later.
+    const next = energy.ukDayStart(day + 36 * 3600);
+    var sum: f64 = 0;
+    var n: f64 = 0;
+    var l: ?f64 = null;
+    var h: ?f64 = null;
+    var hr = @divFloor(day, hour_s);
+    while (hr * hour_s < next) : (hr += 1) {
+        const st = hourOf(store, y, i, hr).get(which);
+        const m = st.meanF() orelse continue;
+        sum += m;
+        n += 1;
+        const a = fromTenths(st.min) orelse m;
+        const b = fromTenths(st.max) orelse m;
+        l = if (l) |v| @min(v, a) else a;
+        h = if (h) |v| @max(v, b) else b;
+    }
+    return .{ if (n > 0) sum / n else null, l, h };
 }
 
 // ---- tests ----------------------------------------------------------------------

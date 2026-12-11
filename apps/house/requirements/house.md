@@ -1319,8 +1319,12 @@ the same for each house in the area, so they do not.
     to the end of the file: 13 + 24 bytes for each sensor (85 bytes with
     3 sensors, 301 bytes with 12). After a stop, one append adds all the
     hours that the 48 h history has.
-  - A full write of the file (a new file, then a rename) removes the
-    hours older than 366 days. It occurs at most once each day, and only
+  - A full write of the file removes the hours older than 366 days. It
+    runs on its own thread, from a copy of the hours, so the screen does
+    not stop. It writes a temp file, syncs it, renames it over the file
+    and syncs the directory, so a power cut keeps the old file or the new
+    one. While it runs, the panel adds no record. The hours stay in RAM,
+    and the next append adds them. It occurs at most once each day, and only
     when the file has more than 7 days of such hours or a bad record. So
     when the year is full, it occurs about once each 7 days. A full year
     with 12 sensors is about 2.6 MB. The free space on `/cfg` is about
@@ -1354,7 +1358,9 @@ the same for each house in the area, so they do not.
   - Test — `apps/house/panel/src/sensor_year.zig` › "year: an upgrade from a tablet with only the 48 h file keeps its history"
   - Test — `apps/house/panel/src/sensor_year.zig` › "year: Remove drops the hours of the sensor, Delete all drops all hours"
   - Test — `apps/house/panel/src/sensors.zig` › "import: the points of the last year fill the hours of the year, the hours of the tablet stay"
-  - Inspection — `apps/house/panel/src/main.zig` › `Hub.loadYear`, `Hub.tickYear`, `Hub.rewriteYear`, `appendYear`
+  - Test — `apps/house/panel/src/durable.zig` › "durable: the temp file and the rename replace the file, and a failed write keeps the old file"
+  - Test — `apps/house/panel/src/durable.zig` › "durable: a full write of the year on its thread, from a copy, loads again"
+  - Inspection — `apps/house/panel/src/main.zig` › `Hub.loadYear`, `Hub.tickYear`, `appendYear`
 - **Relations:**
   - depends-on REQ-HOUSE-038
   - depends-on REQ-HOUSE-034
@@ -1381,10 +1387,16 @@ the same for each house in the area, so they do not.
   the hatch of the graph. With less data than the range, the graph shows
   what it has, and the rest is a gap: the panel makes up no value. The newest
   hours come from the 48 h history, the older hours from the year
-  (REQ-HOUSE-054). The web page shows 48h only, with no switch.
+  (REQ-HOUSE-054). The web page shows 48h only, with no switch. The panel
+  builds the cards each 50 ms, so it keeps the series of 7d and 30d. It
+  builds them again only at a new hour, a new range, a change of the
+  year, a rename or a remove. A reading builds again only the hours (or
+  days) from the reading before it. A full build of 12 sensors on 30d
+  takes about 3.6 ms on a PC (`--bench`).
 - **Verification:**
   - Test — `apps/house/panel/src/sensor_year.zig` › "year: 7d is hourly with gaps, 30d is a daily band, and less data shows only what there is"
   - Test — `apps/house/panel/src/sensors.zig` › "cards: 7d has 168 hourly points and day lines, 30d has 30 days and a band, both with the range switch"
+  - Test — `apps/house/panel/src/sensors.zig` › "cards: 7d and 30d build again only after a new range, hour, reading, year change, rename or remove"
   - Test — `apps/house/panel/src/view.zig` › "rangeHit: each segment of the range switch has a target of 44 by 44 px, and other taps are not on it (REQ-HOUSE-053)"
   - Demonstration — PNGs with `--screen panel-sensors:1:0:0:1`, `panel-sensors:3:0:1:2`, `panel-sensors:1:0:0:2:3d` and `panel-sensors:3:0:0:1:back`
 - **Relations:**

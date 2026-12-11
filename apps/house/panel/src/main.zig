@@ -139,6 +139,7 @@ const web = @import("web.zig");
 const phone = @import("phone.zig");
 const energy = @import("energy.zig");
 const energy_screen = @import("energy_screen.zig");
+const durable = @import("durable.zig");
 
 /// The view as WebAssembly, gzip (build.zig makes it from src/wasm.zig).
 const wasm_gz = @embedFile("house-panel.wasm.gz");
@@ -351,6 +352,7 @@ pub fn main(init: std.process.Init) !void {
     if (import_file) |f| return importHistory(f, sensors_file);
 
     if (bench) {
+        try benchCards(gpa);
         try benchPong(gpa);
         return benchSnake(gpa);
     }
@@ -506,6 +508,37 @@ fn localName(buf: *[64]u8) []const u8 {
 
 /// Time Snake frames on this machine, as benchPong does. A simple player
 /// steers. A new game starts when one ends.
+/// The time of one full build of the series of 12 sensor cards on 30d
+/// and on 7d, with a full year of demo hours (REQ-HOUSE-055). The panel
+/// keeps the series (sensors.Cards), so a full build occurs at most at
+/// each new hour, range, rename or remove.
+fn benchCards(gpa: std.mem.Allocator) !void {
+    const now_s: i64 = 1_796_000_000;
+    const store = try gpa.create(sensors.Store);
+    defer gpa.destroy(store);
+    const year = try gpa.create(sensors.Year);
+    defer gpa.destroy(year);
+    const cs = try gpa.create(sensors.Cards);
+    defer gpa.destroy(cs);
+    demoStore(store, sensors.max_sensors, now_s);
+    demoYear(store, year, now_s, 366);
+    for ([_]u8{ 2, 1 }) |range| {
+        const runs = 20;
+        var best: i64 = std.math.maxInt(i64);
+        for (0..runs) |_| {
+            cs.* = .{};
+            const t0 = nowNs();
+            _ = cs.buildRange(store, now_s, now_s, 48, range, true);
+            best = @min(best, nowNs() - t0);
+        }
+        // The cached build: no change.
+        const t1 = nowNs();
+        _ = cs.buildRange(store, now_s, now_s, 48, range, true);
+        const cached = nowNs() - t1;
+        std.debug.print("cards {s}: a full build of {d} sensors {d} us (best of {d}), a build with no change {d} us\n", .{ if (range == 2) "30d" else "7d", store.n, @divTrunc(best, 1000), runs, @divTrunc(cached, 1000) });
+    }
+}
+
 fn benchSnake(gpa: std.mem.Allocator) !void {
     const back = try gpa.alloc(u32, view.W * view.H);
     defer gpa.free(back);
@@ -1121,13 +1154,15 @@ const max_cards = sensors.max_cards;
 /// The tablet's own sensors (REQ-HOUSE-034 to REQ-HOUSE-038).
 const Hub = struct {
     store: sensors.Store = .{},
-    cards: sensors.Cards = undefined,
+    cards: sensors.Cards = .{},
     flush: sensors.Flush = .{},
     file: [:0]const u8,
     hist_file: [:0]const u8,
     /// One year of hourly buckets (REQ-HOUSE-054), in RAM and in this file.
     year_file: [:0]const u8,
     year: *sensors.Year,
+    /// A full write of the year file that runs on its own thread.
+    rewrite: ?*durable.Rewrite = null,
     /// The receiver: a TCP socket on sensors.port, or -1.
     listen_fd: i32 = -1,
     /// The time zone of the last server data, for a clock with no server.
@@ -1297,10 +1332,31 @@ const Hub = struct {
         std.debug.print("house-panel: sensors: {d} KB of hours from {s}{s}\n", .{ got / 1024, h.year_file, if (h.year.untidy) " (it has bad records: they are skipped)" else "" });
     }
 
-    /// The year file (REQ-HOUSE-054): a full write when it is due, then
-    /// the records of the hours that ended, in one append.
+    /// The year file (REQ-HOUSE-054): a full write when it is due, on its
+    /// own thread (durable.zig), then the records of the hours that ended,
+    /// in one append. While the full write runs, no append: the rename
+    /// would lose it. The hours stay in RAM, and the next append adds them.
     fn tickYear(h: *Hub, now_s: i64) void {
-        if (h.year.rewriteDue(now_s)) h.rewriteYear(now_s);
+        if (h.rewrite) |rw| {
+            const ok = rw.poll() orelse return;
+            h.rewrite = null;
+            if (ok) {
+                std.debug.print("house-panel: sensors: wrote {s}\n", .{h.year_file});
+            } else {
+                std.debug.print("house-panel: cannot write {s}\n", .{h.year_file});
+                // Try again at the next compaction, not at each loop.
+                h.year.untidy = true;
+                h.year.last_compact_s = now_s;
+            }
+        }
+        if (h.year.rewriteDue(now_s)) {
+            h.rewrite = durable.Rewrite.start(h.year, h.year_file);
+            // The flags go now: a Remove during the write sets them
+            // again, and gets its own write.
+            h.year.wrote(now_s);
+            if (h.rewrite != null) return;
+            h.year.untidy = true;
+        }
         var buf: [sensors.Year.append_max]u8 = undefined;
         var w: std.Io.Writer = .fixed(&buf);
         const recs = h.year.closeHours(&h.store, now_s, &w) catch return;
@@ -1309,23 +1365,6 @@ const Hub = struct {
             std.debug.print("house-panel: cannot add to {s}\n", .{h.year_file});
             // The hours stay in RAM: the next full write has them.
             h.year.untidy = true;
-        }
-    }
-
-    /// Write the full year file now: a new file, then a rename.
-    fn rewriteYear(h: *Hub, now_s: i64) void {
-        const buf = std.heap.page_allocator.alloc(u8, sensors.Year.fileMax(h.year.n)) catch return;
-        defer std.heap.page_allocator.free(buf);
-        var w: std.Io.Writer = .fixed(buf);
-        h.year.writeFile(&w) catch return;
-        if (writeAtomic(h.year_file, w.buffered())) {
-            h.year.wrote(now_s);
-            std.debug.print("house-panel: sensors: wrote {d} KB to {s}\n", .{ w.buffered().len / 1024, h.year_file });
-        } else {
-            // Try again at the next compaction, not at each loop.
-            h.year.must_rewrite = false;
-            h.year.untidy = true;
-            h.year.last_compact_s = now_s;
         }
     }
 
@@ -1589,7 +1628,7 @@ fn demoSensors(c: cv.Canvas, which: []const u8, version: []const u8) bool {
     const now_ms: i64 = 1000;
     const S = struct {
         var store: sensors.Store = .{};
-        var cards: sensors.Cards = undefined;
+        var cards: sensors.Cards = .{};
     };
     const store = &S.store;
     if (std.mem.startsWith(u8, which, "panel-sensors")) {
@@ -1759,7 +1798,7 @@ fn demoEnergy(c: cv.Canvas, which: []const u8, version: []const u8) bool {
     const now_s: i64 = 1_796_000_000 + 17 * 3600;
     const S = struct {
         var store: sensors.Store = .{};
-        var cards: sensors.Cards = undefined;
+        var cards: sensors.Cards = .{};
         var data: energy.Data = .{};
         var ecards: energy.Cards = .{};
         var rooms: [max_cards]model.Room = undefined;

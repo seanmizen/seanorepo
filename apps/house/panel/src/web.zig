@@ -260,6 +260,7 @@ pub const Site = struct {
         if (site.energy) |e| _ = e.copy(edata);
         const ecards = a.create(energy.Cards) catch return null;
         const cards = a.create(sensors.Cards) catch return null;
+        cards.* = .{};
         const rooms = a.alloc(model.Room, sensors.max_cards) catch return null;
         // A server JSON that does not parse does not draw on the page
         // either: show the sensor cards only.
@@ -711,7 +712,7 @@ test "web: the view has the tablet's own sensor cards, as on the screen" {
     try std.testing.expectEqual(1_796_985_880, d.value.now);
     try std.testing.expectEqual(7.5, d.value.weather.?.temp);
     try std.testing.expectEqual(1, d.value.rooms.len);
-    var cards: sensors.Cards = undefined;
+    var cards: sensors.Cards = .{};
     var want: model.Dashboard = .{ .now = 1_796_985_880 };
     want.rooms = cards.build(store, wallTest(), want.now, want.history_hours);
     const got = d.value.rooms[0];
