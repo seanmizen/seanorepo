@@ -1073,6 +1073,12 @@ const Hub = struct {
     visit_ip: sensors.Ip = .{},
     visit_ap: bool = false,
     next_visit_ms: i64 = 0,
+    /// A reading from a sensor that is not in the store, while "Add
+    /// sensor" scans: main.zig gives it to the pairing (REQ-HOUSE-048).
+    stranger: ?struct { rep: sensors.Report, ip: sensors.Ip } = null,
+    /// A removed sensor sent a reading: turn its setup network on again,
+    /// at this address (REQ-HOUSE-048).
+    reopen: ?sensors.Ip = null,
     /// A reading came from this sensor: it is awake now.
     awake: [sensors.max_sensors]bool = @splat(false),
     tablet_ip: sensors.Ip = .{},
@@ -1090,6 +1096,8 @@ const Hub = struct {
     /// A visit to a sensor with an old tablet address, this often.
     const visit_every_ms: i64 = 20 * 1000;
     const visit_limit_ms: i64 = 60 * 1000;
+    /// `visit` of the request to a removed sensor (rpcReopen).
+    const reopen_visit = std.math.maxInt(usize);
 
     fn init(h: *Hub) void {
         var b: [8192]u8 = undefined;
@@ -1124,7 +1132,9 @@ const Hub = struct {
     }
 
     /// Take the readings that wait. True when one of them is new.
-    fn poll(h: *Hub, now_s: i64) bool {
+    /// `scanning`: "Add sensor" scans, so an unknown sensor goes to
+    /// `stranger`.
+    fn poll(h: *Hub, now_s: i64, scanning: bool) bool {
         if (h.listen_fd < 0) return false;
         var got = false;
         var k: usize = 0;
@@ -1154,6 +1164,20 @@ const Hub = struct {
             const ans = sensors.response(i != null);
             _ = linux.write(fd, ans.ptr, ans.len);
             const idx = i orelse {
+                // The adopt path wins over the remove path (REQ-HOUSE-048).
+                if (rep) |r| {
+                    if (scanning) {
+                        h.stranger = .{ .rep = r, .ip = .{} };
+                        h.stranger.?.ip.set(ip);
+                        continue;
+                    }
+                    if (h.reopen == null and h.store.takeGone(r.id, nowMs()) != null) {
+                        std.debug.print("house-panel: sensors: reading of a removed sensor from {s}: its setup network goes on again\n", .{ip});
+                        h.reopen = .{};
+                        h.reopen.?.set(ip);
+                        continue;
+                    }
+                }
                 std.debug.print("house-panel: sensors: not a reading of this tablet from {s}\n", .{ip});
                 continue;
             };
@@ -1225,6 +1249,7 @@ const Hub = struct {
         }
         if (off_home) return;
         h.checkVisit(now_ms);
+        if (h.visit == null) h.startReopen(now_ms);
         if (h.visit == null) h.startVisit(now_ms);
     }
 
@@ -1245,6 +1270,24 @@ const Hub = struct {
         x.hook_ip.set(h.visit_ip.get());
         if (h.visit_ap) x.ap_off = true;
         h.storeChanged();
+    }
+
+    /// Turn the setup network of a removed sensor on again, while it is
+    /// awake after its reading (REQ-HOUSE-048).
+    fn startReopen(h: *Hub, now_ms: i64) void {
+        const ip = h.reopen orelse return;
+        h.reopen = null;
+        var b: [128]u8 = undefined;
+        var w: std.Io.Writer = .fixed(&b);
+        sensors.rpcReopen(&w) catch return;
+        if (!writeSmall(send_req, w.buffered())) return;
+        _ = linux.unlink(send_result);
+        var cb: [128]u8 = undefined;
+        const cmd = std.fmt.bufPrintSentinel(&cb, "/bin/sensor-net send {s} " ++ send_req, .{ip.get()}, 0) catch return;
+        spawnSh(cmd);
+        h.visit = reopen_visit;
+        h.visit_ms = now_ms;
+        std.debug.print("house-panel: sensors: visit a removed sensor at {s}\n", .{ip.get()});
     }
 
     /// Visit a sensor that needs it (sensors.needsRebind) when it is
@@ -1657,7 +1700,19 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
         }
 
         // Readings first: the sensor waits for the answer (REQ-HOUSE-036).
-        const got_reading = hub.poll(wallS());
+        const got_reading = hub.poll(wallS(), if (sx) |*x| x.scanning() else false);
+        // A sensor that was paired before sends a reading while "Add
+        // sensor" scans: adopt it (REQ-HOUSE-048).
+        if (hub.stranger) |st| {
+            hub.stranger = null;
+            if (sx) |*x| if (x.adopt(st.rep.id, st.rep.reading, st.ip.get(), wallS(), &hub.store)) |i| {
+                x.changed = false;
+                hub.storeChanged();
+                // It is awake now: the visit turns its setup network off.
+                hub.awake[i] = true;
+                std.debug.print("house-panel: sensors: adopted a sensor that was paired before, from {s}\n", .{st.ip.get()});
+            };
+        }
         // Pong first: it skips the fetch, which can stop the loop for
         // seconds. The panel fetches when the game ends.
         if (game) |*g| {

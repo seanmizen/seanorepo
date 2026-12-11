@@ -128,10 +128,23 @@ pub fn parseId(text: []const u8) ?[id_len]u8 {
     return id;
 }
 
+/// The tablet remembers a removed sensor for this time (REQ-HOUSE-048).
+pub const gone_ms: i64 = 60 * 60 * 1000;
+
+/// A removed sensor (RAM only): its id, its address, and when it was
+/// removed (monotonic ms).
+pub const Gone = struct {
+    id: [id_len]u8,
+    ip: Ip,
+    at_ms: i64,
+};
+
 pub const Store = struct {
     items: [max_sensors]Sensor = undefined,
     n: usize = 0,
     hist: [max_sensors]History = undefined,
+    /// The sensors removed in the last gone_ms (REQ-HOUSE-048).
+    gone: [4]?Gone = @splat(null),
 
     pub fn list(s: *const Store) []const Sensor {
         return s.items[0..s.n];
@@ -156,6 +169,11 @@ pub const Store = struct {
     /// the same sensor keeps its name and history). Returns its index, or
     /// null when the store is full.
     pub fn add(s: *Store, id: [id_len]u8, name: []const u8, hook_ip: []const u8) ?usize {
+        // A sensor that is paired again is not a removed sensor: its setup
+        // network stays off (REQ-HOUSE-048).
+        for (&s.gone) |*g| if (g.*) |x| if (std.mem.eql(u8, &x.id, &id)) {
+            g.* = null;
+        };
         if (s.find(id)) |i| {
             s.items[i].hook_ip.set(hook_ip);
             s.items[i].ap_off = false;
@@ -171,14 +189,44 @@ pub const Store = struct {
         return i;
     }
 
-    pub fn remove(s: *Store, i: usize) void {
+    /// Remove sensor `i`. The store remembers its id and address for
+    /// gone_ms after `now_ms` (REQ-HOUSE-048).
+    pub fn remove(s: *Store, i: usize, now_ms: i64) void {
         if (i >= s.n) return;
+        // The oldest entry goes when the list is full.
+        var slot: usize = 0;
+        for (s.gone, 0..) |g, k| {
+            const x = g orelse {
+                slot = k;
+                break;
+            };
+            if (x.at_ms < (s.gone[slot] orelse x).at_ms) slot = k;
+        }
+        s.gone[slot] = .{ .id = s.items[i].id, .ip = s.items[i].ip, .at_ms = now_ms };
         var k = i;
         while (k + 1 < s.n) : (k += 1) {
             s.items[k] = s.items[k + 1];
             s.hist[k] = s.hist[k + 1];
         }
         s.n -= 1;
+    }
+
+    /// A reading from sensor `id`, which is not in the store, at `now_ms`.
+    /// When the sensor was removed in the last gone_ms, returns it and
+    /// forgets it: the panel turns its setup network on again, once
+    /// (REQ-HOUSE-048).
+    pub fn takeGone(s: *Store, id: [id_len]u8, now_ms: i64) ?Gone {
+        for (&s.gone) |*g| {
+            const x = g.* orelse continue;
+            if (now_ms - x.at_ms >= gone_ms) {
+                g.* = null;
+                continue;
+            }
+            if (!std.mem.eql(u8, &x.id, &id)) continue;
+            g.* = null;
+            return x;
+        }
+        return null;
     }
 
     pub fn rename(s: *Store, i: usize, name: []const u8) bool {
@@ -726,6 +774,12 @@ pub fn rpcRebind(w: *std.Io.Writer, x: *const Sensor, tablet_ip: []const u8) !vo
     if (!x.ap_off) try rpc(w, 4, "WiFi.SetConfig", "{\"config\":{\"ap\":{\"enable\":false}}}");
 }
 
+/// The request that turns the setup network of a removed sensor on again
+/// (REQ-HOUSE-048). Then a single press of the black button opens it.
+pub fn rpcReopen(w: *std.Io.Writer) !void {
+    try rpc(w, 1, "WiFi.SetConfig", "{\"config\":{\"ap\":{\"enable\":true}}}");
+}
+
 /// The sensor needs a visit: its webhooks have an old tablet address, or
 /// its setup network is on.
 pub fn needsRebind(x: *const Sensor, tablet_ip: []const u8) bool {
@@ -861,7 +915,7 @@ test "store: default names, add, the same sensor again, rename, remove" {
     try testing.expect(!s.rename(1, ""));
     try testing.expect(!s.rename(1, " x"));
     try testing.expect(!s.rename(1, "a name that is far too long for a tile"));
-    s.remove(0);
+    s.remove(0, 0);
     try testing.expectEqual(@as(usize, 1), s.n);
     try testing.expectEqualStrings("Bedroom 2", s.items[0].name.get());
     try testing.expectEqualStrings("Kitchen", s.defaultName());
@@ -1162,4 +1216,34 @@ test "share: the web page reads a copy of the store, in chunks, oldest first" {
     try testing.expectEqual(@as(usize, 3), h.read("a8032ab636ec", 0, &out));
     sh.put(&s);
     try testing.expectEqual(@as(usize, 0), h.read("a8032ab636ec", 0, &out));
+}
+
+test "removed sensor: remembered for 1 h, taken once at its next reading, forgotten when paired again" {
+    const id_x = parseId("0000000000a1").?;
+    const id_y = parseId("0000000000b2").?;
+    var s: Store = .{};
+    _ = s.add(id_x, "Kitchen", "10.0.0.5");
+    _ = s.add(id_y, "Bedroom", "10.0.0.5");
+    s.record(0, .{ .t = 20 }, 100, "10.0.0.31");
+    s.record(1, .{ .t = 20 }, 100, "10.0.0.32");
+    s.remove(0, 1000);
+    try testing.expectEqual(@as(usize, 1), s.n);
+    // Another sensor, and the time limit.
+    try testing.expect(s.takeGone(id_y, 2000) == null);
+    try testing.expect(s.takeGone(id_x, 1000 + gone_ms) == null);
+    s.remove(0, 5000);
+    try testing.expectEqual(@as(usize, 0), s.n);
+    // The next reading in the hour: taken once, with the address.
+    const g = s.takeGone(id_y, 5000 + gone_ms - 1).?;
+    try testing.expectEqualStrings("10.0.0.32", g.ip.get());
+    try testing.expect(s.takeGone(id_y, 5000 + gone_ms - 1) == null);
+    // Removed, then paired again: the store forgets it.
+    _ = s.add(id_x, "Kitchen", "10.0.0.5");
+    s.remove(0, 9000);
+    _ = s.add(id_x, "Kitchen", "10.0.0.5");
+    try testing.expect(s.takeGone(id_x, 9001) == null);
+    var b: [128]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&b);
+    try rpcReopen(&w);
+    try testing.expectEqualStrings("{\"id\":1,\"method\":\"WiFi.SetConfig\",\"params\":{\"config\":{\"ap\":{\"enable\":true}}}}\n", w.buffered());
 }

@@ -125,6 +125,21 @@ pub const Ui = struct {
         u.screen = .pair;
     }
 
+    /// "Add sensor" scans: a reading from an unknown sensor adopts it
+    /// (REQ-HOUSE-048).
+    pub fn scanning(u: *const Ui) bool {
+        return u.screen == .pair and u.pair != null and u.pair.?.phase == .scanning;
+    }
+
+    /// Adopt the sensor of an unknown reading (pairing.Pairing.adopt).
+    pub fn adopt(u: *Ui, id: [sensors.id_len]u8, r: sensors.Reading, ip: []const u8, now_s: i64, store: *sensors.Store) ?usize {
+        if (!u.scanning()) return null;
+        const i = u.pair.?.adopt(id, r, ip, now_s, store) orelse return null;
+        u.pair.?.changed = false;
+        u.changed = true;
+        return i;
+    }
+
     pub fn tick(u: *Ui, now_ms: i64, now_s: i64, store: *sensors.Store, net: pairing.Net) void {
         if (u.screen != .pair) return;
         const p = &(u.pair orelse return);
@@ -209,7 +224,7 @@ pub const Ui = struct {
                 if (tap(hit_close, d, up)) return .close;
                 if (tap(btn_cancel, d, up)) u.screen = .list;
                 if (tap(btn_remove, d, up)) {
-                    store.remove(u.sel);
+                    store.remove(u.sel, now_ms);
                     u.changed = true;
                     u.screen = .list;
                 }

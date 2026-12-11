@@ -1108,3 +1108,30 @@ the same for each house in the area, so they do not.
   - Test — `apps/house/panel/src/sensors.zig` › "import: a paired sensor by its label or its id, no new sensor, 48 h of buckets"
   - Inspection — `apps/house/panel/src/main.zig` › `importHistory`, `Hub.checkImport`
 - **Relations:** depends-on REQ-HOUSE-038
+
+## REQ-HOUSE-048 — A sensor that was paired before can be added again with one press
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1379
+- **Type:** functional
+- **Priority:** P1
+- **Statement:** When a sensor that is not in the list sends a reading
+  while "Add sensor" scans, or a removed sensor sends a reading in the
+  hour after Remove, the house panel shall make that sensor ready to add
+  with one press: it adopts the first sensor and shows the name screen,
+  and it turns the setup network of the second sensor on again, once.
+- **Rationale:** After the first reading the panel turns the setup
+  network of the sensor off. One press of the black button opens the
+  setup network only when it is on, so a removed sensor (or a sensor
+  from another flat) was not found. Such a sensor is still on the Wi-Fi,
+  and its webhooks point at this tablet. Its reading is the first
+  reading, so Save on the name screen gives Done. The visit after the
+  reading turns the setup network off, as after a setup. If a person adds a
+  removed sensor again, the adopt path wins, and the setup network
+  stays off. Tests use made-up ids and addresses only.
+- **Verification:**
+  - Test — `apps/house/panel/src/pairing.zig` › "pairing: a reading from a sensor that was paired before: adopted, named, done"
+  - Test — `apps/house/panel/src/sensors.zig` › "removed sensor: remembered for 1 h, taken once at its next reading, forgotten when paired again"
+  - Inspection — `apps/house/panel/src/main.zig` › `Hub.poll`, `Hub.startReopen`
+- **Relations:** depends-on REQ-HOUSE-034

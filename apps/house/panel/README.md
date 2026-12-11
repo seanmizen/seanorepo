@@ -340,6 +340,14 @@ pairing:
    under it a note that the sensor can still show "SET" for a short
    time, then the reading. The Done button goes to the home screen.
 
+A sensor that was paired before can have its setup network off. It
+still sends readings to this tablet. A reading from a sensor that is not
+in the list, while step 1 runs, goes to step 3 at once (the tablet adopts
+the sensor), then to step 5. After Remove, the tablet remembers the
+sensor for 1 h. At its next reading in that time, the tablet turns the
+setup network of the sensor on again, so that a single press opens it
+(REQ-HOUSE-048).
+
 At the bottom of the Sensors screen, "Delete all readings on this tablet"
 asks "Delete all readings? This cannot be undone." (Cancel, Delete).
 Delete removes the history and the last reading of each sensor, in RAM
