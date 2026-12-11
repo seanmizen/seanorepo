@@ -52,7 +52,7 @@ const ACCENT: u32 = 0x4fb3ff;
 /// main.zig keeps it in /cfg. While the finger moves, main.zig sets the
 /// backlight to Info.brightness. `boost`: a tap changed the tick box
 /// (Info.boost). main.zig keeps it in /cfg.
-pub const Action = enum { none, close, wifi, sensors, pong, snake, brightness, boost };
+pub const Action = enum { none, close, wifi, sensors, energy, pong, snake, brightness, boost };
 pub const Screen = enum { list, about, brightness, games, phone };
 
 /// Where a row goes: a screen of this file, or an action for main.zig.
@@ -68,10 +68,13 @@ pub const entries = [_]Entry{
     // One row for Add, Change label and Remove: the Sensors screen has
     // them (sensor_screen.zig, REQ-HOUSE-037).
     .{ .title = "Sensors", .hint = "Add, change or remove a sensor", .go = .{ .action = .sensors } },
+    // The Energy tile from the Bright app (energy_screen.zig,
+    // REQ-HOUSE-050).
+    .{ .title = "Energy", .hint = "Show your smart meter's usage (Bright app)", .go = .{ .action = .energy } },
     // The tablet's web page as a QR code (phone.zig, REQ-HOUSE-042).
     .{ .title = "Open on your phone", .hint = "See this screen and download the readings on your phone", .go = .{ .screen = .phone } },
-    // New rows go here, one line each. Device pairing and "Add smart
-    // meter" (trains-only mode, Info.trains_only) come later.
+    // New rows go here, one line each. Device pairing (trains-only mode,
+    // Info.trains_only) comes later.
     .{ .title = "About", .hint = "Name, version and address", .go = .{ .screen = .about } },
     // Games is always the last row. Its hint names each game in `games`.
     .{ .title = "Games", .hint = "Pong, Snake", .go = .{ .screen = .games } },
@@ -623,6 +626,14 @@ test "menu: the tick box turns the boost off and on" {
     m.press(t.x + 30, t.y + 30, 0);
     try std.testing.expectEqual(Action.none, m.release(t.x + 30, 20, 0));
     try std.testing.expect(m.info.boost);
+}
+
+test "menu: Energy is above Open on your phone and opens the Energy screen (REQ-HOUSE-050)" {
+    const k = indexOf(&entries, "Energy");
+    try std.testing.expectEqual(indexOf(&entries, "Open on your phone") - 1, k);
+    try std.testing.expectEqualStrings("Show your smart meter's usage (Bright app)", entries[@intCast(k)].hint);
+    var m = Menu.open(.{}, 0);
+    try std.testing.expectEqual(Action.energy, tap(&m, 300, rowMid(k)));
 }
 
 test "menu: Open on your phone shows the code, Close goes back" {

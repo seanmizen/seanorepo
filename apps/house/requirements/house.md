@@ -1135,3 +1135,146 @@ the same for each house in the area, so they do not.
   - Test — `apps/house/panel/src/sensors.zig` › "removed sensor: remembered for 1 h, taken once at its next reading, forgotten when paired again"
   - Inspection — `apps/house/panel/src/main.zig` › `Hub.poll`, `Hub.startReopen`
 - **Relations:** depends-on REQ-HOUSE-034
+
+## REQ-HOUSE-049 — The tablet shows the energy usage of a Bright account as cards
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1383
+- **Type:** functional
+- **Priority:** P1
+- **Statement:** While a Bright account with a meter is set up on the
+  tablet, the house panel shall show an "Electricity" card (and a "Gas"
+  card when the account has a gas meter) after the sensor cards, with
+  today's cost in pounds as the big number ("Today so far", and "(plus
+  provider charges)": the cost has no standing charge), today's
+  usage in kWh as the small line, a graph with one bar for each
+  half-hour of the last 48 h (the total of that half-hour, in pence, a
+  missing half-hour as a gap, a dotted line at each UK midnight), the
+  unit of the graph ("Pence per half hour") and the time of the newest
+  half-hour. A tap shows the usage big, with its graph in kWh ("kWh per
+  half hour"). With no cost resource, the card shows the usage big and
+  has no cost line.
+- **Rationale:** A neighbour with a smart meter wants to see the usage
+  on the wall tablet. The supplier has no API, but Glow (the Bright app)
+  reads each SMETS2 meter. "Today" starts at midnight UK time. The card
+  dims when the newest half-hour is more than 26 h old, as a stale sensor
+  card does. kWh is not a sensor metric, so the card keeps its own y
+  axis. The web page shows the same cards. The CSV files stay sensors
+  only.
+- **Verification:**
+  - Test — `apps/house/panel/src/energy.zig` › "energy: the cards: Electricity and Gas, today's usage and cost, own y axis"
+  - Test — `apps/house/panel/src/energy.zig` › "energy: today starts at UK midnight, also on the days that the clocks change"
+  - Test — `apps/house/panel/src/energy.zig` › "energy: the big numbers are the sums of today's bars (the demo data)"
+  - Demonstration — PNG with `--screen panel-energy:3:1` (the card at one third of the width)
+  - Test — `apps/house/panel/src/view.zig` › "graphRanges: an Energy card keeps its own range, next to a card with the same metric (REQ-HOUSE-049)"
+  - Test — `apps/house/panel/src/web.zig` › "web: the view has the Energy card after the sensor cards, and no email or password (REQ-HOUSE-049, REQ-HOUSE-051)"
+  - Demonstration — PNGs with `--screen panel-energy:2` and `--screen panel-energy:2:0:1`
+- **Relations:** depends-on REQ-HOUSE-037
+
+## REQ-HOUSE-050 — A neighbour adds and removes a Bright account from the menu
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1383
+- **Type:** functional
+- **Priority:** P1
+- **Statement:** When a person taps the Energy row of the settings menu,
+  the house panel shall show the Energy screen, where the person adds a
+  Bright account with its email and password on the on-screen keyboard,
+  sees the result of the check in plain words, and removes the account
+  after a confirm step.
+- **Rationale:** The neighbour adds the account with no app on the
+  tablet, as a sensor. The row is above "Open on your phone". The words
+  use one word for one thing ("Bright", "meter", "usage") and no jargon.
+  A refused login keeps nothing. An account with no meter yet is kept,
+  and the tablet checks again each hour. The keyboard is the keyboard of
+  the Wi-Fi setup.
+- **Verification:**
+  - Test — `apps/house/panel/src/energy_screen.zig` › "energy screen: Add, type the email and the password, Add sends them (REQ-HOUSE-050)"
+  - Test — `apps/house/panel/src/energy_screen.zig` › "energy screen: Remove asks first, Close is at the top right"
+  - Test — `apps/house/panel/src/menu.zig` › "menu: Energy is above Open on your phone and opens the Energy screen (REQ-HOUSE-050)"
+  - Demonstration — PNGs with `--screen energy-none`, `energy-add`, `energy-checking`, `energy-wrong`, `energy-no-meter`, `energy-set` and `energy-remove`
+- **Relations:**
+  - depends-on REQ-HOUSE-019
+  - depends-on REQ-HOUSE-021
+
+## REQ-HOUSE-051 — The Bright password stays on the tablet and goes only to Glow
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1383
+- **Type:** constraint
+- **Priority:** P1
+- **Statement:** The house panel shall keep the Bright email, password
+  and resource ids only in `/cfg/energy.json` with mode 0600, keep the
+  token and the readings in RAM only, and send the password only to
+  `https://api.glowmarkt.com` (or to a test server on the tablet itself).
+- **Rationale:** The tablet needs the password to log in again when the
+  token expires. The password is never in the log, in the web page, in
+  `/api/view` or in a CSV file. `--glow-base` accepts no other host, and
+  the HTTP client follows no redirect, so the token goes to no other
+  host. Remove deletes the file and the readings. Tests use made-up
+  addresses (`example.com`) only.
+- **Verification:**
+  - Test — `apps/house/panel/src/energy.zig` › "energy: the base URL is the Glow API or this machine"
+  - Test — `apps/house/panel/src/energy.zig` › "fake Glow: Remove forgets the file, the account and the readings; a restart reads again"
+  - Test — `apps/house/panel/src/web.zig` › "web: the view has the Energy card after the sensor cards, and no email or password (REQ-HOUSE-049, REQ-HOUSE-051)"
+  - Inspection — `apps/house/panel/src/main.zig` › `EnergyThread.save`
+- **Relations:** depends-on REQ-HOUSE-049
+
+## REQ-HOUSE-052 — The tablet reads Glow in the background, at most each 30 minutes
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1383
+- **Type:** functional
+- **Priority:** P1
+- **Statement:** While a Bright account is set up, the house panel shall
+  read Glow on its own thread: at once after the setup and after a
+  start, then at about :05 and :35 past each hour with up to 2 minutes of
+  random delay, never less than 30 minutes after the last read, and
+  after a failed read, after 1 h, 2 h, 4 h, then each 6 h.
+- **Rationale:** Glow documents no rate limit, and its data is about 30
+  minutes late. A read never stops the drawing or the touch. Each read
+  calls `catchup`, then `readings` from the newest half-hour held. A 401
+  or a 404 (Glow's answer to a bad or expired token) makes the tablet
+  log in again once. An account with no meter is
+  checked each hour.
+- **Verification:**
+  - Test — `apps/house/panel/src/energy.zig` › "energy: reads at :05 and :35, never closer than 30 minutes, back off after errors"
+  - Test — `apps/house/panel/src/energy.zig` › "fake Glow: a 401 in a session logs in again once"
+  - Test — `apps/house/panel/src/energy.zig` › "fake Glow: a token that goes bad in a session (404, as the real API) logs in again once"
+  - Test — `apps/house/panel/src/energy.zig` › "fake Glow: a 500 backs off 1 h, then 2 h, and the readings stay"
+  - Test — `apps/house/panel/src/energy.zig` › "fake Glow on a socket: std.http.Client logs in, reads, and logs in again after a bad token (404)"
+  - Inspection — `apps/house/panel/src/main.zig` › `startEnergy`
+- **Relations:** depends-on REQ-HOUSE-049
+
+## REQ-HOUSE-053 — The Energy card shows 48 h, 7 days or 30 days
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1383
+- **Type:** functional
+- **Priority:** P2
+- **Statement:** When a person taps a segment of the range switch "48h |
+  7d | 30d" at the top right of an Energy card, the house panel shall
+  show that range on the card, until 5 minutes pass with no touch.
+- **Rationale:** A neighbour wants to compare days and weeks, not only
+  today. On 48h the card shows half-hour bars and "Today so far". On 7d
+  it shows bars of 3 hours ("Pence per 3 hours", "kWh per 3 hours") and
+  "Last 7 days". On 30d it shows bars of one UK day ("£ per day", "kWh
+  per day") and "Last 30 days". After 5 minutes with no touch, the card
+  goes back to 48h. Each segment has a touch target of at least 44 by 44 px, and a
+  tap there does not change the metric. A thin bar under the segment on
+  show shrinks over the 5 minutes, so a person who passes sees that the
+  card is not on 48h. The tablet reads 7d (PT1H, summed into 3-hour
+  bars) and 30d (P1D, with the offset of UK time) only while that range
+  is on show, and at most each 30 minutes. The sensor cards get no
+  switch: they keep only 48 h.
+- **Verification:**
+  - Test — `apps/house/panel/src/energy.zig` › "fake Glow: 7d and 30d are read only while on show, then at most each 30 minutes (REQ-HOUSE-053)"
+  - Test — `apps/house/panel/src/energy.zig` › "energy: 30d reads UK days: offset -60 in BST, and the day bars start at UK midnight"
+  - Test — `apps/house/panel/src/view.zig` › "rangeHit: each segment of the range switch has a target of 44 by 44 px, and other taps are not on it (REQ-HOUSE-053)"
+  - Demonstration — PNGs with `--screen panel-energy:0:0:0:1`, `panel-energy:0:0:0:2` and `panel-energy:3:1:0:1:back`
+- **Relations:** depends-on REQ-HOUSE-049

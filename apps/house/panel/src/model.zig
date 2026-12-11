@@ -8,6 +8,42 @@ pub const Metric = struct {
     now: ?f64 = null,
     age_s: ?i64 = null,
     series: []const ?f64 = &.{},
+    /// Text before the value, for example "£" (the Energy tile,
+    /// REQ-HOUSE-049).
+    prefix: []const u8 = "",
+    /// The label in the tray under the graph, with the unit after the
+    /// value. Empty: `label`, and no unit.
+    tray_label: []const u8 = "",
+    /// A line under the big value in place of the low and high values,
+    /// for example "Updated 14:30". Empty: the low and high values.
+    note: []const u8 = "",
+    /// The smallest y span of the graph. Null: the default of view.zig.
+    min_span: ?f64 = null,
+    /// The graph draws one bar for each point (a half-hour of the Energy
+    /// tile), from 0. A missing point is a gap. Null: a line.
+    bars: bool = false,
+    /// A small line after the big number: "(plus provider charges)". When
+    /// it does not fit beside the number, it goes under the tray.
+    aside: []const u8 = "",
+    /// The unit of the graph, on the row of `note`, at the left: "Pence
+    /// per half hour".
+    graph_unit: []const u8 = "",
+    /// A shorter `note` ("17:00"), for a card where `graph_unit` and
+    /// `note` do not fit on one row.
+    note_short: []const u8 = "",
+    /// Unix seconds at the end of the last point of `series`, for `marks`.
+    end_s: ?i64 = null,
+    /// Times (Unix seconds) that get a faint dotted line in the graph: each
+    /// UK midnight of the Energy tile.
+    marks: []const i64 = &.{},
+    /// The seconds of one point of `series`: 1800 (a half-hour), 3 hours
+    /// (7d) or a day (30d) (REQ-HOUSE-053).
+    slot_s: i64 = 1800,
+    /// The x labels under the graph (left, middle, right). Empty: from
+    /// the hours ("-48h", "-24h", "now").
+    x_labels: []const []const u8 = &.{},
+    /// The marks are day lines: fainter, with no "00:00" label.
+    marks_faint: bool = false,
 };
 
 pub const Room = struct {
@@ -18,6 +54,12 @@ pub const Room = struct {
     /// minutes. The tablet's own sensors report only a change, so their
     /// cards use a longer time (sensors.zig).
     stale_s: ?i64 = null,
+    /// The card keeps its own y axis, also next to a card with the same
+    /// metric (the Energy tile, REQ-HOUSE-049).
+    own_axis: bool = false,
+    /// The card has the range switch "48h | 7d | 30d" (the Energy card on
+    /// the tablet, REQ-HOUSE-053).
+    ranges: bool = false,
 };
 
 pub const Line = struct {

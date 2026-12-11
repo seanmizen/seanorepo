@@ -53,8 +53,23 @@
 //!                                               (80. 0: no web page)
 //!   house-panel --serve-demo [--http-port N] [--url URL]
 //!                                               only the web page, with
-//!                                               made-up sensor readings and
+//!                                               made-up sensor readings, a
+//!                                               made-up Electricity card and
 //!                                               the dashboard of URL (a PC)
+//!   house-panel --png out.png --screen energy-none|energy-add|energy-checking|energy-wrong|energy-no-answer|energy-no-meter|energy-set|energy-remove
+//!                                               draw a screen of Energy
+//!                                               (REQ-HOUSE-050)
+//!   house-panel --png out.png --screen panel-energy[:N[:G[:P[:R[:back]]]]]
+//!                                               the panel with N demo sensors
+//!                                               and a demo Electricity card
+//!                                               (group G of the cards, metric
+//!                                               P of each card, range R: 0
+//!                                               48h, 1 7d, 2 30d; "back": the
+//!                                               bar of the return to 48h)
+//!   house-panel --energy-file F                 keep the Bright account in F
+//!                                               (/cfg/energy.json, mode 0600)
+//!   house-panel --glow-base URL                 the Glow API (a test server on
+//!                                               this machine: http://127.0.0.1:N/...)
 //!
 //! A tap on a room card shows that card's next metric, and a tap on the
 //! District box shows its next page (REQ-HOUSE-011). The auto button (top
@@ -92,6 +107,11 @@
 //! same view, live, and the sensor history as CSV. The server runs on its
 //! own thread. The menu row "Open on your phone" shows its address as a QR
 //! code (phone.zig, REQ-HOUSE-042).
+//!
+//! The Energy row of the menu adds a Bright account (energy_screen.zig,
+//! REQ-HOUSE-050). A worker on its own thread logs in to the Glow API and
+//! reads the usage (energy.zig, REQ-HOUSE-052). The Electricity and Gas
+//! cards show after the sensor cards (REQ-HOUSE-049).
 
 const std = @import("std");
 const linux = std.os.linux;
@@ -111,6 +131,8 @@ const pairing = @import("pairing.zig");
 const sensor_screen = @import("sensor_screen.zig");
 const web = @import("web.zig");
 const phone = @import("phone.zig");
+const energy = @import("energy.zig");
+const energy_screen = @import("energy_screen.zig");
 
 /// The view as WebAssembly, gzip (build.zig makes it from src/wasm.zig).
 const wasm_gz = @embedFile("house-panel.wasm.gz");
@@ -189,6 +211,10 @@ pub fn main(init: std.process.Init) !void {
     var brightness_file: [:0]const u8 = "/cfg/panel-brightness";
     var sensors_file: [:0]const u8 = "/cfg/sensors.json";
     var history_file: [:0]const u8 = "/cfg/sensor-history.bin";
+    // The Bright account (REQ-HOUSE-051) and the Glow API.
+    var energy_file: [:0]const u8 = "/cfg/energy.json";
+    var glow_base: []const u8 = energy.default_base;
+    var login_test: ?[2][]const u8 = null;
     // A developer tool: give a JSON file of history to the running panel
     // (REQ-HOUSE-047).
     var import_file: ?[:0]const u8 = null;
@@ -243,6 +269,16 @@ pub fn main(init: std.process.Init) !void {
         } else if (i + 1 < args.len and std.mem.eql(u8, a, "--import-history")) {
             i += 1;
             import_file = args[i];
+        } else if (i + 1 < args.len and std.mem.eql(u8, a, "--energy-file")) {
+            i += 1;
+            energy_file = args[i];
+        } else if (i + 1 < args.len and std.mem.eql(u8, a, "--glow-base")) {
+            i += 1;
+            glow_base = args[i];
+        } else if (i + 2 < args.len and std.mem.eql(u8, a, "--glow-login-test")) {
+            // Hidden: a test of the login to Glow (REQ-HOUSE-051).
+            login_test = .{ args[i + 1], args[i + 2] };
+            i += 2;
         } else if (i + 1 < args.len and std.mem.eql(u8, a, "--history-file")) {
             i += 1;
             history_file = args[i];
@@ -288,8 +324,17 @@ pub fn main(init: std.process.Init) !void {
         }
     }
 
+    // The password goes only to the Glow API, or to a test server on this
+    // machine (REQ-HOUSE-051).
+    if (!energy.baseAllowed(glow_base)) {
+        std.debug.print("house-panel: --glow-base must be {s} or http://127.0.0.1:<port>/...\n", .{energy.default_base});
+        std.process.exit(1);
+    }
+    if (!std.mem.endsWith(u8, glow_base, "/")) glow_base = try std.fmt.allocPrint(init.arena.allocator(), "{s}/", .{glow_base});
+
     var client: std.http.Client = .{ .allocator = gpa, .io = io };
     defer client.deinit();
+    if (login_test) |lt| return glowLoginTest(&client, glow_base, lt[0], lt[1]);
     var src: Source = .{ .url = url, .version = hello_version };
     if (base) |b| src.init(b, token_file.ptr);
 
@@ -320,6 +365,9 @@ pub fn main(init: std.process.Init) !void {
         } else if (std.mem.eql(u8, which, "snake-over")) {
             var g = snake.demoOver(0);
             g.drawAll(c);
+        } else if (demoEnergy(c, which, version)) {
+            // A screen of Energy, or the panel with the Energy card
+            // (REQ-HOUSE-049, REQ-HOUSE-050).
         } else if (demoSensors(c, which, version)) {
             // A screen of the sensors (REQ-HOUSE-034 to REQ-HOUSE-037).
         } else if (std.mem.startsWith(u8, which, "sensor-guide")) {
@@ -391,7 +439,7 @@ pub fn main(init: std.process.Init) !void {
         return;
     }
 
-    try runPanel(gpa, &client, &src, fb_path, version, best_file, flags_file, brightness_file, sensors_file, history_file, http_port);
+    try runPanel(gpa, io, &client, &src, fb_path, version, best_file, flags_file, brightness_file, sensors_file, history_file, energy_file, glow_base, http_port);
 }
 
 // ---- the web page (REQ-HOUSE-040) ------------------------------------------------
@@ -422,7 +470,12 @@ fn serveDemo(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, por
     store_share.* = .{};
     store_share.put(store);
     var share: web.ViewShare = .{};
-    var site: web.Site = .{ .history = store_share.history(), .store = store_share, .view = &share, .wasm_gz = wasm_gz };
+    const eshare = try gpa.create(energy.Share);
+    eshare.* = .{};
+    const edata = try gpa.create(energy.Data);
+    energy.demoData(edata, wallS(), false);
+    eshare.put(edata);
+    var site: web.Site = .{ .history = store_share.history(), .store = store_share, .energy = eshare, .view = &share, .wasm_gz = wasm_gz };
     startWeb(gpa, &site, port);
     while (true) {
         if (fetch(gpa, client, src)) |d| {
@@ -1322,9 +1375,10 @@ const Hub = struct {
 
     /// The dashboard to show: the sensors as the first room cards. `d` is
     /// the server data, or null. With no sensors, `d`.
-    fn withSensors(h: *Hub, d: ?*const model.Dashboard, out: *model.Dashboard, rooms: *[max_cards]model.Room, now_s: i64) ?*const model.Dashboard {
+    /// `extra`: the Energy cards (REQ-HOUSE-049), after the sensors.
+    fn withSensors(h: *Hub, d: ?*const model.Dashboard, out: *model.Dashboard, rooms: *[max_cards]model.Room, now_s: i64, extra: []const model.Room) ?*const model.Dashboard {
         if (d) |x| h.tz_offset_min = x.tz_offset_min;
-        return h.cards.merge(&h.store, d, out, rooms, now_s, h.tz_offset_min);
+        return h.cards.merge(&h.store, d, out, rooms, now_s, h.tz_offset_min, extra);
     }
 };
 
@@ -1492,6 +1546,153 @@ fn demoSensors(c: cv.Canvas, which: []const u8, version: []const u8) bool {
     return true;
 }
 
+// ---- the Energy tile (REQ-HOUSE-049 to REQ-HOUSE-052) ---------------------------
+
+/// The Energy cards go back to 48h after this long with no touch
+/// (REQ-HOUSE-053).
+const range_return_s: i64 = 5 * 60;
+
+/// The worker of the Energy tile, on its own thread with its own HTTP
+/// client: a slow answer from Bright never stops the drawing or the
+/// touch (REQ-HOUSE-052).
+const EnergyThread = struct {
+    client: std.http.Client,
+    ch: energy.ClientHttp = undefined,
+    w: energy.Worker = undefined,
+    file: [:0]const u8,
+
+    /// Keep the account in `file`, mode 0600, or remove the file
+    /// (REQ-HOUSE-051).
+    fn save(ptr: *anyopaque, json: ?[]const u8) bool {
+        const t: *EnergyThread = @ptrCast(@alignCast(ptr));
+        const j = json orelse {
+            const rc = linux.unlink(t.file);
+            return linux.errno(rc) == .SUCCESS or linux.errno(rc) == .NOENT;
+        };
+        // writeSmall makes a new file with mode 0600. A temp file of an
+        // earlier write can have another mode: remove it first.
+        var tb: [256]u8 = undefined;
+        const tmp = std.fmt.bufPrintSentinel(&tb, "{s}.tmp", .{t.file}, 0) catch return false;
+        _ = linux.unlink(tmp);
+        return writeAtomic(t.file, j);
+    }
+
+    fn run(t: *EnergyThread) void {
+        while (true) {
+            t.w.step(wallS());
+            sleepMs(1000);
+        }
+    }
+};
+
+/// `--glow-login-test EMAIL PASSWORD`: only the login, with the client and
+/// the code of the tablet. One line: "refused", "ok" or "error <name>".
+/// It never prints the password or the token (REQ-HOUSE-051).
+fn glowLoginTest(client: *std.http.Client, base: []const u8, email: []const u8, password: []const u8) void {
+    const T = struct {
+        fn save(_: *anyopaque, _: ?[]const u8) bool {
+            return false;
+        }
+    };
+    var link: energy.Link = .{};
+    var share: energy.Share = .{};
+    var ch: energy.ClientHttp = .{ .client = client };
+    const w = std.heap.page_allocator.create(energy.Worker) catch return;
+    defer std.heap.page_allocator.destroy(w);
+    w.* = .{ .http = ch.http(), .base = base, .store = .{ .ptr = w, .save = T.save }, .link = &link, .share = &share };
+    const ok = w.loginTest(email, password) catch |err| {
+        std.debug.print("glow-login-test: error {s}\n", .{@errorName(err)});
+        std.process.exit(1);
+    };
+    std.debug.print("glow-login-test: {s}\n", .{if (ok) "ok" else "refused"});
+}
+
+fn startEnergy(gpa: std.mem.Allocator, io: std.Io, file: [:0]const u8, base: []const u8, link: *energy.Link, share: *energy.Share) void {
+    const t = gpa.create(EnergyThread) catch return;
+    t.* = .{ .client = .{ .allocator = gpa, .io = io }, .file = file };
+    t.ch = .{ .client = &t.client };
+    t.w = .{ .http = t.ch.http(), .base = base, .store = .{ .ptr = t, .save = EnergyThread.save }, .link = link, .share = share };
+    t.w.prng = .init(@bitCast(nowNs()));
+    var b: [2048]u8 = undefined;
+    defer std.crypto.secureZero(u8, &b);
+    if (readRaw(file, &b)) |json| {
+        t.w.load(json);
+        if (t.w.has_cfg) std.debug.print("house-panel: energy: a Bright account from {s}\n", .{file});
+    }
+    const th = std.Thread.spawn(.{}, EnergyThread.run, .{t}) catch |err| {
+        std.debug.print("house-panel: energy: thread: {s}\n", .{@errorName(err)});
+        return;
+    };
+    th.detach();
+}
+
+/// Draw a --screen of Energy, or the panel with the demo Electricity
+/// card. False when `which` is not one.
+fn demoEnergy(c: cv.Canvas, which: []const u8, version: []const u8) bool {
+    // 17:53 UTC (GMT), so that today has some half-hours.
+    const now_s: i64 = 1_796_000_000 + 17 * 3600;
+    const S = struct {
+        var store: sensors.Store = .{};
+        var cards: sensors.Cards = undefined;
+        var data: energy.Data = .{};
+        var ecards: energy.Cards = .{};
+        var rooms: [max_cards]model.Room = undefined;
+    };
+    if (std.mem.startsWith(u8, which, "panel-energy")) {
+        // ":N" gives N sensors. ":N:G" shows group G of the cards.
+        var it = std.mem.splitScalar(u8, which, ':');
+        _ = it.next();
+        const n = std.fmt.parseInt(usize, it.next() orelse "1", 10) catch 1;
+        const g = std.fmt.parseInt(usize, it.next() orelse "0", 10) catch 0;
+        // ":N:G:P": each card shows its metric P (1: the usage of the
+        // Energy card, the humidity of a sensor card).
+        const pg = std.fmt.parseInt(usize, it.next() orelse "0", 10) catch 0;
+        // ":N:G:P:R": the range R of the Energy cards (0: 48h, 1: 7d,
+        // 2: 30d). ":N:G:P:R:back": the bar of the return to 48h, at 60 %.
+        const rg = std.fmt.parseInt(u8, it.next() orelse "0", 10) catch 0;
+        const back = std.mem.eql(u8, it.next() orelse "", "back");
+        demoStore(&S.store, n, now_s);
+        energy.demoData(&S.data, now_s, false);
+        const extra = S.ecards.buildRange(&S.data, now_s, now_s, energy.history_hours, @min(rg, 2), true);
+        var out: model.Dashboard = undefined;
+        const d = S.cards.merge(&S.store, null, &out, &S.rooms, now_s, 0, extra);
+        view.draw(c, d, .{ .local_s = now_s, .server_now = now_s, .version = version, .group = g, .page = .{ pg, pg, pg }, .range = @min(rg, 2), .range_left = if (back and rg > 0) 0.6 else null });
+        return true;
+    }
+    if (!std.mem.startsWith(u8, which, "energy-")) return false;
+    const sc = which["energy-".len..];
+    var v: energy.View = .{ .status = .ok };
+    v.email.set("person@example.com");
+    var u = energy_screen.Ui.open(0, .{});
+    u.email.set("person@example.com");
+    if (std.mem.eql(u8, sc, "none")) {
+        // No account.
+    } else if (std.mem.eql(u8, sc, "add")) {
+        u.screen = .add;
+        u.password.set("example-pas");
+        u.field = .password;
+    } else if (std.mem.eql(u8, sc, "checking")) {
+        u.screen = .checking;
+    } else if (std.mem.eql(u8, sc, "wrong")) {
+        u.screen = .wrong;
+    } else if (std.mem.eql(u8, sc, "no-answer")) {
+        u.screen = .no_answer;
+    } else if (std.mem.eql(u8, sc, "no-meter")) {
+        v.status = .no_meter;
+        u.shown = v;
+    } else if (std.mem.eql(u8, sc, "set")) {
+        u.shown = v;
+    } else if (std.mem.eql(u8, sc, "refused")) {
+        v.refused = true;
+        u.shown = v;
+    } else if (std.mem.eql(u8, sc, "remove")) {
+        u.shown = v;
+        u.screen = .remove;
+    } else return false;
+    energy_screen.draw(&u, c, 2400);
+    return true;
+}
+
 // ---- main loop ----------------------------------------------------------------
 
 /// Copy to the framebuffer, row by row (its stride may differ).
@@ -1609,7 +1810,7 @@ fn writeAtomic(path: [:0]const u8, data: []const u8) bool {
     return true;
 }
 
-fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_path: [:0]const u8, version: []const u8, best_file: [:0]const u8, flags_file: [:0]const u8, brightness_file: [:0]const u8, sensors_file: [:0]const u8, history_file: [:0]const u8, http_port: u16) !void {
+fn runPanel(gpa: std.mem.Allocator, io: std.Io, client: *std.http.Client, src: *Source, fb_path: [:0]const u8, version: []const u8, best_file: [:0]const u8, flags_file: [:0]const u8, brightness_file: [:0]const u8, sensors_file: [:0]const u8, history_file: [:0]const u8, energy_file: [:0]const u8, glow_base: []const u8, http_port: u16) !void {
     const fb = try openFb(fb_path);
     // The screen brightness that this tablet keeps (REQ-HOUSE-033), and
     // full brightness for 30 s after a tap (REQ-HOUSE-039).
@@ -1647,6 +1848,10 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
     // The group of cards on show, with more cards than fit in a row
     // (REQ-HOUSE-037).
     var group: usize = 0;
+    // The range of the Energy cards (0: 48h, 1: 7d, 2: 30d). It goes back
+    // to 48h after range_return_s with no touch (REQ-HOUSE-053).
+    var range: u8 = 0;
+    var last_touch = nowS();
 
     // Wi-Fi setup: open at the start when init found no working Wi-Fi.
     var su: ?setup.Setup = null;
@@ -1680,7 +1885,19 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
     store_share.* = .{};
     store_share.put(&hub.store);
     var shared_rev = hub.rev;
-    var site: web.Site = .{ .history = store_share.history(), .store = store_share, .view = &share, .wasm_gz = wasm_gz };
+    // The Energy tile (REQ-HOUSE-049 to REQ-HOUSE-052): the worker reads
+    // the Glow API on its own thread. The main loop and the web page read
+    // only the copy of the readings (`eshare`). The Energy screen talks to
+    // the worker through `elink`.
+    const elink = try gpa.create(energy.Link);
+    elink.* = .{};
+    const eshare = try gpa.create(energy.Share);
+    eshare.* = .{};
+    startEnergy(gpa, io, energy_file, glow_base, elink, eshare);
+    const edata = try gpa.create(energy.Data);
+    const ecards = try gpa.create(energy.Cards);
+    var ex: ?energy_screen.Ui = null;
+    var site: web.Site = .{ .history = store_share.history(), .store = store_share, .energy = eshare, .view = &share, .wasm_gz = wasm_gz };
     startWeb(gpa, &site, http_port);
     var sx: ?sensor_screen.Ui = null;
     var real_net: RealNet = .{};
@@ -1808,7 +2025,14 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
         }
         // The dashboard on show: the tablet's own sensors first, then the
         // rooms of the server.
-        const shown_dash: ?*const model.Dashboard = hub.withSensors(if (data) |*d| &d.dash else null, &merged, &merged_rooms, wall);
+        if (range != 0 and now - last_touch >= range_return_s) {
+            range = 0;
+            dirty = true;
+        }
+        elink.setRange(range);
+        _ = eshare.copy(edata);
+        const erooms = ecards.buildRange(edata, wall, if (data) |*d| d.dash.now else wall, if (data) |*d| d.dash.history_hours else energy.history_hours, range, true);
+        const shown_dash: ?*const model.Dashboard = hub.withSensors(if (data) |*d| &d.dash else null, &merged, &merged_rooms, wall, erooms);
         if (auto) {
             if (shown_dash) |d| {
                 view.autoPages(d, step, &page);
@@ -1950,6 +2174,43 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
             dirty = true;
         }
 
+        // The Energy screen (REQ-HOUSE-050), from the menu.
+        if (ex) |*x| {
+            x.sync(elink.view());
+            for (ptrs[0..nptr]) |*p| {
+                const t = pollTouch(p, view.W, view.H);
+                if (t.down) |d| x.press(d[0], d[1], ms);
+                if (t.move) |mv| x.move(mv[0], mv[1], ms);
+                if (t.up) |u| switch (x.release(u[0], u[1], ms)) {
+                    .none => {},
+                    .close => {
+                        x.wipe();
+                        ex = null;
+                        mn = openMenu(src, version, bright_now, ms);
+                        break;
+                    },
+                    .submit => {
+                        elink.submit(x.email.get(), x.password.get());
+                        std.debug.print("house-panel: energy: checking a Bright account\n", .{});
+                    },
+                    .remove => elink.remove(),
+                };
+            }
+            if (ex) |*y| {
+                if (y.idle(ms)) {
+                    y.wipe();
+                    ex = null;
+                } else {
+                    energy_screen.draw(y, c, ms);
+                    blit(fb, back);
+                    sleepMs(33);
+                    continue;
+                }
+            }
+            if (mn != null) continue;
+            dirty = true;
+        }
+
         if (mn) |*m| {
             // A tap that starts on the Brightness screen gives no boost,
             // also the tap on Close.
@@ -1973,6 +2234,11 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
                     .sensors => {
                         mn = null;
                         sx = sensor_screen.Ui.open(ms);
+                        break;
+                    },
+                    .energy => {
+                        mn = null;
+                        ex = energy_screen.Ui.open(ms, elink.view());
                         break;
                     },
                     .pong => {
@@ -2014,7 +2280,7 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
                     continue;
                 }
             }
-            if (su != null or game != null or sn != null or sx != null) continue;
+            if (su != null or game != null or sn != null or sx != null or ex != null) continue;
             dirty = true;
         }
 
@@ -2039,6 +2305,7 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
             press_ms = null;
             std.debug.print("house-panel: tap {d},{d}\n", .{ t[0], t[1] });
             dirty = true;
+            last_touch = now;
             if (view.hitCog(t[0], t[1])) {
                 // The cog opens the settings menu (REQ-HOUSE-018,
                 // REQ-HOUSE-019).
@@ -2062,8 +2329,15 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
                         continue;
                     }
                 }
-                for (0..view.shownRooms(d.rooms, group).len) |k| {
+                const shown = view.shownRooms(d.rooms, group);
+                for (shown, 0..) |room, k| {
                     const r = view.cardRect(k, n);
+                    // A tap on the range switch changes the range, not the
+                    // metric (REQ-HOUSE-053).
+                    if (view.rangeHit(room, r, t[0], t[1])) |rg| {
+                        range = rg;
+                        continue;
+                    }
                     if (t[0] >= r[0] and t[0] < r[0] + r[2] and t[1] >= r[1] and t[1] < r[1] + r[3]) {
                         page[k] += 1;
                         auto = false;
@@ -2079,7 +2353,8 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
 
         if (dirty or now != last_drawn) {
             last_drawn = now;
-            var st: view.State = .{ .local_s = 0, .page = page, .group = group, .district = district, .auto = auto, .version = version, .tablet_id = cfg.shownId() };
+            var st: view.State = .{ .local_s = 0, .page = page, .group = group, .district = district, .auto = auto, .version = version, .tablet_id = cfg.shownId(), .range = range };
+            if (range != 0) st.range_left = 1 - @as(f32, @floatFromInt(now - last_touch)) / @as(f32, @floatFromInt(range_return_s));
             if (data) |*d| {
                 st.local_s = d.dash.now + (now - d.at) + @as(i64, d.dash.tz_offset_min) * 60;
                 st.data_age_s = now - d.at;

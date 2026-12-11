@@ -53,6 +53,11 @@
 | [`REQ-HOUSE-046`](house.md#req-house-046--the-sensors-screen-deletes-all-readings-on-the-tablet) | The Sensors screen deletes all readings on the tablet | active | functional | P2 | sean |
 | [`REQ-HOUSE-047`](house.md#req-house-047--a-developer-imports-a-sensor-history-on-the-tablet) | A developer imports a sensor history on the tablet | active | functional | P3 | sean |
 | [`REQ-HOUSE-048`](house.md#req-house-048--a-sensor-that-was-paired-before-can-be-added-again-with-one-press) | A sensor that was paired before can be added again with one press | active | functional | P1 | sean |
+| [`REQ-HOUSE-049`](house.md#req-house-049--the-tablet-shows-the-energy-usage-of-a-bright-account-as-cards) | The tablet shows the energy usage of a Bright account as cards | active | functional | P1 | sean |
+| [`REQ-HOUSE-050`](house.md#req-house-050--a-neighbour-adds-and-removes-a-bright-account-from-the-menu) | A neighbour adds and removes a Bright account from the menu | active | functional | P1 | sean |
+| [`REQ-HOUSE-051`](house.md#req-house-051--the-bright-password-stays-on-the-tablet-and-goes-only-to-glow) | The Bright password stays on the tablet and goes only to Glow | active | constraint | P1 | sean |
+| [`REQ-HOUSE-052`](house.md#req-house-052--the-tablet-reads-glow-in-the-background-at-most-each-30-minutes) | The tablet reads Glow in the background, at most each 30 minutes | active | functional | P1 | sean |
+| [`REQ-HOUSE-053`](house.md#req-house-053--the-energy-card-shows-48-h-7-days-or-30-days) | The Energy card shows 48 h, 7 days or 30 days | active | functional | P2 | sean |
 
 ## Dependency graph
 
@@ -106,6 +111,11 @@ graph TD
   REQ_HOUSE_046["REQ-HOUSE-046<br/>The Sensors screen deletes all readings on the tablet"]
   REQ_HOUSE_047["REQ-HOUSE-047<br/>A developer imports a sensor history on the tablet"]
   REQ_HOUSE_048["REQ-HOUSE-048<br/>A sensor that was paired before can be added again with one press"]
+  REQ_HOUSE_049["REQ-HOUSE-049<br/>The tablet shows the energy usage of a Bright account as cards"]
+  REQ_HOUSE_050["REQ-HOUSE-050<br/>A neighbour adds and removes a Bright account from the menu"]
+  REQ_HOUSE_051["REQ-HOUSE-051<br/>The Bright password stays on the tablet and goes only to Glow"]
+  REQ_HOUSE_052["REQ-HOUSE-052<br/>The tablet reads Glow in the background, at most each 30 minutes"]
+  REQ_HOUSE_053["REQ-HOUSE-053<br/>The Energy card shows 48 h, 7 days or 30 days"]
   REQ_NETTHINGS_012["REQ-NETTHINGS-012<br/>The tablet can forget its Wi-Fi network"]
   REQ_NETTHINGS_013["REQ-NETTHINGS-013<br/>Only a signed tag release updates the tablets"]
   REQ_NETTHINGS_018["REQ-NETTHINGS-018<br/>Each update check sends the tablet id and version"]
@@ -156,6 +166,12 @@ graph TD
   REQ_HOUSE_046 -->|depends-on| REQ_HOUSE_037
   REQ_HOUSE_047 -->|depends-on| REQ_HOUSE_038
   REQ_HOUSE_048 -->|depends-on| REQ_HOUSE_034
+  REQ_HOUSE_049 -->|depends-on| REQ_HOUSE_037
+  REQ_HOUSE_050 -->|depends-on| REQ_HOUSE_019
+  REQ_HOUSE_050 -->|depends-on| REQ_HOUSE_021
+  REQ_HOUSE_051 -->|depends-on| REQ_HOUSE_049
+  REQ_HOUSE_052 -->|depends-on| REQ_HOUSE_049
+  REQ_HOUSE_053 -->|depends-on| REQ_HOUSE_049
 ```
 
 ## Derived reverse links
@@ -166,8 +182,8 @@ graph TD
 - `REQ-HOUSE-010` — required-by REQ-HOUSE-016
 - `REQ-HOUSE-011` — required-by REQ-HOUSE-012
 - `REQ-HOUSE-017` — refined-by REQ-HOUSE-045
-- `REQ-HOUSE-019` — required-by REQ-HOUSE-020, required-by REQ-HOUSE-033, required-by REQ-HOUSE-037, required-by REQ-HOUSE-042
-- `REQ-HOUSE-021` — required-by REQ-HOUSE-032, required-by REQ-HOUSE-044
+- `REQ-HOUSE-019` — required-by REQ-HOUSE-020, required-by REQ-HOUSE-033, required-by REQ-HOUSE-037, required-by REQ-HOUSE-042, required-by REQ-HOUSE-050
+- `REQ-HOUSE-021` — required-by REQ-HOUSE-032, required-by REQ-HOUSE-044, required-by REQ-HOUSE-050
 - `REQ-HOUSE-022` — required-by REQ-HOUSE-023
 - `REQ-HOUSE-025` — required-by REQ-HOUSE-026
 - `REQ-HOUSE-026` — refined-by REQ-HOUSE-028
@@ -177,6 +193,7 @@ graph TD
 - `REQ-HOUSE-032` — required-by REQ-HOUSE-034
 - `REQ-HOUSE-033` — required-by REQ-HOUSE-039
 - `REQ-HOUSE-034` — required-by REQ-HOUSE-036, required-by REQ-HOUSE-038, required-by REQ-HOUSE-048
-- `REQ-HOUSE-037` — required-by REQ-HOUSE-046
+- `REQ-HOUSE-037` — required-by REQ-HOUSE-046, required-by REQ-HOUSE-049
 - `REQ-HOUSE-038` — required-by REQ-HOUSE-041, required-by REQ-HOUSE-047
 - `REQ-HOUSE-040` — required-by REQ-HOUSE-041, required-by REQ-HOUSE-042, required-by REQ-HOUSE-043
+- `REQ-HOUSE-049` — required-by REQ-HOUSE-051, required-by REQ-HOUSE-052, required-by REQ-HOUSE-053
