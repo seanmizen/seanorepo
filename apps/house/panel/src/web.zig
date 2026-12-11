@@ -571,7 +571,7 @@ test "web: the page has the view, the downloads and the sentence about Not secur
     try expectHas(out, "<a href=\"/sensors.csv\" download><b>Download all</b></a>");
     try expectHas(out, "<title>Your wall tablet</title>");
     try expectHas(out, "Download your readings (CSV)");
-    try expectHas(out, "Your browser may say \"Not secure\". That is normal for this page. This website only exists on your Wi-Fi - it, and all the data, stays inside your home.");
+    try expectHas(out, "Your browser may say \"Not secure\". That is normal for this page. This website only exists on your Wi-Fi. Your temperature readings stay on the tablet and are never sent anywhere. The tablet only goes online to get train times, the weather and software updates.");
     // Plain words only (Sean's request).
     try std.testing.expect(std.mem.indexOf(u8, out, "UTC") == null);
     try std.testing.expect(std.mem.indexOf(u8, out, "home network") == null);
