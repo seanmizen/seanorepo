@@ -1381,10 +1381,14 @@ the same for each house in the area, so they do not.
   same 44 by 44 px targets, and the same bar that shrinks over the 5
   minutes before the return to 48h. One range is on show for all cards
   with the switch. 7d is a line of the hourly means, with a faint line at
-  each UK midnight. 30d is a band from the lowest to the highest value of
-  each UK day, with a line of the daily mean (Sean saw this design in a
-  preview and agreed it). An hour or a day with no value is a gap, with
-  the hatch of the graph. With less data than the range, the graph shows
+  each UK midnight. 30d has one column for each UK day, in the slots of
+  the day bars of the Energy card: a flat band from the lowest to the
+  highest value of the day, with the daily mean as a short flat line.
+  Today is the column of today so far, with the marker of the value now
+  at its right edge. An hour or a day with no value is a gap, with the
+  hatch of the graph over its full width. The low and high values under
+  the big number are those of the graph: the hourly means on 7d, and the
+  daily minimum and maximum on 30d. With less data than the range, the graph shows
   what it has, and the rest is a gap: the panel makes up no value. The newest
   hours come from the 48 h history, the older hours from the year
   (REQ-HOUSE-054). The web page shows 48h only, with no switch. The panel
@@ -1396,6 +1400,8 @@ the same for each house in the area, so they do not.
 - **Verification:**
   - Test — `apps/house/panel/src/sensor_year.zig` › "year: 7d is hourly with gaps, 30d is a daily band, and less data shows only what there is"
   - Test — `apps/house/panel/src/sensors.zig` › "cards: 7d has 168 hourly points and day lines, 30d has 30 days and a band, both with the range switch"
+  - Test — `apps/house/panel/src/view.zig` › "30d: a day with no value is hatched over exactly its own slot, and the days touch (REQ-HOUSE-055)"
+  - Test — `apps/house/panel/src/view.zig` › "7d: a gap is hatched from the last point before it to the first point after it"
   - Test — `apps/house/panel/src/sensors.zig` › "cards: 7d and 30d build again only after a new range, hour, reading, year change, rename or remove"
   - Test — `apps/house/panel/src/view.zig` › "rangeHit: each segment of the range switch has a target of 44 by 44 px, and other taps are not on it (REQ-HOUSE-053)"
   - Demonstration — PNGs with `--screen panel-sensors:1:0:0:1`, `panel-sensors:3:0:1:2`, `panel-sensors:1:0:0:2:3d` and `panel-sensors:3:0:0:1:back`

@@ -45,7 +45,7 @@ pub const Metric = struct {
     /// The marks are day lines: fainter, with no "00:00" label.
     marks_faint: bool = false,
     /// A band behind the line, from `band_lo` to `band_hi` at each point:
-    /// the daily minimum and maximum of 30d on a sensor card
+    /// the daily minimum and maximum of each day column of 30d on a sensor card
     /// (REQ-HOUSE-055). Empty: no band.
     band_lo: []const ?f64 = &.{},
     band_hi: []const ?f64 = &.{},

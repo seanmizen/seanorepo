@@ -971,12 +971,18 @@ fn graph(c: Canvas, x0: i32, y: i32, w0: i32, h: i32, m: model.Metric, range: ?[
     xLabels(c, x, y + h + 1, w, hours, dim, m);
 
     if (m.bars) return bars(c, x, y, w, h, m, shift, axis, col, dim, hours);
+    if (m.band_lo.len == n and m.band_hi.len == n and n >= 1) return dayColumns(c, x, y, w, h, m, shift, axis, col, dim);
 
-    // The hatch: each column whose time has no reading.
+    // The hatch: each column with no line. A gap is hatched from the last
+    // point before it to the first point after it.
     if (n >= 2) {
         var cx: i32 = 0;
         while (cx < w) : (cx += 1) {
-            const gap = at(m.series, shift, @intCast(@divTrunc(@as(i64, cx) * @as(i64, @intCast(n - 1)) + @divTrunc(w - 1, 2), w - 1))) == null;
+            const j: usize = @intCast(@divTrunc(@as(i64, cx) * @as(i64, @intCast(n - 1)), w - 1));
+            const xj: i32 = @intCast(@divTrunc(@as(i64, @intCast(j)) * (w - 1), @as(i64, @intCast(n - 1))));
+            const here = at(m.series, shift, j) != null;
+            const next = j + 1 < n and at(m.series, shift, j + 1) != null;
+            const gap = !(here and (next or cx == xj));
             if (gap) {
                 var cy: i32 = 0;
                 while (cy < h) : (cy += 1) if (@mod(cx + cy, 6) == 0) c.put(x + cx, y + cy, HATCH);
@@ -1015,43 +1021,6 @@ fn graph(c: Canvas, x0: i32, y: i32, w0: i32, h: i32, m: model.Metric, range: ?[
     yTicks(c, x, y, w, h, a, dim);
 
     const fill_col = cv.mix(0x07090b, col, 56);
-    // The band of 30d: the daily minimum to maximum, behind the line of
-    // the daily mean, with no fill under the line (REQ-HOUSE-055). A day
-    // with no value is a gap in the band too.
-    const band = m.band_lo.len == n and m.band_hi.len == n and n >= 2;
-    if (band) {
-        const band_col = cv.mix(0x07090b, col, 80);
-        const sxOf = struct {
-            fn f(i: usize, xx: i32, ww: i32, nn: usize) i32 {
-                return xx + @as(i32, @intCast(@divTrunc(@as(i64, @intCast(i)) * (ww - 1), @as(i64, @intCast(nn - 1)))));
-            }
-        }.f;
-        for (0..n) |i| {
-            const l0 = at(m.band_lo, shift, i) orelse continue;
-            const h0 = at(m.band_hi, shift, i) orelse continue;
-            const sx0 = sxOf(i, x, w, n);
-            // A day alone: a short bar of its range.
-            const nl = if (i + 1 < n) at(m.band_lo, shift, i + 1) else null;
-            const nh = if (i + 1 < n) at(m.band_hi, shift, i + 1) else null;
-            const pl = if (i > 0) at(m.band_lo, shift, i - 1) else null;
-            const ph = if (i > 0) at(m.band_hi, shift, i - 1) else null;
-            if ((nl == null or nh == null) and (pl == null or ph == null)) {
-                const top = ys(h0, y, h, a);
-                c.fill(sx0 - 1, top, 3, ys(l0, y, h, a) - top + 1, band_col);
-                continue;
-            }
-            const l1 = nl orelse continue;
-            const h1 = nh orelse continue;
-            const sx1 = sxOf(i + 1, x, w, n);
-            var cx = sx0;
-            while (cx <= sx1) : (cx += 1) {
-                const f: f64 = if (sx1 == sx0) 0 else @as(f64, @floatFromInt(cx - sx0)) / @as(f64, @floatFromInt(sx1 - sx0));
-                const top = ys(h0 + (h1 - h0) * f, y, h, a);
-                const bot = ys(l0 + (l1 - l0) * f, y, h, a);
-                c.fill(cx, top, 1, bot - top + 1, band_col);
-            }
-        }
-    }
     var px: ?[2]i32 = null;
     for (0..n) |i| {
         const sx = x + @as(i32, @intCast(@divTrunc(@as(i64, @intCast(i)) * (w - 1), @as(i64, @intCast(n - 1)))));
@@ -1065,7 +1034,7 @@ fn graph(c: Canvas, x0: i32, y: i32, w0: i32, h: i32, m: model.Metric, range: ?[
             var cx = q[0];
             while (cx <= sx) : (cx += 1) {
                 const ty = if (sx == q[0]) sy else q[1] + @divTrunc((sy - q[1]) * (cx - q[0]), sx - q[0]);
-                if (!band) c.fill(cx, ty + 1, 1, y + h - ty - 1, fill_col);
+                c.fill(cx, ty + 1, 1, y + h - ty - 1, fill_col);
             }
             c.line(q[0], q[1], sx, sy, col);
         } else c.put(sx, sy, col);
@@ -1082,6 +1051,155 @@ fn graph(c: Canvas, x0: i32, y: i32, w0: i32, h: i32, m: model.Metric, range: ?[
             c.fill(sx - 2, sy - 2, 5, 5, col);
             break;
         }
+    }
+}
+
+/// The left x of slot `i` of `n` in a plot at (x, w): the bars of the
+/// Energy card and the day columns of 30d use the same slots.
+fn slotX(i: usize, x: i32, w: i32, n: usize) i32 {
+    return x + @as(i32, @intCast(@divTrunc(@as(i64, @intCast(i)) * w, @as(i64, @intCast(n)))));
+}
+
+/// The 30d graph of a sensor card (REQ-HOUSE-055): one column for each
+/// UK day, in the slots of the Energy card's day bars. A day with a value
+/// is a flat band from its minimum to its maximum, with its mean as a
+/// short flat line. A day with no value is hatched over its full width.
+/// The "now" marker is at the right edge of the last day with a value
+/// (today), at the value now.
+fn dayColumns(c: Canvas, x: i32, y: i32, w: i32, h: i32, m: model.Metric, shift: usize, axis: ?Axis, col: u32, dim: u32) void {
+    const n = m.series.len;
+    const at = struct {
+        fn f(series: []const ?f64, sh: usize, i: usize) ?f64 {
+            const k = i + sh;
+            return if (k < series.len) series[k] else null;
+        }
+    }.f;
+    for (0..n) |i| {
+        if (at(m.series, shift, i) != null and at(m.band_lo, shift, i) != null and at(m.band_hi, shift, i) != null) continue;
+        const bx = slotX(i, x, w, n);
+        const bw = slotX(i + 1, x, w, n) - bx;
+        var cx: i32 = 0;
+        while (cx < bw) : (cx += 1) {
+            var cy: i32 = 0;
+            while (cy < h) : (cy += 1) if (@mod(bx + cx + cy, 6) == 0) c.put(bx + cx, y + cy, HATCH);
+        }
+    }
+    const a = axis orelse {
+        c.dotted(x, y + @divTrunc(h, 2), w, 2, GRID);
+        c.outline(x, y, w, h, EDGE);
+        return;
+    };
+    yTicks(c, x, y, w, h, a, dim);
+    const ys = struct {
+        fn f(v: f64, top: i32, hh: i32, ax: Axis) i32 {
+            return top + hh - 1 - @as(i32, @intFromFloat(@round((std.math.clamp(v, ax.lo, ax.hi) - ax.lo) / (ax.hi - ax.lo) * @as(f64, @floatFromInt(hh - 1)))));
+        }
+    }.f;
+    const band_col = cv.mix(0x07090b, col, 80);
+    var last: ?[2]i32 = null;
+    for (0..n) |i| {
+        const mean = at(m.series, shift, i) orelse continue;
+        const lo = at(m.band_lo, shift, i) orelse continue;
+        const hi = at(m.band_hi, shift, i) orelse continue;
+        const bx = slotX(i, x, w, n);
+        const bw0 = slotX(i + 1, x, w, n) - bx;
+        // A gap of 1 px between columns that are wide enough, as the bars.
+        const bw = if (bw0 >= 3) bw0 - 1 else @max(bw0, 1);
+        const top = ys(hi, y, h, a);
+        c.fill(bx, top, bw, ys(lo, y, h, a) - top + 1, band_col);
+        const my = ys(mean, y, h, a);
+        c.fill(bx, @min(my, y + h - 2), bw, 2, col);
+        last = .{ bx + bw - 1, if (i + 1 == n) ys(m.now orelse mean, y, h, a) else my };
+    }
+    c.outline(x, y, w, h, EDGE);
+    if (last) |p| c.fill(p[0] - 2, p[1] - 2, 5, 5, col);
+}
+
+test "30d: a day with no value is hatched over exactly its own slot, and the days touch (REQ-HOUSE-055)" {
+    const W0 = 300;
+    const H0 = 100;
+    var px: [W0 * H0]u32 = undefined;
+    const c: Canvas = .{ .pixels = &px, .width = W0, .height = H0, .stride = W0 };
+    var mean: [30]?f64 = undefined;
+    var lo: [30]?f64 = undefined;
+    var hi: [30]?f64 = undefined;
+    for (0..30) |i| {
+        mean[i] = 20;
+        lo[i] = 18;
+        hi[i] = 22;
+    }
+    const gap = 10;
+    mean[gap] = null;
+    lo[gap] = null;
+    hi[gap] = null;
+    const m: model.Metric = .{ .metric = "temp", .label = "Temp", .unit = "C", .decimals = 1, .now = 20, .series = &mean, .band_lo = &lo, .band_hi = &hi, .slot_s = 86400, .x_labels = &model.month_x_labels };
+    @memset(&px, 0);
+    const x0: i32 = 10;
+    const w: i32 = 280;
+    dayColumns(c, x0, 0, w, H0, m, 0, Axis.init(17, 23, 4), 0xff8800, DIM);
+    const band_col = cv.mix(0x07090b, 0xff8800, 80);
+    const s0 = slotX(gap, x0, w, 30);
+    const s1 = slotX(gap + 1, x0, w, 30);
+    // Each column of the missing day has the hatch, and no band.
+    var cx = s0;
+    while (cx < s1) : (cx += 1) {
+        var hatch = false;
+        var bandp = false;
+        for (1..H0 - 1) |cy| {
+            const p = px[@as(usize, @intCast(cy)) * W0 + @as(usize, @intCast(cx))];
+            hatch = hatch or p == HATCH;
+            bandp = bandp or p == band_col;
+        }
+        try std.testing.expect(hatch and !bandp);
+    }
+    // The days before and after it: band, no hatch, up to the slot edge
+    // (the last column of a day is its gap of 1 px).
+    for ([_][2]i32{ .{ slotX(gap - 1, x0, w, 30), s0 - 1 }, .{ s1, slotX(gap + 2, x0, w, 30) - 1 } }) |span| {
+        var k = span[0];
+        while (k < span[1]) : (k += 1) {
+            var hatch = false;
+            var bandp = false;
+            for (1..H0 - 1) |cy| {
+                const p = px[@as(usize, @intCast(cy)) * W0 + @as(usize, @intCast(k))];
+                hatch = hatch or p == HATCH;
+                bandp = bandp or p == band_col;
+            }
+            try std.testing.expect(bandp and !hatch);
+        }
+    }
+}
+
+test "7d: a gap is hatched from the last point before it to the first point after it" {
+    // The full width: a point each 4.5 px.
+    const W0 = 760;
+    const H0 = 60;
+    var px: [W0 * H0]u32 = undefined;
+    const c: Canvas = .{ .pixels = &px, .width = W0, .height = H0, .stride = W0 };
+    var ser: [168]?f64 = undefined;
+    for (&ser, 0..) |*p, i| p.* = 20 + @as(f64, @floatFromInt(i % 5)) / 10;
+    for (50..60) |i| ser[i] = null;
+    const m: model.Metric = .{ .metric = "temp", .label = "Temp", .unit = "C", .decimals = 1, .now = 20, .series = &ser, .slot_s = 3600, .x_labels = &model.week_x_labels };
+    @memset(&px, 0);
+    graph(c, 0, 0, W0, H0 - 18, m, .{ 19, 21 }, 0xff8800, DIM, 48, 0);
+    // Find the plot: the hatch must start right after point 49 and stop at
+    // point 60, with the fill on both sides.
+    var first: ?usize = null;
+    var last: usize = 0;
+    for (0..W0) |cx| {
+        var hatch = false;
+        for (1..H0 - 19) |cy| hatch = hatch or px[cy * W0 + cx] == HATCH;
+        if (hatch) {
+            if (first == null) first = cx;
+            last = cx;
+        }
+    }
+    const fill_col = cv.mix(0x07090b, 0xff8800, 56);
+    // Next to the hatch on both sides: the fill under the line, no black
+    // column.
+    for ([_]usize{ first.? - 1, last + 1 }) |cx| {
+        var fill = false;
+        for (1..H0 - 19) |cy| fill = fill or px[cy * W0 + cx] == fill_col or px[cy * W0 + cx] == 0xff8800;
+        try std.testing.expect(fill);
     }
 }
 
@@ -1118,11 +1236,7 @@ fn labelBeside(room: model.Room, x: i32, w: i32) bool {
 /// Energy tile, REQ-HOUSE-049). The newest bar gets the marker.
 fn bars(c: Canvas, x: i32, y: i32, w: i32, h: i32, m: model.Metric, shift: usize, axis: ?Axis, col: u32, dim: u32, hours: i32) void {
     const n = m.series.len;
-    const slot = struct {
-        fn x0(i: usize, xx: i32, ww: i32, nn: usize) i32 {
-            return xx + @as(i32, @intCast(@divTrunc(@as(i64, @intCast(i)) * ww, @as(i64, @intCast(nn)))));
-        }
-    }.x0;
+    const slot = slotX;
     const at = struct {
         fn f(series: []const ?f64, sh: usize, i: usize) ?f64 {
             const k = i + sh;
