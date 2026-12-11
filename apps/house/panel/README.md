@@ -167,9 +167,9 @@ a change of the web page port does not touch the sensors.
 
 The settings menu has "Open on your phone" (REQ-HOUSE-042). It shows a QR
 code of `http://<address>/`, because many Android phones do not open
-`.local` names. Under the code: "Point your phone's camera at this
-code.", "Or type this into your phone's browser:", the `.local` name, and
-"or <address>". The
+`.local` names. Under the code: "Scan this QR code with your phone",
+"Or type this into your phone's browser:", the `.local` name, "or
+<address>", and a help line about the Wi-Fi and a VPN. The
 name comes from `/tmp/mdns-names` (or `/tmp/mdns-name`), which the mDNS
 responder writes. With no file, the name is `wall-tablet.local`.
 

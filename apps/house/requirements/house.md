@@ -965,9 +965,10 @@ the same for each house in the area, so they do not.
   versions 1 to 5. It picks the mask with the same penalty count as
   Nayuki's qrcodegen, and its modules agree with it. A tablet with no
   Wi-Fi shows "This tablet is not on Wi-Fi." in place of the code. The
-  words under the code are plain: "Point your phone's camera at this
-  code.", "Or type this into your phone's browser:", the name, and
-  "or <address>".
+  words under the code are plain: "Scan this QR code with your phone",
+  "Or type this into your phone's browser:", the name, "or <address>",
+  and "Not working? Make sure you are on the Wi-Fi and your phone isn't
+  using a VPN."
 - **Verification:**
   - Test — `apps/house/panel/src/qr.zig` › "qr: the same modules as a reference encoder, with the same mask"
   - Test — `apps/house/panel/src/qr.zig` › "qr: the mask with the lowest penalty is the mask of the reference encoder"

@@ -96,7 +96,7 @@ pub fn draw(c: Canvas, ip: []const u8, name: []const u8) void {
             c.fill(r.x + xi * l.px, r.y + yi * l.px, l.px, l.px, 0x000000);
         };
     } else |_| {}
-    centered(c, fonts.t20, line1_y, "Point your phone's camera at this code.", TEXT);
+    centered(c, fonts.t20, line1_y, "Scan this QR code with your phone", TEXT);
     centered(c, fonts.t20, line2_y, "Or type this into your phone's browser:", TEXT);
     centered(c, fonts.t28, name_y, name, TEXT);
     var ab: [80]u8 = undefined;
