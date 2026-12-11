@@ -19,6 +19,23 @@ pub const Metric = struct {
     note: []const u8 = "",
     /// The smallest y span of the graph. Null: the default of view.zig.
     min_span: ?f64 = null,
+    /// The graph draws one bar for each point (a half-hour of the Energy
+    /// tile), from 0. A missing point is a gap. Null: a line.
+    bars: bool = false,
+    /// A small line after the big number: "(plus provider charges)". When
+    /// it does not fit beside the number, it goes under the tray.
+    aside: []const u8 = "",
+    /// The unit of the graph, on the row of `note`, at the left: "Pence
+    /// per half hour".
+    graph_unit: []const u8 = "",
+    /// A shorter `note` ("17:00"), for a card where `graph_unit` and
+    /// `note` do not fit on one row.
+    note_short: []const u8 = "",
+    /// Unix seconds at the end of the last point of `series`, for `marks`.
+    end_s: ?i64 = null,
+    /// Times (Unix seconds) that get a faint dotted line in the graph: each
+    /// UK midnight of the Energy tile.
+    marks: []const i64 = &.{},
 };
 
 pub const Room = struct {

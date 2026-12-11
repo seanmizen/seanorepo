@@ -801,6 +801,9 @@ test "web: the view has the Energy card after the sensor cards, and no email or 
     const e = d.value.rooms[1];
     try std.testing.expectEqualStrings("Electricity", e.name);
     try std.testing.expect(e.own_axis);
+    // The web page draws the same bars and unit line as the tablet.
+    try std.testing.expect(e.metrics[0].bars);
+    try std.testing.expectEqualStrings("Pence per half hour", e.metrics[0].graph_unit);
     try std.testing.expectEqualStrings("£", e.metrics[0].prefix);
     try std.testing.expectEqual(energy.n_slots, e.metrics[0].series.len);
     // The Energy card alone, with no sensors.

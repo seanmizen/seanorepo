@@ -1146,10 +1146,15 @@ the same for each house in the area, so they do not.
 - **Statement:** While a Bright account with a meter is set up on the
   tablet, the house panel shall show an "Electricity" card (and a "Gas"
   card when the account has a gas meter) after the sensor cards, with
-  today's cost in pounds as the big number, today's usage in kWh as the
-  small line, a graph of the half-hours of the last 48 h, and the time of
-  the newest half-hour. A tap shows the usage big, with its graph. With
-  no cost resource, the card shows the usage big and has no cost line.
+  today's cost in pounds as the big number ("Today so far", and "(plus
+  provider charges)": the cost has no standing charge), today's
+  usage in kWh as the small line, a graph with one bar for each
+  half-hour of the last 48 h (the total of that half-hour, in pence, a
+  missing half-hour as a gap, a dotted line at each UK midnight), the
+  unit of the graph ("Pence per half hour") and the time of the newest
+  half-hour. A tap shows the usage big, with its graph in kWh ("kWh per
+  half hour"). With no cost resource, the card shows the usage big and
+  has no cost line.
 - **Rationale:** A neighbour with a smart meter wants to see the usage
   on the wall tablet. The supplier has no API, but Glow (the Bright app)
   reads each SMETS2 meter. "Today" starts at midnight UK time. The card
@@ -1160,6 +1165,8 @@ the same for each house in the area, so they do not.
 - **Verification:**
   - Test — `apps/house/panel/src/energy.zig` › "energy: the cards: Electricity and Gas, today's usage and cost, own y axis"
   - Test — `apps/house/panel/src/energy.zig` › "energy: today starts at UK midnight, also on the days that the clocks change"
+  - Test — `apps/house/panel/src/energy.zig` › "energy: the big numbers are the sums of today's bars (the demo data)"
+  - Demonstration — PNG with `--screen panel-energy:3:1` (the card at one third of the width)
   - Test — `apps/house/panel/src/view.zig` › "graphRanges: an Energy card keeps its own range, next to a card with the same metric (REQ-HOUSE-049)"
   - Test — `apps/house/panel/src/web.zig` › "web: the view has the Energy card after the sensor cards, and no email or password (REQ-HOUSE-049, REQ-HOUSE-051)"
   - Demonstration — PNGs with `--screen panel-energy:2` and `--screen panel-energy:2:0:1`

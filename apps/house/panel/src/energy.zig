@@ -325,6 +325,14 @@ pub fn updatedText(buf: []u8, end_s: i64, now_s: i64) []const u8 {
     return std.fmt.bufPrint(buf, "Updated {d} {s} {s}", .{ day, months[mo - 1], hm }) catch "";
 }
 
+/// "17:00": the end of the newest half-hour in UK time, for a narrow card.
+pub fn updatedShort(buf: *[8]u8, end_s: i64) []const u8 {
+    var tb: [16]u8 = undefined;
+    const t = hist.ukTime(end_s, &tb);
+    @memcpy(buf[0..5], t[11..16]);
+    return buf[0..5];
+}
+
 // ---- the readings in RAM -------------------------------------------------------
 
 /// 48 h of half-hours of one resource. A slot number is Unix seconds /
@@ -467,10 +475,16 @@ pub const Cards = struct {
     metrics: [2][2]model.Metric = undefined,
     series: [2][2][n_slots]?f64 = undefined,
     notes: [2][2][48]u8 = undefined,
+    shorts: [2][2][8]u8 = undefined,
+    /// The UK midnights in the window of the graph.
+    marks: [3]i64 = undefined,
 
     pub fn build(cs: *Cards, d: *const Data, now_s: i64, dash_now: i64, hours: i32) []const model.Room {
         const nb: usize = @intCast(std.math.clamp(@divTrunc(@as(i64, hours) * 3600, slot_s), 2, n_slots));
         const today = ukDayStart(now_s);
+        cs.marks = .{ today, ukDayStart(today - 1), ukDayStart(ukDayStart(today - 1) - 1) };
+        // The end of the slot of now: the end of the last bar.
+        const end_s = (@divFloor(now_s, slot_s) + 1) * slot_s;
         var n: usize = 0;
         for (fuels) |f| {
             if (!d.hasRes(f, .usage)) continue;
@@ -479,17 +493,23 @@ pub const Cards = struct {
             for ([_]Kind{ .cost, .usage }) |k| {
                 if (!d.hasRes(f, k)) continue;
                 const s = d.get(f, k);
-                s.window(now_s, cs.series[n][nm][0..nb]);
+                const bars = cs.series[n][nm][0..nb];
+                s.window(now_s, bars);
+                // The cost bars are in pence: whole numbers on the axis.
+                if (k == .cost) for (bars) |*p| {
+                    if (p.*) |v| p.* = v * 100;
+                };
                 const end = s.newestEnd();
                 const note = if (end) |e| updatedText(&cs.notes[n][nm], e, now_s) else "";
+                const short = if (end) |e| updatedShort(&cs.shorts[n][nm], e) else "";
                 const age: ?i64 = if (end) |e| @max(dash_now - e, 0) else null;
                 // Today: the half-hours since midnight, when one of them has
                 // a value.
                 const total = s.sum(today, now_s);
                 cs.metrics[n][nm] = if (k == .usage)
-                    .{ .metric = "energy", .label = "Today", .tray_label = "Usage", .unit = "kWh", .decimals = 1, .now = total, .age_s = age, .series = cs.series[n][nm][0..nb], .note = note, .min_span = 0.2 }
+                    .{ .metric = "energy", .label = "Today so far", .tray_label = "Usage", .unit = "kWh", .decimals = 1, .now = total, .age_s = age, .series = bars, .note = note, .note_short = short, .min_span = 0.5, .bars = true, .graph_unit = "kWh per half hour", .end_s = end_s, .marks = &cs.marks }
                 else
-                    .{ .metric = "cost", .label = "Today", .tray_label = "Cost", .unit = "", .prefix = "£", .decimals = 2, .now = total, .age_s = age, .series = cs.series[n][nm][0..nb], .note = note, .min_span = 0.05 };
+                    .{ .metric = "cost", .label = "Today so far", .tray_label = "Cost", .unit = "", .prefix = "£", .decimals = 2, .now = total, .age_s = age, .series = bars, .note = note, .note_short = short, .min_span = 10, .bars = true, .aside = "(plus provider charges)", .graph_unit = "Pence per half hour", .end_s = end_s, .marks = &cs.marks };
                 nm += 1;
             }
             cs.rooms[n] = .{
@@ -935,7 +955,9 @@ pub const Worker = struct {
 // ---- demo data -----------------------------------------------------------------
 
 /// Made-up readings for the --png screens and --serve-demo: 48 h of
-/// half-hours up to 30 minutes ago, with a peak each evening.
+/// half-hours up to an hour ago. A base load of 0.1 to 0.2 kWh at night,
+/// a morning and an evening peak of up to about 1.5 kWh, and a kettle
+/// now and then. The cost is 24.5p for each kWh.
 pub fn demoData(d: *Data, now_s: i64, gas: bool) void {
     d.* = .{};
     for (fuels) |f| for (kinds) |k| {
@@ -946,14 +968,26 @@ pub fn demoData(d: *Data, now_s: i64, gas: bool) void {
     const end = @divFloor(now_s, slot_s) - 1;
     while (b < end) : (b += 1) {
         const t = b * slot_s;
+        // Two made-up random numbers for each half-hour, 0 to 1.
+        var x: u64 = @as(u64, @bitCast(b)) *% 0x9E3779B97F4A7C15;
+        x ^= x >> 29;
+        x *%= 0xBF58476D1CE4E5B9;
+        x ^= x >> 32;
+        const r1: f64 = @as(f64, @floatFromInt(x & 0xffff)) / 65535.0;
+        const r2: f64 = @as(f64, @floatFromInt((x >> 16) & 0xffff)) / 65535.0;
         const h: f64 = @as(f64, @floatFromInt(@mod(t + hist.ukOffsetS(t), 86400))) / 3600.0;
-        const evening = @exp(-((h - 19) * (h - 19)) / 4.0);
-        const morning = @exp(-((h - 7.5) * (h - 7.5)) / 1.5);
-        const e = 0.09 + 0.55 * evening + 0.3 * morning + 0.03 * @sin(@as(f64, @floatFromInt(b)));
+        const morning = @exp(-((h - 7.5) * (h - 7.5)) / 0.8);
+        const evening = @exp(-((h - 18.75) * (h - 18.75)) / 2.0);
+        const awake = h >= 7 and h < 23;
+        var e = 0.11 + 0.08 * r1 + 0.75 * morning + 1.0 * evening * (0.8 + 0.3 * r2);
+        if (awake) e += 0.05 + 0.08 * r2;
+        // A kettle now and then, away from the peaks.
+        if (awake and r2 > 0.88 and morning + evening < 0.3) e += 0.5;
+        e = @round(e * 1000) / 1000;
         d.series(.electricity, .usage).put(t, e);
         d.series(.electricity, .cost).put(t, e * 0.245);
         if (gas) {
-            const g = 0.2 + 2.4 * morning + 1.8 * evening;
+            const g = @round((0.3 + 2.4 * morning + 1.8 * evening + 0.2 * r1) * 1000) / 1000;
             d.series(.gas, .usage).put(t, g);
             d.series(.gas, .cost).put(t, g * 0.063);
         }
@@ -1154,6 +1188,14 @@ test "energy: the cards: Electricity and Gas, today's usage and cost, own y axis
     try testing.expectApproxEqAbs(d.get(.electricity, .usage).sum(ukDayStart(now), now).?, m[1].now.?, 1e-9);
     try testing.expectApproxEqAbs(m[1].now.? * 0.245, m[0].now.?, 1e-3);
     try testing.expectEqualStrings("Updated 10:00", m[0].note);
+    try testing.expectEqualStrings("10:00", m[0].note_short);
+    try testing.expectEqualStrings("Pence per half hour", m[0].graph_unit);
+    try testing.expectEqualStrings("(plus provider charges)", m[0].aside);
+    try testing.expectEqualStrings("", m[1].aside);
+    try testing.expectEqualStrings("kWh per half hour", m[1].graph_unit);
+    try testing.expectEqualStrings("Today so far", m[0].label);
+    try testing.expect(m[0].bars and m[1].bars);
+    try testing.expectEqual(ukDayStart(now), m[0].marks[0]);
     try testing.expectEqual(@as(?i64, 45 * 60), m[1].age_s);
     // Electricity only, with no cost resource: one card, the usage big,
     // no cost line.
@@ -1167,6 +1209,40 @@ test "energy: the cards: Electricity and Gas, today's usage and cost, own y axis
     try testing.expectEqual(@as(?i64, null), one[0].metrics[0].age_s);
     // No resources: no card.
     try testing.expectEqual(@as(usize, 0), cs.build(&Data{}, now, now, 48).len);
+}
+
+test "energy: the big numbers are the sums of today's bars (the demo data)" {
+    // 17:53 GMT, as the --png demo.
+    const now: i64 = 1_796_000_000 + 17 * 3600;
+    var d: Data = .{};
+    demoData(&d, now, true);
+    var cs: Cards = .{};
+    const rooms = cs.build(&d, now, now, 48);
+    const today = ukDayStart(now);
+    for (rooms) |room| for (room.metrics) |m| {
+        // The start of bar k: the slot of now, k slots back from the end.
+        var total: f64 = 0;
+        const nb = @divFloor(now, slot_s);
+        for (m.series, 0..) |p, k| {
+            const start = (nb - @as(i64, @intCast(m.series.len - 1 - k))) * slot_s;
+            if (start >= today) total += p orelse 0;
+        }
+        // The cost bars are in pence, the big number in pounds.
+        const big = if (std.mem.eql(u8, m.metric, "cost")) m.now.? * 100 else m.now.?;
+        try testing.expectApproxEqAbs(total, big, 1e-6);
+    };
+    // The demo looks real: a base load at night, peaks of 1.0 to 1.5 kWh.
+    const e = d.get(.electricity, .usage);
+    var lo: f32 = 10;
+    var hi: f32 = 0;
+    for (e.v) |p| if (p) |v| {
+        lo = @min(lo, v);
+        hi = @max(hi, v);
+    };
+    try testing.expect(lo >= 0.1 and lo <= 0.2);
+    try testing.expect(hi >= 1.0 and hi <= 2.0);
+    // The cost is 24.5p for each kWh.
+    try testing.expectApproxEqAbs(@as(f64, e.get(e.last).? * 0.245), d.get(.electricity, .cost).get(e.last).?, 1e-6);
 }
 
 // ---- a fake Glow server -------------------------------------------------------------

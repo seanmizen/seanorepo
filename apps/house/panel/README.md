@@ -436,12 +436,20 @@ The Energy row of the menu adds a Bright account (REQ-HOUSE-050). The
 tablet then shows an "Electricity" card, and a "Gas" card when the
 account has a gas meter, after the sensor cards (REQ-HOUSE-049). The big
 number is today's cost in pounds ("£1.23"), and the small line under the
-graph is today's usage in kWh. A tap shows the usage big, and a second
-tap shows the cost again. The graph shows the half-hours of the last
-48 h of the metric on show. With no cost resource, the card shows the
-usage big, with no cost line. "Updated 14:30" is the end
-of the newest half-hour. The card dims when that time is more than 26 h
-ago. The web page shows the same cards. The CSV files have the sensors
+graph is today's usage in kWh. The word beside the big number is
+"Today so far". On the cost page, "(plus provider charges)" follows the
+big number: the tablet does not add the standing charge. A tap shows the usage big, and a second tap shows the
+cost again. With no cost resource, the card shows the usage big, with no
+cost line.
+
+The graph has one bar for each half-hour of the last 48 h of the metric
+on show: pence (green) for the cost, kWh (amber) for the usage. A
+missing half-hour is a gap. A faint dotted line marks each midnight (UK
+time). Above the graph: "Pence per half hour" or "kWh per half hour" at
+the left, "Updated 14:30" at the right. "Updated 14:30" is the end of the
+newest half-hour. On a card of one third of the width, the right side
+is "14:30" only, and the tray drops "kWh" when it does not fit. The card
+dims when that time is more than 26 h ago. The web page shows the same cards. The CSV files have the sensors
 only.
 
 `GLOW.md` has the API, the rules of the reads, and the points that are

@@ -14,18 +14,18 @@ proof for now.
 
 ## The contract
 
-The source is the open-source clients pyglowmarkt and
-ha-hildebrandglow-dcc. The official PDF and Swagger page were not
-readable.
+The sources: the Glowmarkt API PDF of Glow (version 1.8), and the
+open-source clients pyglowmarkt and ha-hildebrandglow-dcc.
 
 | Item | Contract |
 |---|---|
 | Base URL | `https://api.glowmarkt.com/api/v0-1/` |
-| Login | `POST auth`, headers `Content-Type: application/json` and `applicationId: b0f1b774-a586-4f72-9edd-27ead8aa7a8d`. Body `{"username": "...", "password": "..."}`. The answer has `valid` (false: refused) and `token`. |
+| Login | `POST auth`, headers `Content-Type: application/json` and `applicationId: b0f1b774-a586-4f72-9edd-27ead8aa7a8d`. Body `{"username": "...", "password": "..."}`. The answer has `valid` (false: refused), `token` and `exp`. `exp` is in Unix seconds. A token lasts 7 days. |
 | Other calls | Headers `applicationId` and `token`. |
 | `GET virtualentity` | A JSON list. Each item has `veId`, and can have `name` and `postalCode`. |
 | `GET virtualentity/{veId}/resources` | `resources`: each has `resourceId`, `name`, `classifier` and `baseUnit`. The classifiers: `electricity.consumption`, `electricity.consumption.cost`, `gas.consumption`, `gas.consumption.cost`. |
-| `GET resource/{id}/readings` | Query `from` and `to` (`YYYY-MM-DDTHH:MM:SS`, UTC), `period=PT30M`, `offset=0`, `function=sum`, `nulls=1`. The answer has `units` (`kWh` or `pence`) and `data`: a list of `[unix_seconds, value]`. A value can be null (missing). |
+| `GET resource/{id}/readings` | Query `from` and `to` (`YYYY-MM-DDTHH:MM:SS`, UTC), `period=PT30M`, `offset=0`, `function=sum`, `nulls=1`. With `function=sum`, each point is the total of its period: the kWh (or the pence) used in that half-hour. The answer has `units` (`kWh` or `pence`) and `data`: a list of `[unix_seconds, value]`. A value can be null (missing). |
+| Periods | `PT30M` gives at most 10 days in one query. The tablet asks for 48 h at most. `PT1M` is for electricity only, and the meter network (DCC) gives half-hours only, so the tablet uses `PT30M`. |
 | `GET resource/{id}/catchup` | Asks Glow to get the newest data from the meter network. Call it before a read. |
 | `GET resource/{id}/tariff` | `data[]` with `currentRates.rate` and `currentRates.standingCharge`, in pence. The tablet does not use it. |
 | Delay | The data is about 30 minutes late, sometimes up to a day. The clients read at about :05 and :35 past each hour. |
@@ -63,13 +63,25 @@ The cards (REQ-HOUSE-049): "Electricity", and "Gas" when the account has
 a gas usage resource. The big number is today's cost in pounds
 ("£1.23"), and the small line is today's usage in kWh. A tap shows the
 usage big, and a second tap shows the cost again. With no cost resource,
-the card shows the usage big, with no cost line. "Today" starts at
-midnight UK time (`energy.ukDayStart`, with the BST rule of
-`history.ukOffsetS`). The graph shows the half-hours of the last 48 h of
-the metric on show: the cost first, the kWh after a tap. "Updated 14:30" is the end of
-the newest half-hour with a value, in UK time. The card dims when that
-time is more than 26 h ago. The cards do not share the y axis of the
-sensor cards.
+the card shows the usage big, with no cost line. The word beside the big
+number is "Today so far". "Today" starts at midnight UK time
+(`energy.ukDayStart`, with the BST rule of `history.ukOffsetS`). The big
+number is the sum of today's half-hours. On the cost page, the small
+text "(plus provider charges)" follows the big number. The tablet does
+not add the standing charge, because each supplier charges in a
+different way. When the text does not fit beside the number (a card of
+one third of the width), it goes on its own line under the tray.
+
+The graph has one bar for each half-hour of the last 48 h: the total of
+that half-hour, as Glow gives it. A missing half-hour is a gap, not a
+bar at 0. The cost bars are green, in pence, with whole numbers on the
+axis (0, 10, 20). The usage bars are amber, in kWh (0.0, 0.5, 1.0). A
+faint dotted line marks each midnight (UK time). Above the graph, at the
+left, the unit: "Pence per half hour" or "kWh per half hour". At the
+right, "Updated 14:30": the end of the newest half-hour with a value, in
+UK time. On a card of one third of the width, the two do not fit, so the
+right side shows "14:30" only. The card dims when that time is more than
+26 h ago. The cards do not share the y axis of the sensor cards.
 
 ## Safety of the password
 
@@ -83,12 +95,15 @@ sensor cards.
 - The web page and `/api/view` get the readings only (`energy.Share`).
   The CSV files have the sensors only.
 
+## The token
+
+The PDF of Glow says that `exp` is in Unix seconds, and that a token
+lasts 7 days. The tablet logs in again 1 h before `exp`. It also accepts
+`exp` in milliseconds. With no `exp`, the tablet logs in again at the
+first 401.
+
 ## Not confirmed
 
-- **The token expiry.** The documents name `exp` (Unix seconds). Tokens
-  are said to last about 7 days. The tablet accepts `exp` in seconds or
-  in milliseconds, and logs in again 1 h before it. With no `exp`, the
-  tablet logs in again at the first 401.
 - **A refused login.** The contract says `valid: false`. The tablet also
   takes a 401 or a 403 to `POST auth` as a refused login.
 - **The standing charge.** It is not sure that the `.cost` half-hours
@@ -121,4 +136,7 @@ sensor cards.
   `energy-checking`, `energy-wrong`, `energy-no-answer`,
   `energy-no-meter`, `energy-set`, `energy-refused`, `energy-remove`)
   draws a screen. `--screen panel-energy:2` draws the panel with 2 demo
-  sensors and a demo Electricity card.
+  sensors and a demo Electricity card. The demo half-hours look real: a
+  base load of 0.1 to 0.2 kWh at night, a morning and an evening peak of
+  up to about 1.5 kWh, and a kettle now and then. The cost is 24.5p for
+  each kWh.

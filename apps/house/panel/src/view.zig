@@ -492,7 +492,20 @@ fn roomCard(c: Canvas, r: [4]i32, room: model.Room, page: usize, dash: *const mo
         _ = c.text(fonts.t16, x + w - 10 - bw, y + 82, word, 1, lc);
     };
     _ = c.text(fonts.t24, x + 10 + vw + 6, y + 20 + 36, m.unit, 1, vcol);
-    _ = c.text(fonts.t16, x + 10 + vw + 6, y + 24, m.label, 1, dim);
+    // The aside (REQ-HOUSE-049): beside the number when it fits, else on
+    // its own line under the tray (below).
+    const aside_w = cv.textWidth(fonts.t16, m.aside, 1);
+    const aside_beside = x + 10 + vw + 6 + aside_w <= x + w - 8;
+    if (aside_beside) _ = c.text(fonts.t16, x + 10 + vw + 6, y + 60, m.aside, 1, DIM);
+    // A label that does not fit beside the value goes on two lines
+    // ("Today" over "so far").
+    const lx = x + 10 + vw + 6;
+    const lw = cv.textWidth(fonts.t16, m.label, 1);
+    const cut = std.mem.lastIndexOfScalar(u8, m.label, ' ');
+    if (lx + lw > x + w - 4 and cut != null) {
+        _ = c.text(fonts.t16, lx, y + 24, m.label[0..cut.?], 1, dim);
+        _ = c.text(fonts.t16, lx, y + 40, m.label[cut.? + 1 ..], 1, dim);
+    } else _ = c.text(fonts.t16, lx, y + 24, m.label, 1, dim);
 
     // Min and max over the window.
     var lo: f64 = std.math.floatMax(f64);
@@ -507,9 +520,14 @@ fn roomCard(c: Canvas, r: [4]i32, room: model.Room, page: usize, dash: *const mo
     if (stale) {
         var ub: [48]u8 = undefined;
         _ = c.text(fonts.t16, x + 10, y + 82, lastUpdated(&ub, readingTime(dash, m), dash.tz_offset_min), 1, WARN);
-    } else if (m.note.len > 0) {
-        // For example "Updated 14:30" (the Energy tile, REQ-HOUSE-049).
-        _ = c.text(fonts.t16, x + 10, y + 82, m.note, 1, DIM);
+    } else if (m.note.len > 0 or m.graph_unit.len > 0) {
+        // The unit of the graph at the left, "Updated 14:30" at the right
+        // (the Energy tile, REQ-HOUSE-049). When both do not fit, the
+        // short note ("14:30").
+        const uw = c.text(fonts.t16, x + 10, y + 82, m.graph_unit, 1, DIM);
+        const space = w - 20 - uw - (if (uw > 0) @as(i32, 12) else 0);
+        const note = if (cv.textWidth(fonts.t16, m.note, 1) > space and m.note_short.len > 0) m.note_short else m.note;
+        _ = c.text(fonts.t16, x + w - 10 - cv.textWidth(fonts.t16, note, 1), y + 82, note, 1, DIM);
     } else if (lo <= hi) {
         // The window length is on the x axis under the graph.
         const mm = std.fmt.bufPrint(&mb, "{s} ▼  {s} ▲", .{ fmtValue(&b1, lo, m.decimals), fmtValue(&b2, hi, m.decimals) }) catch "";
@@ -523,6 +541,11 @@ fn roomCard(c: Canvas, r: [4]i32, room: model.Room, page: usize, dash: *const mo
     const gh = tray_y - 18 - gy;
     graph(c, x + 8, gy, w - 16, gh, m, range, col, dim, hours, st.server_now - dash.now);
 
+    if (!aside_beside) {
+        const rows: i32 = @intCast((room.metrics.len + 1) / 2);
+        _ = c.text(fonts.t16, x + 10, tray_y + rows * 19 + 1, m.aside, 1, DIM);
+    }
+
     // The tray: every metric of the room in a fixed slot, two per row. The
     // metric on show gets an outline, so nothing moves when the page turns.
     const cw = @divTrunc(w - 16, 2);
@@ -534,11 +557,14 @@ fn roomCard(c: Canvas, r: [4]i32, room: model.Room, page: usize, dash: *const mo
         var ob: [48]u8 = undefined;
         var nb: [16]u8 = undefined;
         // A metric with a tray label (the Energy tile) also shows its unit
-        // there: "Usage 4.6 kWh".
-        const s = if (o.tray_label.len > 0 and o.unit.len > 0 and o.now != null)
-            std.fmt.bufPrint(&ob, "{s} {s} {s}", .{ o.tray_label, fmtPrefixed(&nb, o.now, o.decimals, o.prefix), o.unit }) catch ""
+        // there, when it fits in the slot: "Usage 4.6 kWh".
+        const short = std.fmt.bufPrint(&ob, "{s} {s}", .{ if (o.tray_label.len > 0) o.tray_label else o.label, fmtPrefixed(&nb, o.now, o.decimals, o.prefix) }) catch "";
+        var ub: [48]u8 = undefined;
+        const long = if (o.tray_label.len > 0 and o.unit.len > 0 and o.now != null)
+            std.fmt.bufPrint(&ub, "{s} {s}", .{ short, o.unit }) catch short
         else
-            std.fmt.bufPrint(&ob, "{s} {s}", .{ if (o.tray_label.len > 0) o.tray_label else o.label, fmtPrefixed(&nb, o.now, o.decimals, o.prefix) }) catch "";
+            short;
+        const s = if (cv.textWidth(fonts.t16, long, 1) <= cw - 4 - 17) long else short;
         // The dot and outline say which metric; only a fair or poor air
         // reading changes the text color (amber, red).
         const lv: ?u2 = if (o.now) |v| level(o.metric, v) else null;
@@ -792,6 +818,11 @@ fn graph(c: Canvas, x0: i32, y: i32, w0: i32, h: i32, m: model.Metric, range: ?[
         // A minimum span, so a flat reading does not fill the graph with
         // noise.
         const min_span: f64 = m.min_span orelse if (m.decimals > 0) 2.0 else @max(10.0, hi * 0.1);
+        // Bars start at 0.
+        if (m.bars) {
+            lo = @min(lo, 0);
+            hi = @max(hi, lo + min_span);
+        }
         if (hi - lo < min_span) {
             const mid = (hi + lo) / 2;
             lo = mid - min_span / 2;
@@ -799,7 +830,7 @@ fn graph(c: Canvas, x0: i32, y: i32, w0: i32, h: i32, m: model.Metric, range: ?[
         }
         // A small margin, so the line does not sit on the edge of the plot.
         const pad = (hi - lo) * 0.04;
-        axis = Axis.init(lo - pad, hi + pad, @floatFromInt(@max(@divTrunc(h, tick_px), 2)));
+        axis = Axis.init(if (m.bars) lo else lo - pad, hi + pad, @floatFromInt(@max(@divTrunc(h, tick_px), 2)));
     }
     const gutter = if (axis) |a| a.labelWidth() + label_gap else 0;
     const x = x0 + gutter;
@@ -807,6 +838,8 @@ fn graph(c: Canvas, x0: i32, y: i32, w0: i32, h: i32, m: model.Metric, range: ?[
 
     c.fill(x, y, w, h, 0x07090b);
     xLabels(c, x, y + h + 1, w, hours, dim);
+
+    if (m.bars) return bars(c, x, y, w, h, m, shift, axis, col, dim);
 
     // The hatch: each column whose time has no reading.
     if (n >= 2) {
@@ -872,6 +905,70 @@ fn graph(c: Canvas, x0: i32, y: i32, w0: i32, h: i32, m: model.Metric, range: ?[
             break;
         }
     }
+}
+
+/// The bars of a graph (`Metric.bars`): one bar for each point, from 0,
+/// in the area (x, y, w, h). A missing point gets the hatch, not a bar.
+/// A faint dotted line at each time of `m.marks` (each UK midnight of the
+/// Energy tile, REQ-HOUSE-049). The newest bar gets the marker.
+fn bars(c: Canvas, x: i32, y: i32, w: i32, h: i32, m: model.Metric, shift: usize, axis: ?Axis, col: u32, dim: u32) void {
+    const n = m.series.len;
+    const slot = struct {
+        fn x0(i: usize, xx: i32, ww: i32, nn: usize) i32 {
+            return xx + @as(i32, @intCast(@divTrunc(@as(i64, @intCast(i)) * ww, @as(i64, @intCast(nn)))));
+        }
+    }.x0;
+    const at = struct {
+        fn f(series: []const ?f64, sh: usize, i: usize) ?f64 {
+            const k = i + sh;
+            return if (k < series.len) series[k] else null;
+        }
+    }.f;
+    if (n == 0) return;
+    for (0..n) |i| {
+        if (at(m.series, shift, i) != null) continue;
+        const bx = slot(i, x, w, n);
+        const bw = slot(i + 1, x, w, n) - bx;
+        var cx: i32 = 0;
+        while (cx < bw) : (cx += 1) {
+            var cy: i32 = 0;
+            while (cy < h) : (cy += 1) if (@mod(bx + cx + cy, 6) == 0) c.put(bx + cx, y + cy, HATCH);
+        }
+    }
+    // The marks: a time maps to its place in the window of the bars.
+    if (m.end_s) |end| {
+        const span: i64 = @as(i64, @intCast(n)) * 1800;
+        const left = end - span + @as(i64, @intCast(shift)) * 1800;
+        for (m.marks) |t| {
+            if (t <= left or t >= left + span) continue;
+            c.vdotted(x + @as(i32, @intCast(@divTrunc((t - left) * w, span))), y, h, 2, GRID);
+        }
+    }
+    const a = axis orelse {
+        c.dotted(x, y + @divTrunc(h, 2), w, 2, GRID);
+        c.outline(x, y, w, h, EDGE);
+        return;
+    };
+    yTicks(c, x, y, w, h, a, dim);
+    const ys = struct {
+        fn f(v: f64, top: i32, hh: i32, ax: Axis) i32 {
+            return top + hh - 1 - @as(i32, @intFromFloat(@round((std.math.clamp(v, ax.lo, ax.hi) - ax.lo) / (ax.hi - ax.lo) * @as(f64, @floatFromInt(hh - 1)))));
+        }
+    }.f;
+    const base = ys(@max(a.lo, 0), y, h, a);
+    var last: ?[2]i32 = null;
+    for (0..n) |i| {
+        const v = at(m.series, shift, i) orelse continue;
+        const bx = slot(i, x, w, n);
+        const bw0 = slot(i + 1, x, w, n) - bx;
+        // A gap of 1 px between bars that are wide enough.
+        const bw = if (bw0 >= 3) bw0 - 1 else @max(bw0, 1);
+        const top = ys(v, y, h, a);
+        c.fill(bx, top, bw, @max(base - top + 1, 1), col);
+        last = .{ bx + @divTrunc(bw, 2), top };
+    }
+    c.outline(x, y, w, h, EDGE);
+    if (last) |p| c.fill(p[0] - 2, p[1] - 2, 5, 5, col);
 }
 
 /// The x axis under a graph: "-48h" at the left, "-24h" in the middle and
