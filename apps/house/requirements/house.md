@@ -924,7 +924,12 @@ the same for each house in the area, so they do not.
   more memory. The sensor store of the tablet gives the history through
   the interface `History` (`history.zig`), from a copy of the store that
   the main loop puts after each change (`sensors.Share`): one row for each
-  15-minute bucket with a value, for 48 hours (REQ-HOUSE-038). With no
+  hour of the year with a value (the means of the hour, REQ-HOUSE-054),
+  up to the start of the 48 h history, then one row for each 15-minute
+  bucket with a value (REQ-HOUSE-038). The columns do not change, so one
+  file is plainer than two. The page says: "It has up to one year of
+  readings: one row for each hour, and one row for each 15 minutes in
+  the last 48 hours." With no
   sensors, the page says that there are no sensors. A neighbour reads UK
   time, and Excel, Numbers and Google Sheets read this form as a date and
   time. The tablet has no time zone data, so the panel calculates BST:
@@ -942,9 +947,12 @@ the same for each house in the area, so they do not.
   - Test — `apps/house/panel/src/web.zig` › "web: the file name is the sensor label, else the id"
   - Test — `apps/house/panel/src/web.zig` › "web: the CSV routes"
   - Test — `apps/house/panel/src/sensors.zig` › "share: the web page reads a copy of the store, in chunks, oldest first"
+  - Test — `apps/house/panel/src/sensors.zig` › "share: the CSV has the hours of the year before the 15-minute rows"
+  - Test — `apps/house/panel/src/sensor_year.zig` › "year: the CSV rows, the hours before the 48 h, oldest first"
 - **Relations:**
   - depends-on REQ-HOUSE-040
   - depends-on REQ-HOUSE-038
+  - depends-on REQ-HOUSE-054
 
 ## REQ-HOUSE-042 — The settings menu shows the page address as a QR code
 
@@ -1074,8 +1082,9 @@ the same for each house in the area, so they do not.
 - **Priority:** P2
 - **Statement:** When a person taps "Delete all readings on this tablet"
   on the Sensors screen and then Delete, the house panel shall delete the
-  history and the last reading of each sensor in RAM and in
-  `/cfg/sensor-history.bin`, and keep the sensors paired.
+  history, the hours of the year and the last reading of each sensor in
+  RAM, in `/cfg/sensor-history.bin` and in `/cfg/sensor-year.bin`, and
+  keep the sensors paired.
 - **Rationale:** Sean shows the cards with a history for a demo, and then
   removes it. The confirm screen says "Delete all readings? This cannot
   be undone." with Cancel and Delete, as Remove has. The file write is at
@@ -1083,6 +1092,7 @@ the same for each house in the area, so they do not.
   readings back.
 - **Verification:**
   - Test — `apps/house/panel/src/sensors.zig` › "store: delete all readings, the sensors stay"
+  - Test — `apps/house/panel/src/sensor_year.zig` › "year: Remove drops the hours of the sensor, Delete all drops all hours"
   - Test — `apps/house/panel/src/sensor_screen.zig` › "sensors screen: delete all readings with a confirm step; Done after a pairing goes home"
   - Demonstration — a PNG with `--screen sensor-clear`
 - **Relations:** depends-on REQ-HOUSE-037
@@ -1099,6 +1109,10 @@ the same for each house in the area, so they do not.
   file to the history of the paired sensor with its id or its label, and
   skip a series with no paired sensor.
 - **Rationale:** A demo needs cards with a real-looking history. The
+  points of the last 48 h go into the 15-minute buckets. The points of
+  the last 366 days also fill the hours of the year that have no value
+  (REQ-HOUSE-054). An hour that the tablet has already keeps its
+  values. The
   tool gives the file to the running panel through `/tmp` (RAM), so only
   the panel writes the files in `/cfg`, and the panel does not stop. The
   import adds no sensor (Sean's decision): a skipped series gets a log
@@ -1270,11 +1284,133 @@ the same for each house in the area, so they do not.
   show shrinks over the 5 minutes, so a person who passes sees that the
   card is not on 48h. The tablet reads 7d (PT1H, summed into 3-hour
   bars) and 30d (P1D, with the offset of UK time) only while that range
-  is on show, and at most each 30 minutes. The sensor cards get no
-  switch: they keep only 48 h.
+  is on show, and at most each 30 minutes. The sensor cards get the
+  same switch (REQ-HOUSE-055). All cards with the switch show the same
+  range.
 - **Verification:**
   - Test — `apps/house/panel/src/energy.zig` › "fake Glow: 7d and 30d are read only while on show, then at most each 30 minutes (REQ-HOUSE-053)"
   - Test — `apps/house/panel/src/energy.zig` › "energy: 30d reads UK days: offset -60 in BST, and the day bars start at UK midnight"
   - Test — `apps/house/panel/src/view.zig` › "rangeHit: each segment of the range switch has a target of 44 by 44 px, and other taps are not on it (REQ-HOUSE-053)"
   - Demonstration — PNGs with `--screen panel-energy:0:0:0:1`, `panel-energy:0:0:0:2` and `panel-energy:3:1:0:1:back`
-- **Relations:** depends-on REQ-HOUSE-049
+- **Relations:**
+  - depends-on REQ-HOUSE-049
+  - amended-by REQ-HOUSE-055
+
+## REQ-HOUSE-054 — The tablet keeps one year of hourly sensor readings
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1304
+- **Type:** constraint
+- **Priority:** P2
+- **Statement:** The house panel shall keep, for each paired sensor and
+  each hour of the last 366 days, the mean, the minimum and the maximum
+  of the temperature and of the humidity, in RAM and in
+  `/cfg/sensor-year.bin`, with at most one append to the file each
+  hour.
+- **Rationale:** The 7d and 30d graphs (REQ-HOUSE-055) and the CSV
+  (REQ-HOUSE-041) need more than the 48 h history (REQ-HOUSE-038). The
+  48 h file and its format do not change. The graphs show only the
+  hourly means (REQ-HOUSE-055). The file keeps the hourly minimum and
+  maximum too, so that its format does not change. The rules of the year
+  file:
+  - The file is a log of records. Each record is one hour, with all the
+    sensors that have a value in that hour, and a CRC-32. The format is
+    at the top of `sensor_year.zig`.
+  - At the end of each hour, the panel makes the bucket of the hour from
+    the four 15-minute values of the 48 h history, and adds one record
+    to the end of the file: 13 + 24 bytes for each sensor (85 bytes with
+    3 sensors, 301 bytes with 12). After a stop, one append adds all the
+    hours that the 48 h history has.
+  - A full write of the file removes the hours older than 366 days. It
+    runs on its own thread, from a copy of the hours, so the screen does
+    not stop. It writes a temp file, syncs it, renames it over the file
+    and syncs the directory, so a power cut keeps the old file or the new
+    one. While it runs, the panel adds no record. The hours stay in RAM,
+    and the next append adds them. It occurs at most once each day, and only
+    when the file has more than 7 days of such hours or a bad record. So
+    when the year is full, it occurs about once each 7 days. A full year
+    with 12 sensors is about 2.6 MB. The free space on `/cfg` is about
+    21 MB.
+  - Remove and "Delete all readings on this tablet" (REQ-HOUSE-046)
+    write the full file at once, without the removed readings.
+  - A developer import (REQ-HOUSE-047) fills the hours with no value,
+    then writes the full file once.
+  - The load skips a record with a bad length or a bad CRC, and finds the
+    next record. So a power cut during a write loses at most that record,
+    and never stops the panel. The current hour is in the 48 h file, so
+    a power cut loses at most the 5 minutes of REQ-HOUSE-038.
+  - A tablet with only the 48 h file starts with an empty year. The
+    first end of an hour adds the hours of the 48 h history.
+
+  Write rate, with 12 sensors and a full year: 24 appends each day (about
+  7 KB of data, and about 400 KB with a UBIFS page of up to 8 KiB and its
+  index for each append), and a full write of 2.6 MB about once each 7
+  days. That is about 0.8 MB each day, and at most 3 MB on a day with a
+  full write. NAND life: the Micron MLC chips of the tablets have about
+  3000 erase cycles. If UBI spreads the writes over the 21 MB of free
+  space only, 3 MB each day erases each block about 0.15 times each day:
+  more than 50 years. With the 48 h file (2.8 MB each day) and a write
+  amplification of 2, it is more than 10 years. UBI levels the wear over
+  the full 2 GB partition, so the real life is much longer.
+- **Verification:**
+  - Test — `apps/house/panel/src/sensor_year.zig` › "year: append and load, each hour and each sensor"
+  - Test — `apps/house/panel/src/sensor_year.zig` › "year: a torn last record is skipped, and the records before it load"
+  - Test — `apps/house/panel/src/sensor_year.zig` › "year: hours older than 366 days are dropped, and compaction writes them out"
+  - Test — `apps/house/panel/src/sensor_year.zig` › "year: the end of each hour closes it from the 48 h history, in one append"
+  - Test — `apps/house/panel/src/sensor_year.zig` › "year: an upgrade from a tablet with only the 48 h file keeps its history"
+  - Test — `apps/house/panel/src/sensor_year.zig` › "year: Remove drops the hours of the sensor, Delete all drops all hours"
+  - Test — `apps/house/panel/src/sensors.zig` › "import: the points of the last year fill the hours of the year, the hours of the tablet stay"
+  - Test — `apps/house/panel/src/durable.zig` › "durable: the temp file and the rename replace the file, and a failed write keeps the old file"
+  - Test — `apps/house/panel/src/durable.zig` › "durable: a full write of the year on its thread, from a copy, loads again"
+  - Inspection — `apps/house/panel/src/main.zig` › `Hub.loadYear`, `Hub.tickYear`, `appendYear`
+- **Relations:**
+  - depends-on REQ-HOUSE-038
+  - depends-on REQ-HOUSE-034
+
+## REQ-HOUSE-055 — The sensor cards show 48 h, 7 days or 30 days
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1304
+- **Type:** functional
+- **Priority:** P2
+- **Statement:** When a person taps a segment of the range switch "48h |
+  7d | 30d" at the top right of a sensor card on the tablet, the house
+  panel shall show that range on the card, until 5 minutes pass with no
+  touch.
+- **Rationale:** The switch is the switch of the Energy card
+  (REQ-HOUSE-053): the same code (`view.rangeHit`, `rangeSwitch`), the
+  same 44 by 44 px targets, and the same bar that shrinks over the 5
+  minutes before the return to 48h. One range is on show for all cards
+  with the switch. 7d and 30d use the line graph of 48h, with its fill:
+  7d is a line of the last 168 hourly means, with a faint line at each
+  UK midnight. 30d is a line of the last 720 hourly means, with no day
+  lines, so the swing of each day and night shows. An hour with no value
+  is a gap, with the hatch of the graph from the last point before it to
+  the first point after it. So the hatch covers the 24 hours of a day
+  with no value. The y axis is that of 48h: the cards on show with the same
+  metric share one axis, fitted to the data of all of them
+  (REQ-HOUSE-045). The low and high values under the big number are the
+  lowest and the highest hourly mean of the graph. The year keeps the
+  minimum and the maximum of each hour too (REQ-HOUSE-054), but no graph
+  shows them. With less data than the range, the graph shows
+  what it has, and the rest is a gap: the panel makes up no value. The newest
+  hours come from the 48 h history, the older hours from the year
+  (REQ-HOUSE-054). The web page shows 48h only, with no switch. The panel
+  builds the cards each 50 ms, so it keeps the series of 7d and 30d. It
+  builds them again only at a new hour, a new range, a change of the
+  year, a rename or a remove. A reading builds again only the hours from
+  the reading before it. A full build of 12 sensors on 30d
+  takes about 2.4 ms on a PC (`--bench`).
+- **Verification:**
+  - Test — `apps/house/panel/src/sensor_year.zig` › "year: 7d and 30d are hourly with gaps, and less data shows only what there is"
+  - Test — `apps/house/panel/src/sensors.zig` › "cards: 7d has 168 hourly points and day lines, 30d has 720 hourly points and no day lines, both with the range switch"
+  - Test — `apps/house/panel/src/view.zig` › "30d: the hourly line, and a missing day is hatched across its 24 hours (REQ-HOUSE-055)"
+  - Test — `apps/house/panel/src/view.zig` › "7d: a gap is hatched from the last point before it to the first point after it"
+  - Test — `apps/house/panel/src/sensors.zig` › "cards: 7d and 30d build again only after a new range, hour, reading, year change, rename or remove"
+  - Test — `apps/house/panel/src/view.zig` › "rangeHit: each segment of the range switch has a target of 44 by 44 px, and other taps are not on it (REQ-HOUSE-053)"
+  - Demonstration — PNGs with `--screen panel-sensors:1:0:0:1`, `panel-sensors:3:0:1:2`, `panel-sensors:1:0:0:2:3d` and `panel-sensors:3:0:0:1:back`
+- **Relations:**
+  - depends-on REQ-HOUSE-054
+  - amends REQ-HOUSE-053

@@ -528,7 +528,7 @@ fn roomCard(c: Canvas, r: [4]i32, room: model.Room, page: usize, dash: *const mo
         _ = c.text(fonts.t16, dots_x - 8 - cv.textWidth(fonts.t16, m.label, 1), y + 8, m.label, 1, dim);
     }
 
-    // Min and max over the window.
+    // Min and max of the points of the graph (REQ-HOUSE-055).
     var lo: f64 = std.math.floatMax(f64);
     var hi: f64 = -std.math.floatMax(f64);
     for (m.series) |p| if (p) |v| {
@@ -733,16 +733,23 @@ fn seriesShift(n: usize, hours: i32, late_s: i64) usize {
     return @intCast(@max(@divTrunc(late_s, @max(bucket_s, 1)), 0));
 }
 
+/// seriesShift for the graph of metric `m`. A range of 7d or 30d (its own
+/// x labels) has points of `slot_s`.
+fn metricShift(m: model.Metric, hours: i32, late_s: i64) usize {
+    if (m.x_labels.len == 3) return @intCast(@max(@divTrunc(late_s, @max(m.slot_s, 1)), 0));
+    return seriesShift(m.series.len, hours, late_s);
+}
+
 /// The lowest and highest value that the graph of the series shows (after
 /// the shift), or null when the graph has no line (no data, or fewer than 2
 /// points).
-fn seriesRange(series: []const ?f64, hours: i32, late_s: i64) ?[2]f64 {
-    const n = series.len;
+fn seriesRange(m: model.Metric, hours: i32, late_s: i64) ?[2]f64 {
+    const n = m.series.len;
     if (n < 2) return null;
-    const shift = seriesShift(n, hours, late_s);
+    const shift = metricShift(m, hours, late_s);
     var lo: f64 = std.math.floatMax(f64);
     var hi: f64 = -std.math.floatMax(f64);
-    for (series[@min(shift, n)..]) |p| if (p) |v| {
+    for (m.series[@min(shift, n)..]) |p| if (p) |v| {
         lo = @min(lo, v);
         hi = @max(hi, v);
     };
@@ -772,7 +779,7 @@ pub fn groupRanges(dash: *const model.Dashboard, rooms: []const model.Room, page
         if (room.metrics.len == 0) continue;
         const m = room.metrics[page[i] % room.metrics.len];
         metric[i] = m.metric;
-        own[i] = seriesRange(m.series, dash.history_hours, late_s);
+        own[i] = seriesRange(m, dash.history_hours, late_s);
     }
     var out = own;
     for (0..n) |i| {
@@ -923,7 +930,7 @@ test "graphRanges: only the points that the graph shows count" {
 /// the label colour (DIM, or STALE).
 fn graph(c: Canvas, x0: i32, y: i32, w0: i32, h: i32, m: model.Metric, range: ?[2]f64, col: u32, dim: u32, hours: i32, late_s: i64) void {
     const n = m.series.len;
-    const shift = seriesShift(n, hours, late_s);
+    const shift = metricShift(m, hours, late_s);
     const at = struct {
         fn f(series: []const ?f64, sh: usize, i: usize) ?f64 {
             const k = i + sh;
@@ -961,11 +968,16 @@ fn graph(c: Canvas, x0: i32, y: i32, w0: i32, h: i32, m: model.Metric, range: ?[
 
     if (m.bars) return bars(c, x, y, w, h, m, shift, axis, col, dim, hours);
 
-    // The hatch: each column whose time has no reading.
+    // The hatch: each column with no line. A gap is hatched from the last
+    // point before it to the first point after it.
     if (n >= 2) {
         var cx: i32 = 0;
         while (cx < w) : (cx += 1) {
-            const gap = at(m.series, shift, @intCast(@divTrunc(@as(i64, cx) * @as(i64, @intCast(n - 1)) + @divTrunc(w - 1, 2), w - 1))) == null;
+            const j: usize = @intCast(@divTrunc(@as(i64, cx) * @as(i64, @intCast(n - 1)), w - 1));
+            const xj: i32 = @intCast(@divTrunc(@as(i64, @intCast(j)) * (w - 1), @as(i64, @intCast(n - 1))));
+            const here = at(m.series, shift, j) != null;
+            const next = j + 1 < n and at(m.series, shift, j + 1) != null;
+            const gap = !(here and (next or cx == xj));
             if (gap) {
                 var cy: i32 = 0;
                 while (cy < h) : (cy += 1) if (@mod(cx + cy, 6) == 0) c.put(x + cx, y + cy, HATCH);
@@ -973,11 +985,21 @@ fn graph(c: Canvas, x0: i32, y: i32, w0: i32, h: i32, m: model.Metric, range: ?[
         }
     }
 
-    // Vertical guides every 12 h.
-    if (hours > 0) {
+    const long = m.x_labels.len == 3;
+    // Vertical guides every 12 h. 7d has a day line at each UK midnight
+    // in their place (REQ-HOUSE-055). Point i is at the start of its slot.
+    if (hours > 0 and !long) {
         var t: i32 = 12;
         while (t < hours) : (t += 12) c.vdotted(x + @divTrunc(w * t, hours), y, h, 2, GRID);
     }
+    if (long and n >= 2) if (m.end_s) |end| {
+        const left = end - @as(i64, @intCast(n)) * m.slot_s + @as(i64, @intCast(shift)) * m.slot_s;
+        const last = left + @as(i64, @intCast(n - 1)) * m.slot_s;
+        for (m.marks) |t| {
+            if (t <= left or t >= last) continue;
+            c.vdotted(x + @as(i32, @intCast(@divTrunc((t - left) * (w - 1), last - left))), y, h, 3, DAYLINE);
+        }
+    };
 
     const a = axis orelse {
         // No data: a dotted mid line and no y labels.
@@ -1027,6 +1049,89 @@ fn graph(c: Canvas, x0: i32, y: i32, w0: i32, h: i32, m: model.Metric, range: ?[
     }
 }
 
+/// The left x of slot `i` of `n` in a plot at (x, w): the bars of the
+/// Energy card.
+fn slotX(i: usize, x: i32, w: i32, n: usize) i32 {
+    return x + @as(i32, @intCast(@divTrunc(@as(i64, @intCast(i)) * w, @as(i64, @intCast(n)))));
+}
+
+test "7d: a gap is hatched from the last point before it to the first point after it" {
+    // The full width: a point each 4.5 px.
+    const W0 = 760;
+    const H0 = 60;
+    var px: [W0 * H0]u32 = undefined;
+    const c: Canvas = .{ .pixels = &px, .width = W0, .height = H0, .stride = W0 };
+    var ser: [168]?f64 = undefined;
+    for (&ser, 0..) |*p, i| p.* = 20 + @as(f64, @floatFromInt(i % 5)) / 10;
+    for (50..60) |i| ser[i] = null;
+    const m: model.Metric = .{ .metric = "temp", .label = "Temp", .unit = "C", .decimals = 1, .now = 20, .series = &ser, .slot_s = 3600, .x_labels = &model.week_x_labels };
+    @memset(&px, 0);
+    graph(c, 0, 0, W0, H0 - 18, m, .{ 19, 21 }, 0xff8800, DIM, 48, 0);
+    // Find the plot: the hatch must start right after point 49 and stop at
+    // point 60, with the fill on both sides.
+    var first: ?usize = null;
+    var last: usize = 0;
+    for (0..W0) |cx| {
+        var hatch = false;
+        for (1..H0 - 19) |cy| hatch = hatch or px[cy * W0 + cx] == HATCH;
+        if (hatch) {
+            if (first == null) first = cx;
+            last = cx;
+        }
+    }
+    const fill_col = cv.mix(0x07090b, 0xff8800, 56);
+    // Next to the hatch on both sides: the fill under the line, no black
+    // column.
+    for ([_]usize{ first.? - 1, last + 1 }) |cx| {
+        var fill = false;
+        for (1..H0 - 19) |cy| fill = fill or px[cy * W0 + cx] == fill_col or px[cy * W0 + cx] == 0xff8800;
+        try std.testing.expect(fill);
+    }
+}
+
+test "30d: the hourly line, and a missing day is hatched across its 24 hours (REQ-HOUSE-055)" {
+    // A card at 1/3 width: about 3 points for each pixel.
+    const W0 = 240;
+    const H0 = 60;
+    var px: [W0 * H0]u32 = undefined;
+    const c: Canvas = .{ .pixels = &px, .width = W0, .height = H0, .stride = W0 };
+    var ser: [720]?f64 = undefined;
+    for (&ser, 0..) |*p, i| p.* = 20 + @as(f64, @floatFromInt(i % 24)) / 10;
+    // Day 10 has no value.
+    for (240..264) |i| ser[i] = null;
+    const m: model.Metric = .{ .metric = "temp", .label = "Temp", .unit = "C", .decimals = 1, .now = 20, .series = &ser, .slot_s = 3600, .x_labels = &model.month_x_labels };
+    @memset(&px, 0);
+    graph(c, 0, 0, W0, H0 - 18, m, .{ 19, 23 }, 0xff8800, DIM, 48, 0);
+    const fill_col = cv.mix(0x07090b, 0xff8800, 56);
+    // The plot starts after the y labels: the first column with the fill.
+    var x: usize = 0;
+    while (x < W0) : (x += 1) {
+        var fill = false;
+        for (1..H0 - 19) |cy| fill = fill or px[cy * W0 + x] == fill_col;
+        if (fill) break;
+    }
+    const w = W0 - x;
+    var hatched: usize = 0;
+    for (0..w) |cx| {
+        var hatch = false;
+        var fill = false;
+        for (1..H0 - 19) |cy| {
+            const p = px[cy * W0 + x + cx];
+            hatch = hatch or p == HATCH;
+            fill = fill or p == fill_col;
+        }
+        // Point i is at i * (w - 1) / 719. The hatch is from point 239
+        // to point 264, and the fill is everywhere else.
+        const lo = @divTrunc(239 * (w - 1), 719);
+        const hi = @divTrunc(264 * (w - 1), 719);
+        if (cx > lo + 1 and cx + 1 < hi) try std.testing.expect(hatch and !fill);
+        if (cx + 1 < lo or cx > hi + 1) try std.testing.expect(!hatch);
+        if (hatch) hatched += 1;
+    }
+    // 25 points of 720: about 8 px of 239.
+    try std.testing.expect(hatched >= 6 and hatched <= 11);
+}
+
 /// True when each tray text with a tray label ("Usage 10.1 kWh") fits in
 /// `room_px`.
 fn trayFits(room: model.Room, room_px: i32) bool {
@@ -1060,11 +1165,7 @@ fn labelBeside(room: model.Room, x: i32, w: i32) bool {
 /// Energy tile, REQ-HOUSE-049). The newest bar gets the marker.
 fn bars(c: Canvas, x: i32, y: i32, w: i32, h: i32, m: model.Metric, shift: usize, axis: ?Axis, col: u32, dim: u32, hours: i32) void {
     const n = m.series.len;
-    const slot = struct {
-        fn x0(i: usize, xx: i32, ww: i32, nn: usize) i32 {
-            return xx + @as(i32, @intCast(@divTrunc(@as(i64, @intCast(i)) * ww, @as(i64, @intCast(nn)))));
-        }
-    }.x0;
+    const slot = slotX;
     const at = struct {
         fn f(series: []const ?f64, sh: usize, i: usize) ?f64 {
             const k = i + sh;

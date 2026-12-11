@@ -38,15 +38,21 @@
 //!                                               draw the Sensors screen
 //!   house-panel --png out.png --screen pair-scanning|pair-not-found|pair-connecting|pair-name|pair-waiting|pair-waiting-long|pair-done|pair-failed|pair-no-wifi
 //!                                               draw a screen of "Add sensor"
-//!   house-panel --png out.png --screen panel-sensors:N[:G]
+//!   house-panel --png out.png --screen panel-sensors:N[:G[:P[:R[:X]]]]
 //!                                               the panel with N demo sensors
 //!                                               and no server data (group G
-//!                                               of the cards)
-//!   house-panel --sensors-file F --history-file F
+//!                                               of the cards, metric P, range
+//!                                               R: 0 48h, 1 7d, 2 30d; X
+//!                                               "back": the bar of the return
+//!                                               to 48h, X "Kd": K days of
+//!                                               demo data, not 40)
+//!   house-panel --sensors-file F --history-file F --year-file F
 //!                                               keep this tablet's sensors in
-//!                                               F (/cfg/sensors.json) and
-//!                                               their history in F
-//!                                               (/cfg/sensor-history.bin)
+//!                                               F (/cfg/sensors.json), their
+//!                                               48 h history in F
+//!                                               (/cfg/sensor-history.bin) and
+//!                                               their year of hours in F
+//!                                               (/cfg/sensor-year.bin)
 //!   house-panel --png out.png --screen phone    draw "Open on your phone"
 //!                                               (REQ-HOUSE-042)
 //!   house-panel --http-port N                   serve the web page on port N
@@ -133,6 +139,7 @@ const web = @import("web.zig");
 const phone = @import("phone.zig");
 const energy = @import("energy.zig");
 const energy_screen = @import("energy_screen.zig");
+const durable = @import("durable.zig");
 
 /// The view as WebAssembly, gzip (build.zig makes it from src/wasm.zig).
 const wasm_gz = @embedFile("house-panel.wasm.gz");
@@ -211,6 +218,7 @@ pub fn main(init: std.process.Init) !void {
     var brightness_file: [:0]const u8 = "/cfg/panel-brightness";
     var sensors_file: [:0]const u8 = "/cfg/sensors.json";
     var history_file: [:0]const u8 = "/cfg/sensor-history.bin";
+    var year_file: [:0]const u8 = "/cfg/sensor-year.bin";
     // The Bright account (REQ-HOUSE-051) and the Glow API.
     var energy_file: [:0]const u8 = "/cfg/energy.json";
     var glow_base: []const u8 = energy.default_base;
@@ -282,6 +290,9 @@ pub fn main(init: std.process.Init) !void {
         } else if (i + 1 < args.len and std.mem.eql(u8, a, "--history-file")) {
             i += 1;
             history_file = args[i];
+        } else if (i + 1 < args.len and std.mem.eql(u8, a, "--year-file")) {
+            i += 1;
+            year_file = args[i];
         } else if (i + 1 < args.len and std.mem.eql(u8, a, "--show-id")) {
             i += 1;
             png_id = args[i];
@@ -341,6 +352,7 @@ pub fn main(init: std.process.Init) !void {
     if (import_file) |f| return importHistory(f, sensors_file);
 
     if (bench) {
+        try benchCards(gpa);
         try benchPong(gpa);
         return benchSnake(gpa);
     }
@@ -439,7 +451,7 @@ pub fn main(init: std.process.Init) !void {
         return;
     }
 
-    try runPanel(gpa, io, &client, &src, fb_path, version, best_file, flags_file, brightness_file, sensors_file, history_file, energy_file, glow_base, http_port);
+    try runPanel(gpa, io, &client, &src, fb_path, version, best_file, flags_file, brightness_file, sensors_file, history_file, year_file, energy_file, glow_base, http_port);
 }
 
 // ---- the web page (REQ-HOUSE-040) ------------------------------------------------
@@ -496,6 +508,37 @@ fn localName(buf: *[64]u8) []const u8 {
 
 /// Time Snake frames on this machine, as benchPong does. A simple player
 /// steers. A new game starts when one ends.
+/// The time of one full build of the series of 12 sensor cards on 30d
+/// and on 7d, with a full year of demo hours (REQ-HOUSE-055). The panel
+/// keeps the series (sensors.Cards), so a full build occurs at most at
+/// each new hour, range, rename or remove.
+fn benchCards(gpa: std.mem.Allocator) !void {
+    const now_s: i64 = 1_796_000_000;
+    const store = try gpa.create(sensors.Store);
+    defer gpa.destroy(store);
+    const year = try gpa.create(sensors.Year);
+    defer gpa.destroy(year);
+    const cs = try gpa.create(sensors.Cards);
+    defer gpa.destroy(cs);
+    demoStore(store, sensors.max_sensors, now_s);
+    demoYear(store, year, now_s, 366);
+    for ([_]u8{ 2, 1 }) |range| {
+        const runs = 20;
+        var best: i64 = std.math.maxInt(i64);
+        for (0..runs) |_| {
+            cs.* = .{};
+            const t0 = nowNs();
+            _ = cs.buildRange(store, now_s, now_s, 48, range, true);
+            best = @min(best, nowNs() - t0);
+        }
+        // The cached build: no change.
+        const t1 = nowNs();
+        _ = cs.buildRange(store, now_s, now_s, 48, range, true);
+        const cached = nowNs() - t1;
+        std.debug.print("cards {s}: a full build of {d} sensors {d} us (best of {d}), a build with no change {d} us\n", .{ if (range == 2) "30d" else "7d", store.n, @divTrunc(best, 1000), runs, @divTrunc(cached, 1000) });
+    }
+}
+
 fn benchSnake(gpa: std.mem.Allocator) !void {
     const back = try gpa.alloc(u32, view.W * view.H);
     defer gpa.free(back);
@@ -1079,7 +1122,7 @@ fn importHistory(file: [:0]const u8, sensors_file: [:0]const u8) !void {
         std.process.exit(1);
     };
     logUnmatched(&r);
-    std.debug.print("house-panel: {d} series, {d} points in the last 48 h for the paired sensors\n", .{ r.series, r.points });
+    std.debug.print("house-panel: {d} series, {d} points in the last 366 days for the paired sensors\n", .{ r.series, r.points });
     if (r.series == 0) {
         std.debug.print("house-panel: no series is for a paired sensor. Nothing to import.\n", .{});
         std.process.exit(1);
@@ -1111,10 +1154,15 @@ const max_cards = sensors.max_cards;
 /// The tablet's own sensors (REQ-HOUSE-034 to REQ-HOUSE-038).
 const Hub = struct {
     store: sensors.Store = .{},
-    cards: sensors.Cards = undefined,
+    cards: sensors.Cards = .{},
     flush: sensors.Flush = .{},
     file: [:0]const u8,
     hist_file: [:0]const u8,
+    /// One year of hourly buckets (REQ-HOUSE-054), in RAM and in this file.
+    year_file: [:0]const u8,
+    year: *sensors.Year,
+    /// A full write of the year file that runs on its own thread.
+    rewrite: ?*durable.Rewrite = null,
     /// The receiver: a TCP socket on sensors.port, or -1.
     listen_fd: i32 = -1,
     /// The time zone of the last server data, for a clock with no server.
@@ -1160,7 +1208,9 @@ const Hub = struct {
             defer std.heap.page_allocator.free(hb);
             if (readRaw(h.hist_file, hb)) |data| h.store.loadHistory(data);
             std.debug.print("house-panel: {d} sensor(s) from {s}\n", .{ h.store.n, h.file });
+            h.loadYear();
         }
+        h.store.year = h.year;
         h.listen();
     }
 
@@ -1257,6 +1307,67 @@ const Hub = struct {
         h.flush.dirty = true;
     }
 
+    /// Read the year file (REQ-HOUSE-054). No file: an empty year (an
+    /// upgrade from a tablet with only the 48 h file). A bad file or a bad
+    /// record never stops the panel: the load skips it.
+    fn loadYear(h: *Hub) void {
+        const size = fileSize(h.year_file) orelse return;
+        const rc = linux.open(h.year_file.ptr, .{ .ACCMODE = .RDONLY, .CLOEXEC = true }, 0);
+        if (linux.errno(rc) != .SUCCESS) return;
+        const fd: i32 = @intCast(rc);
+        defer _ = linux.close(fd);
+        // A file that is too large (no compaction for a long time): read
+        // its end, the newest hours.
+        const n: usize = @intCast(@min(size, year_read_max));
+        const buf = std.heap.page_allocator.alloc(u8, n) catch return;
+        defer std.heap.page_allocator.free(buf);
+        var got: usize = 0;
+        while (got < n) {
+            const r = linux.pread(fd, buf[got..].ptr, n - got, @intCast(size - n + got));
+            if (linux.errno(r) != .SUCCESS or r == 0) break;
+            got += r;
+        }
+        h.year.load(buf[0..got], h.store.list());
+        if (n < size) h.year.untidy = true;
+        std.debug.print("house-panel: sensors: {d} KB of hours from {s}{s}\n", .{ got / 1024, h.year_file, if (h.year.untidy) " (it has bad records: they are skipped)" else "" });
+    }
+
+    /// The year file (REQ-HOUSE-054): a full write when it is due, on its
+    /// own thread (durable.zig), then the records of the hours that ended,
+    /// in one append. While the full write runs, no append: the rename
+    /// would lose it. The hours stay in RAM, and the next append adds them.
+    fn tickYear(h: *Hub, now_s: i64) void {
+        if (h.rewrite) |rw| {
+            const ok = rw.poll() orelse return;
+            h.rewrite = null;
+            if (ok) {
+                std.debug.print("house-panel: sensors: wrote {s}\n", .{h.year_file});
+            } else {
+                std.debug.print("house-panel: cannot write {s}\n", .{h.year_file});
+                // Try again at the next compaction, not at each loop.
+                h.year.untidy = true;
+                h.year.last_compact_s = now_s;
+            }
+        }
+        if (h.year.rewriteDue(now_s)) {
+            h.rewrite = durable.Rewrite.start(h.year, h.year_file);
+            // The flags go now: a Remove during the write sets them
+            // again, and gets its own write.
+            h.year.wrote(now_s);
+            if (h.rewrite != null) return;
+            h.year.untidy = true;
+        }
+        var buf: [sensors.Year.append_max]u8 = undefined;
+        var w: std.Io.Writer = .fixed(&buf);
+        const recs = h.year.closeHours(&h.store, now_s, &w) catch return;
+        if (recs == 0) return;
+        if (!appendYear(h.year_file, w.buffered())) {
+            std.debug.print("house-panel: cannot add to {s}\n", .{h.year_file});
+            // The hours stay in RAM: the next full write has them.
+            h.year.untidy = true;
+        }
+    }
+
     /// Write the history to /cfg now.
     fn saveHistory(h: *Hub, now_s: i64) void {
         h.flush.done(now_s);
@@ -1291,6 +1402,7 @@ const Hub = struct {
     /// The writes of the history, and the visits to the sensors.
     fn tick(h: *Hub, now_ms: i64, now_s: i64, off_home: bool) void {
         if (h.flush.due(now_s)) h.saveHistory(now_s);
+        if (h.store.n > 0 or h.year.must_rewrite) h.tickYear(now_s);
         if (now_ms >= h.next_import_ms) {
             h.next_import_ms = now_ms + 2000;
             if (h.checkImport(now_s)) h.imported = true;
@@ -1376,9 +1488,11 @@ const Hub = struct {
     /// The dashboard to show: the sensors as the first room cards. `d` is
     /// the server data, or null. With no sensors, `d`.
     /// `extra`: the Energy cards (REQ-HOUSE-049), after the sensors.
-    fn withSensors(h: *Hub, d: ?*const model.Dashboard, out: *model.Dashboard, rooms: *[max_cards]model.Room, now_s: i64, extra: []const model.Room) ?*const model.Dashboard {
+    fn withSensors(h: *Hub, d: ?*const model.Dashboard, out: *model.Dashboard, rooms: *[max_cards]model.Room, now_s: i64, extra: []const model.Room, range: u8) ?*const model.Dashboard {
         if (d) |x| h.tz_offset_min = x.tz_offset_min;
-        return h.cards.merge(&h.store, d, out, rooms, now_s, h.tz_offset_min, extra);
+        // The sensor cards have the range switch of the Energy card
+        // (REQ-HOUSE-055).
+        return h.cards.mergeRange(&h.store, d, out, rooms, now_s, h.tz_offset_min, extra, range, true);
     }
 };
 
@@ -1471,25 +1585,76 @@ fn demoStore(store: *sensors.Store, n: usize, now_s: i64) void {
     }
 }
 
+/// A demo year for the --png screens (REQ-HOUSE-055): made-up hours for
+/// the `days` days before now, up to the 48 h history of demoStore. The
+/// days get warmer to the end, as in spring. With more than 6 days, 10
+/// hours 5 days ago have no value, and with more than 21 days, all of the
+/// day 20 days ago: they show as gaps.
+fn demoYear(store: *sensors.Store, year: *sensors.Year, now_s: i64, days: i64) void {
+    const yr = @import("sensor_year.zig");
+    year.* = .{};
+    store.year = year;
+    const cur = @divFloor(now_s, 3600);
+    // The UK day 20 days ago.
+    const gap_day = energy.ukDayStart(energy.ukDayStart(now_s) - 20 * 86400 + 12 * 3600);
+    for (store.items[0..store.n], 0..) |*x, k| {
+        const kf: f64 = @floatFromInt(k);
+        const kk = @mod(kf, 4);
+        var hr = cur - days * 24;
+        while (hr < cur - 48) : (hr += 1) {
+            const back = cur - hr;
+            if (days > 6 and back >= 5 * 24 and back < 5 * 24 + 10) continue;
+            const t = hr * 3600;
+            if (days > 21 and energy.ukDayStart(t) == gap_day) continue;
+            const xd: f64 = @as(f64, @floatFromInt(@mod(t, 86400))) / 86400.0 * 2 * std.math.pi;
+            const age: f64 = @as(f64, @floatFromInt(back)) / 24.0;
+            // A slow change over the weeks, and a cold spell 12 days ago.
+            const drift = -0.06 * age + 1.2 * @sin(age / 4.0 + kf) - (if (@abs(age - 12) < 2) @as(f64, 2.5) else 0);
+            const temp = 19.5 + kk - 1.5 * kk * 0.5 + 2.2 * @sin(xd - 1.9 + kf * 0.4) + drift;
+            const hum = 52 - 6 * @sin(xd - 1.2) + 3 * kk + 4 * @sin(age / 3.0);
+            const v = struct {
+                fn s(m: f64, d: f64) yr.Stat {
+                    return .{ .mean = @intFromFloat(@round(m * 10)), .min = @intFromFloat(@round((m - d) * 10)), .max = @intFromFloat(@round((m + d) * 10)) };
+                }
+            }.s;
+            year.put(x.id, hr, .{ .t = v(temp, 0.3), .h = v(hum, 1.5) });
+        }
+    }
+}
+
 /// Draw a --screen of the sensors. False when `which` is not one.
 fn demoSensors(c: cv.Canvas, which: []const u8, version: []const u8) bool {
     const now_s: i64 = 1_796_000_000;
     const now_ms: i64 = 1000;
     const S = struct {
         var store: sensors.Store = .{};
-        var cards: sensors.Cards = undefined;
+        var cards: sensors.Cards = .{};
     };
     const store = &S.store;
     if (std.mem.startsWith(u8, which, "panel-sensors")) {
-        // ":N" gives N sensors. ":N:G" shows group G of the cards.
+        // ":N" gives N sensors. ":N:G" shows group G of the cards. ":N:G:P"
+        // shows metric P (1: humidity). ":N:G:P:R" shows range R (0: 48h,
+        // 1: 7d, 2: 30d). Then "back" adds the bar of the return to 48h,
+        // at 60 %, and "Kd" gives K days of data, not 40 (REQ-HOUSE-055).
         var it = std.mem.splitScalar(u8, which, ':');
         _ = it.next();
         const n = std.fmt.parseInt(usize, it.next() orelse "1", 10) catch 1;
         const g = std.fmt.parseInt(usize, it.next() orelse "0", 10) catch 0;
+        const pg = std.fmt.parseInt(usize, it.next() orelse "0", 10) catch 0;
+        const rg: u8 = @min(std.fmt.parseInt(u8, it.next() orelse "0", 10) catch 0, 2);
+        var back = false;
+        var days: i64 = 40;
+        while (it.next()) |x| {
+            if (std.mem.eql(u8, x, "back")) back = true;
+            if (x.len > 1 and x[x.len - 1] == 'd') days = std.fmt.parseInt(i64, x[0 .. x.len - 1], 10) catch days;
+        }
         demoStore(store, n, now_s);
+        const year = std.heap.page_allocator.create(sensors.Year) catch return false;
+        defer std.heap.page_allocator.destroy(year);
+        demoYear(store, year, now_s, days);
         var d: model.Dashboard = .{ .now = now_s };
-        d.rooms = S.cards.build(store, now_s, now_s, d.history_hours);
-        view.draw(c, &d, .{ .local_s = now_s, .server_now = now_s, .version = version, .group = g });
+        d.rooms = S.cards.buildRange(store, now_s, now_s, d.history_hours, rg, true);
+        view.draw(c, &d, .{ .local_s = now_s, .server_now = now_s, .version = version, .group = g, .page = .{ pg, pg, pg }, .range = rg, .range_left = if (back and rg > 0) 0.6 else null });
         return true;
     }
     if (std.mem.startsWith(u8, which, "sensor")) {
@@ -1548,8 +1713,8 @@ fn demoSensors(c: cv.Canvas, which: []const u8, version: []const u8) bool {
 
 // ---- the Energy tile (REQ-HOUSE-049 to REQ-HOUSE-052) ---------------------------
 
-/// The Energy cards go back to 48h after this long with no touch
-/// (REQ-HOUSE-053).
+/// The Energy and sensor cards go back to 48h after this long with no
+/// touch (REQ-HOUSE-053, REQ-HOUSE-055).
 const range_return_s: i64 = 5 * 60;
 
 /// The worker of the Energy tile, on its own thread with its own HTTP
@@ -1633,7 +1798,7 @@ fn demoEnergy(c: cv.Canvas, which: []const u8, version: []const u8) bool {
     const now_s: i64 = 1_796_000_000 + 17 * 3600;
     const S = struct {
         var store: sensors.Store = .{};
-        var cards: sensors.Cards = undefined;
+        var cards: sensors.Cards = .{};
         var data: energy.Data = .{};
         var ecards: energy.Cards = .{};
         var rooms: [max_cards]model.Room = undefined;
@@ -1652,10 +1817,13 @@ fn demoEnergy(c: cv.Canvas, which: []const u8, version: []const u8) bool {
         const rg = std.fmt.parseInt(u8, it.next() orelse "0", 10) catch 0;
         const back = std.mem.eql(u8, it.next() orelse "", "back");
         demoStore(&S.store, n, now_s);
+        const year = std.heap.page_allocator.create(sensors.Year) catch return false;
+        defer std.heap.page_allocator.destroy(year);
+        demoYear(&S.store, year, now_s, 40);
         energy.demoData(&S.data, now_s, false);
         const extra = S.ecards.buildRange(&S.data, now_s, now_s, energy.history_hours, @min(rg, 2), true);
         var out: model.Dashboard = undefined;
-        const d = S.cards.merge(&S.store, null, &out, &S.rooms, now_s, 0, extra);
+        const d = S.cards.mergeRange(&S.store, null, &out, &S.rooms, now_s, 0, extra, @min(rg, 2), true);
         view.draw(c, d, .{ .local_s = now_s, .server_now = now_s, .version = version, .group = g, .page = .{ pg, pg, pg }, .range = @min(rg, 2), .range_left = if (back and rg > 0) 0.6 else null });
         return true;
     }
@@ -1796,6 +1964,36 @@ fn writeBest(path: [:0]const u8, v: u32) void {
 
 /// Write `data` to a temp file, then rename it over `path`, so that a
 /// power cut cannot leave half a file.
+/// The most bytes of the year file that the panel reads at the start.
+const year_read_max: usize = 8 << 20;
+
+/// The size of a file in bytes, or null.
+fn fileSize(path: [:0]const u8) ?u64 {
+    var st: linux.Statx = undefined;
+    const rc = linux.statx(linux.AT.FDCWD, path.ptr, 0, .{ .SIZE = true }, &st);
+    if (linux.errno(rc) != .SUCCESS) return null;
+    return st.size;
+}
+
+/// Add `data` (records) at the end of the year file, in one write. A new
+/// file gets the header first (REQ-HOUSE-054).
+fn appendYear(path: [:0]const u8, data: []const u8) bool {
+    const rc = linux.open(path, .{ .ACCMODE = .WRONLY, .CREAT = true, .APPEND = true, .CLOEXEC = true }, 0o600);
+    if (linux.errno(rc) != .SUCCESS) return false;
+    const fd: i32 = @intCast(rc);
+    defer _ = linux.close(fd);
+    var buf: [sensors.Year.append_max + 8]u8 = undefined;
+    var out: []const u8 = data;
+    if ((fileSize(path) orelse 0) == 0) {
+        const m = @import("sensor_year.zig").file_magic;
+        @memcpy(buf[0..m.len], m);
+        @memcpy(buf[m.len..][0..data.len], data);
+        out = buf[0 .. m.len + data.len];
+    }
+    const r = linux.write(fd, out.ptr, out.len);
+    return linux.errno(r) == .SUCCESS and r == out.len;
+}
+
 fn writeAtomic(path: [:0]const u8, data: []const u8) bool {
     var tb: [256]u8 = undefined;
     const tmp = std.fmt.bufPrintSentinel(&tb, "{s}.tmp", .{path}, 0) catch return false;
@@ -1810,7 +2008,7 @@ fn writeAtomic(path: [:0]const u8, data: []const u8) bool {
     return true;
 }
 
-fn runPanel(gpa: std.mem.Allocator, io: std.Io, client: *std.http.Client, src: *Source, fb_path: [:0]const u8, version: []const u8, best_file: [:0]const u8, flags_file: [:0]const u8, brightness_file: [:0]const u8, sensors_file: [:0]const u8, history_file: [:0]const u8, energy_file: [:0]const u8, glow_base: []const u8, http_port: u16) !void {
+fn runPanel(gpa: std.mem.Allocator, io: std.Io, client: *std.http.Client, src: *Source, fb_path: [:0]const u8, version: []const u8, best_file: [:0]const u8, flags_file: [:0]const u8, brightness_file: [:0]const u8, sensors_file: [:0]const u8, history_file: [:0]const u8, year_file: [:0]const u8, energy_file: [:0]const u8, glow_base: []const u8, http_port: u16) !void {
     const fb = try openFb(fb_path);
     // The screen brightness that this tablet keeps (REQ-HOUSE-033), and
     // full brightness for 30 s after a tap (REQ-HOUSE-039).
@@ -1848,8 +2046,9 @@ fn runPanel(gpa: std.mem.Allocator, io: std.Io, client: *std.http.Client, src: *
     // The group of cards on show, with more cards than fit in a row
     // (REQ-HOUSE-037).
     var group: usize = 0;
-    // The range of the Energy cards (0: 48h, 1: 7d, 2: 30d). It goes back
-    // to 48h after range_return_s with no touch (REQ-HOUSE-053).
+    // The range of the Energy and sensor cards (0: 48h, 1: 7d, 2: 30d).
+    // All cards with the switch show the same range. It goes back to 48h
+    // after range_return_s with no touch (REQ-HOUSE-053, REQ-HOUSE-055).
     var range: u8 = 0;
     var last_touch = nowS();
 
@@ -1872,7 +2071,9 @@ fn runPanel(gpa: std.mem.Allocator, io: std.Io, client: *std.http.Client, src: *
     // The sensors of this tablet (REQ-HOUSE-034): the store, the receiver,
     // and the Sensors screen.
     const hub = try gpa.create(Hub);
-    hub.* = .{ .file = sensors_file, .hist_file = history_file };
+    const year = try gpa.create(sensors.Year);
+    year.* = .{};
+    hub.* = .{ .file = sensors_file, .hist_file = history_file, .year_file = year_file, .year = year };
     hub.init();
     // The web page on port 80, on its own thread (REQ-HOUSE-040). It has
     // the live view with the sensor cards, and the sensor history as CSV
@@ -1882,7 +2083,7 @@ fn runPanel(gpa: std.mem.Allocator, io: std.Io, client: *std.http.Client, src: *
     // share a port or a thread.
     var share: web.ViewShare = .{};
     const store_share = try gpa.create(sensors.Share);
-    store_share.* = .{};
+    store_share.* = .{ .year = year };
     store_share.put(&hub.store);
     var shared_rev = hub.rev;
     // The Energy tile (REQ-HOUSE-049 to REQ-HOUSE-052): the worker reads
@@ -2032,7 +2233,7 @@ fn runPanel(gpa: std.mem.Allocator, io: std.Io, client: *std.http.Client, src: *
         elink.setRange(range);
         _ = eshare.copy(edata);
         const erooms = ecards.buildRange(edata, wall, if (data) |*d| d.dash.now else wall, if (data) |*d| d.dash.history_hours else energy.history_hours, range, true);
-        const shown_dash: ?*const model.Dashboard = hub.withSensors(if (data) |*d| &d.dash else null, &merged, &merged_rooms, wall, erooms);
+        const shown_dash: ?*const model.Dashboard = hub.withSensors(if (data) |*d| &d.dash else null, &merged, &merged_rooms, wall, erooms, range);
         if (auto) {
             if (shown_dash) |d| {
                 view.autoPages(d, step, &page);
