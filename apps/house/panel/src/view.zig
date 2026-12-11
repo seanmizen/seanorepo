@@ -26,6 +26,8 @@ const STALE: u32 = 0x666d75;
 const STALE_BG: u32 = 0x262b30;
 /// The hatch in a graph where there is no data.
 const HATCH: u32 = 0x1c2229;
+/// The dotted line at each midnight in a bar graph: brighter than GRID.
+const MIDNIGHT: u32 = 0x5a6670;
 const GOOD: u32 = 0x4cd07a;
 const WARN: u32 = 0xffb02e;
 const BAD: u32 = 0xff4f5e;
@@ -497,15 +499,16 @@ fn roomCard(c: Canvas, r: [4]i32, room: model.Room, page: usize, dash: *const mo
     const aside_w = cv.textWidth(fonts.t16, m.aside, 1);
     const aside_beside = x + 10 + vw + 6 + aside_w <= x + w - 8;
     if (aside_beside) _ = c.text(fonts.t16, x + 10 + vw + 6, y + 60, m.aside, 1, DIM);
-    // A label that does not fit beside the value goes on two lines
-    // ("Today" over "so far").
-    const lx = x + 10 + vw + 6;
-    const lw = cv.textWidth(fonts.t16, m.label, 1);
-    const cut = std.mem.lastIndexOfScalar(u8, m.label, ' ');
-    if (lx + lw > x + w - 4 and cut != null) {
-        _ = c.text(fonts.t16, lx, y + 24, m.label[0..cut.?], 1, dim);
-        _ = c.text(fonts.t16, lx, y + 40, m.label[cut.? + 1 ..], 1, dim);
-    } else _ = c.text(fonts.t16, lx, y + 24, m.label, 1, dim);
+    // The label beside the value. When it does not fit beside the value
+    // of each page of the card ("Today so far" on a narrow Energy card),
+    // it goes on the name row, at the left of the page dots, on each page.
+    // So it does not move when the page turns.
+    if (labelBeside(room, x, w)) {
+        _ = c.text(fonts.t16, x + 10 + vw + 6, y + 24, m.label, 1, dim);
+    } else {
+        const dots_x = x + w - 12 - @as(i32, @intCast(room.metrics.len - 1)) * 9;
+        _ = c.text(fonts.t16, dots_x - 8 - cv.textWidth(fonts.t16, m.label, 1), y + 8, m.label, 1, dim);
+    }
 
     // Min and max over the window.
     var lo: f64 = std.math.floatMax(f64);
@@ -564,7 +567,12 @@ fn roomCard(c: Canvas, r: [4]i32, room: model.Room, page: usize, dash: *const mo
             std.fmt.bufPrint(&ub, "{s} {s}", .{ short, o.unit }) catch short
         else
             short;
-        const s = if (cv.textWidth(fonts.t16, long, 1) <= cw - 4 - 17) long else short;
+        var vb2: [48]u8 = undefined;
+        const bare = if (o.unit.len > 0) std.fmt.bufPrint(&vb2, "{s} {s}", .{ fmtPrefixed(&nb, o.now, o.decimals, o.prefix), o.unit }) catch "" else fmtPrefixed(&nb, o.now, o.decimals, o.prefix);
+        // When a tray text with a tray label does not fit, each one shows
+        // the value and unit only ("10.1 kWh", "£2.47"): never a value
+        // without its unit.
+        const s = if (o.tray_label.len > 0 and !trayFits(room, cw - 4 - 17)) bare else long;
         // The dot and outline say which metric; only a fair or poor air
         // reading changes the text color (amber, red).
         const lv: ?u2 = if (o.now) |v| level(o.metric, v) else null;
@@ -839,7 +847,7 @@ fn graph(c: Canvas, x0: i32, y: i32, w0: i32, h: i32, m: model.Metric, range: ?[
     c.fill(x, y, w, h, 0x07090b);
     xLabels(c, x, y + h + 1, w, hours, dim);
 
-    if (m.bars) return bars(c, x, y, w, h, m, shift, axis, col, dim);
+    if (m.bars) return bars(c, x, y, w, h, m, shift, axis, col, dim, hours);
 
     // The hatch: each column whose time has no reading.
     if (n >= 2) {
@@ -907,11 +915,38 @@ fn graph(c: Canvas, x0: i32, y: i32, w0: i32, h: i32, m: model.Metric, range: ?[
     }
 }
 
+/// True when each tray text with a tray label ("Usage 10.1 kWh") fits in
+/// `room_px`.
+fn trayFits(room: model.Room, room_px: i32) bool {
+    for (room.metrics) |o| {
+        if (o.tray_label.len == 0) continue;
+        var nb: [16]u8 = undefined;
+        var ob: [48]u8 = undefined;
+        const v = fmtPrefixed(&nb, o.now, o.decimals, o.prefix);
+        const t = if (o.unit.len > 0 and o.now != null)
+            std.fmt.bufPrint(&ob, "{s} {s} {s}", .{ o.tray_label, v, o.unit }) catch ""
+        else
+            std.fmt.bufPrint(&ob, "{s} {s}", .{ o.tray_label, v }) catch "";
+        if (cv.textWidth(fonts.t16, t, 1) > room_px) return false;
+    }
+    return true;
+}
+
+/// True when the label of each page of the card fits beside its value.
+fn labelBeside(room: model.Room, x: i32, w: i32) bool {
+    for (room.metrics) |o| {
+        var b: [32]u8 = undefined;
+        const vw = cv.textWidth(fonts.t32, fmtPrefixed(&b, o.now, o.decimals, o.prefix), 2);
+        if (x + 10 + vw + 6 + cv.textWidth(fonts.t16, o.label, 1) > x + w - 4) return false;
+    }
+    return true;
+}
+
 /// The bars of a graph (`Metric.bars`): one bar for each point, from 0,
 /// in the area (x, y, w, h). A missing point gets the hatch, not a bar.
 /// A faint dotted line at each time of `m.marks` (each UK midnight of the
 /// Energy tile, REQ-HOUSE-049). The newest bar gets the marker.
-fn bars(c: Canvas, x: i32, y: i32, w: i32, h: i32, m: model.Metric, shift: usize, axis: ?Axis, col: u32, dim: u32) void {
+fn bars(c: Canvas, x: i32, y: i32, w: i32, h: i32, m: model.Metric, shift: usize, axis: ?Axis, col: u32, dim: u32, hours: i32) void {
     const n = m.series.len;
     const slot = struct {
         fn x0(i: usize, xx: i32, ww: i32, nn: usize) i32 {
@@ -941,7 +976,22 @@ fn bars(c: Canvas, x: i32, y: i32, w: i32, h: i32, m: model.Metric, shift: usize
         const left = end - span + @as(i64, @intCast(shift)) * 1800;
         for (m.marks) |t| {
             if (t <= left or t >= left + span) continue;
-            c.vdotted(x + @as(i32, @intCast(@divTrunc((t - left) * w, span))), y, h, 2, GRID);
+            // Brighter than the grid, with "00:00" under the axis when
+            // it does not touch the labels there.
+            const mx = x + @as(i32, @intCast(@divTrunc((t - left) * w, span)));
+            c.vdotted(mx, y, h, 3, MIDNIGHT);
+            c.fill(mx, y + h, 1, 3, dim);
+            const tw = cv.textWidth(fonts.t16, "00:00", 1);
+            const lx = mx - @divTrunc(tw, 2);
+            var b1: [16]u8 = undefined;
+            var b2: [16]u8 = undefined;
+            const left_w = cv.textWidth(fonts.t16, std.fmt.bufPrint(&b1, "-{d}h", .{hours}) catch "", 1);
+            const mid_w = cv.textWidth(fonts.t16, std.fmt.bufPrint(&b2, "-{d}h", .{@divTrunc(hours, 2)}) catch "", 1);
+            const mid_x = x + @divTrunc(w - mid_w, 2);
+            const now_x = x + w - cv.textWidth(fonts.t16, "now", 1);
+            const gap = 6;
+            const clear = lx >= x + left_w + gap and lx + tw + gap <= now_x and (lx + tw + gap <= mid_x or lx >= mid_x + mid_w + gap);
+            if (clear) _ = c.text(fonts.t16, lx, y + h + 1, "00:00", 1, dim);
         }
     }
     const a = axis orelse {

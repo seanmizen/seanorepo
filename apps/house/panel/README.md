@@ -444,11 +444,13 @@ cost line.
 
 The graph has one bar for each half-hour of the last 48 h of the metric
 on show: pence (green) for the cost, kWh (amber) for the usage. A
-missing half-hour is a gap. A faint dotted line marks each midnight (UK
-time). Above the graph: "Pence per half hour" or "kWh per half hour" at
+missing half-hour is a gap. A dotted line, brighter than the grid,
+marks each midnight (UK time), with "00:00" under the axis when it does
+not touch the other labels. Above the graph: "Pence per half hour" or "kWh per half hour" at
 the left, "Updated 14:30" at the right. "Updated 14:30" is the end of the
 newest half-hour. On a card of one third of the width, the right side
-is "14:30" only, and the tray drops "kWh" when it does not fit. The card
+is "14:30" only. "Today so far" moves to the name row, and the tray
+shows "£2.47" and "10.1 kWh" (no "Cost" and "Usage"). The card
 dims when that time is more than 26 h ago. The web page shows the same cards. The CSV files have the sensors
 only.
 

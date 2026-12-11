@@ -70,13 +70,16 @@ number is the sum of today's half-hours. On the cost page, the small
 text "(plus provider charges)" follows the big number. The tablet does
 not add the standing charge, because each supplier charges in a
 different way. When the text does not fit beside the number (a card of
-one third of the width), it goes on its own line under the tray.
+one third of the width), it goes on its own line under the tray. On
+that card, "Today so far" goes on the name row, at the left of the page
+dots, and the tray shows "£2.47" and "10.1 kWh" (no "Cost" and "Usage").
 
 The graph has one bar for each half-hour of the last 48 h: the total of
 that half-hour, as Glow gives it. A missing half-hour is a gap, not a
 bar at 0. The cost bars are green, in pence, with whole numbers on the
 axis (0, 10, 20). The usage bars are amber, in kWh (0.0, 0.5, 1.0). A
-faint dotted line marks each midnight (UK time). Above the graph, at the
+dotted line, brighter than the grid, marks each midnight (UK time),
+with "00:00" under the axis when it does not touch the other labels. Above the graph, at the
 left, the unit: "Pence per half hour" or "kWh per half hour". At the
 right, "Updated 14:30": the end of the newest half-hour with a value, in
 UK time. On a card of one third of the width, the two do not fit, so the
