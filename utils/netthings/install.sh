@@ -97,7 +97,7 @@ if command -v adb >/dev/null && [ "$(adb get-state 2>/dev/null)" = device ]; the
 	# its start. Without that line in the log and without --bad-blocks, stop:
 	# an erase with an empty list would remove the markers.
 	if [ -z "$BAD_SET" ]; then
-		echo "$alog" | grep -q 'PartitionNO 0  FACTORY BAD BLOCK' ||
+		grep -q 'PartitionNO 0  FACTORY BAD BLOCK' <<<"$alog" ||
 			die "Android's log no longer has its NAND start lines: restart Android (adb reboot), or give --chip and --bad-blocks"
 		BAD=$(echo "$alog" | sed -n 's/.*factory bad block:0[ ,]\([0-9][0-9]*\).*/\1/p' | sort -un | tr '\n' ' ')
 	fi
