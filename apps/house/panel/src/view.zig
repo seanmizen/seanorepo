@@ -528,10 +528,10 @@ fn roomCard(c: Canvas, r: [4]i32, room: model.Room, page: usize, dash: *const mo
         _ = c.text(fonts.t16, dots_x - 8 - cv.textWidth(fonts.t16, m.label, 1), y + 8, m.label, 1, dim);
     }
 
-    // Min and max over the window, with the band of 30d (REQ-HOUSE-055).
+    // Min and max of the points of the graph (REQ-HOUSE-055).
     var lo: f64 = std.math.floatMax(f64);
     var hi: f64 = -std.math.floatMax(f64);
-    for ([_][]const ?f64{ m.series, m.band_lo, m.band_hi }) |ser| for (ser) |p| if (p) |v| {
+    for (m.series) |p| if (p) |v| {
         lo = @min(lo, v);
         hi = @max(hi, v);
     };
@@ -749,14 +749,10 @@ fn seriesRange(m: model.Metric, hours: i32, late_s: i64) ?[2]f64 {
     const shift = metricShift(m, hours, late_s);
     var lo: f64 = std.math.floatMax(f64);
     var hi: f64 = -std.math.floatMax(f64);
-    // The band of 30d is in the range too (REQ-HOUSE-055).
-    for ([_][]const ?f64{ m.series, m.band_lo, m.band_hi }) |ser| {
-        if (ser.len != n) continue;
-        for (ser[@min(shift, n)..]) |p| if (p) |v| {
-            lo = @min(lo, v);
-            hi = @max(hi, v);
-        };
-    }
+    for (m.series[@min(shift, n)..]) |p| if (p) |v| {
+        lo = @min(lo, v);
+        hi = @max(hi, v);
+    };
     return if (lo <= hi) .{ lo, hi } else null;
 }
 
@@ -971,7 +967,6 @@ fn graph(c: Canvas, x0: i32, y: i32, w0: i32, h: i32, m: model.Metric, range: ?[
     xLabels(c, x, y + h + 1, w, hours, dim, m);
 
     if (m.bars) return bars(c, x, y, w, h, m, shift, axis, col, dim, hours);
-    if (m.band_lo.len == n and m.band_hi.len == n and n >= 1) return dayColumns(c, x, y, w, h, m, shift, axis, col, dim);
 
     // The hatch: each column with no line. A gap is hatched from the last
     // point before it to the first point after it.
@@ -1055,118 +1050,9 @@ fn graph(c: Canvas, x0: i32, y: i32, w0: i32, h: i32, m: model.Metric, range: ?[
 }
 
 /// The left x of slot `i` of `n` in a plot at (x, w): the bars of the
-/// Energy card and the day columns of 30d use the same slots.
+/// Energy card.
 fn slotX(i: usize, x: i32, w: i32, n: usize) i32 {
     return x + @as(i32, @intCast(@divTrunc(@as(i64, @intCast(i)) * w, @as(i64, @intCast(n)))));
-}
-
-/// The 30d graph of a sensor card (REQ-HOUSE-055): one column for each
-/// UK day, in the slots of the Energy card's day bars. A day with a value
-/// is a flat band from its minimum to its maximum, with its mean as a
-/// short flat line. A day with no value is hatched over its full width.
-/// The "now" marker is at the right edge of the last day with a value
-/// (today), at the value now.
-fn dayColumns(c: Canvas, x: i32, y: i32, w: i32, h: i32, m: model.Metric, shift: usize, axis: ?Axis, col: u32, dim: u32) void {
-    const n = m.series.len;
-    const at = struct {
-        fn f(series: []const ?f64, sh: usize, i: usize) ?f64 {
-            const k = i + sh;
-            return if (k < series.len) series[k] else null;
-        }
-    }.f;
-    for (0..n) |i| {
-        if (at(m.series, shift, i) != null and at(m.band_lo, shift, i) != null and at(m.band_hi, shift, i) != null) continue;
-        const bx = slotX(i, x, w, n);
-        const bw = slotX(i + 1, x, w, n) - bx;
-        var cx: i32 = 0;
-        while (cx < bw) : (cx += 1) {
-            var cy: i32 = 0;
-            while (cy < h) : (cy += 1) if (@mod(bx + cx + cy, 6) == 0) c.put(bx + cx, y + cy, HATCH);
-        }
-    }
-    const a = axis orelse {
-        c.dotted(x, y + @divTrunc(h, 2), w, 2, GRID);
-        c.outline(x, y, w, h, EDGE);
-        return;
-    };
-    yTicks(c, x, y, w, h, a, dim);
-    const ys = struct {
-        fn f(v: f64, top: i32, hh: i32, ax: Axis) i32 {
-            return top + hh - 1 - @as(i32, @intFromFloat(@round((std.math.clamp(v, ax.lo, ax.hi) - ax.lo) / (ax.hi - ax.lo) * @as(f64, @floatFromInt(hh - 1)))));
-        }
-    }.f;
-    const band_col = cv.mix(0x07090b, col, 80);
-    var last: ?[2]i32 = null;
-    for (0..n) |i| {
-        const mean = at(m.series, shift, i) orelse continue;
-        const lo = at(m.band_lo, shift, i) orelse continue;
-        const hi = at(m.band_hi, shift, i) orelse continue;
-        const bx = slotX(i, x, w, n);
-        const bw0 = slotX(i + 1, x, w, n) - bx;
-        // A gap of 1 px between columns that are wide enough, as the bars.
-        const bw = if (bw0 >= 3) bw0 - 1 else @max(bw0, 1);
-        const top = ys(hi, y, h, a);
-        c.fill(bx, top, bw, ys(lo, y, h, a) - top + 1, band_col);
-        const my = ys(mean, y, h, a);
-        c.fill(bx, @min(my, y + h - 2), bw, 2, col);
-        last = .{ bx + bw - 1, if (i + 1 == n) ys(m.now orelse mean, y, h, a) else my };
-    }
-    c.outline(x, y, w, h, EDGE);
-    if (last) |p| c.fill(p[0] - 2, p[1] - 2, 5, 5, col);
-}
-
-test "30d: a day with no value is hatched over exactly its own slot, and the days touch (REQ-HOUSE-055)" {
-    const W0 = 300;
-    const H0 = 100;
-    var px: [W0 * H0]u32 = undefined;
-    const c: Canvas = .{ .pixels = &px, .width = W0, .height = H0, .stride = W0 };
-    var mean: [30]?f64 = undefined;
-    var lo: [30]?f64 = undefined;
-    var hi: [30]?f64 = undefined;
-    for (0..30) |i| {
-        mean[i] = 20;
-        lo[i] = 18;
-        hi[i] = 22;
-    }
-    const gap = 10;
-    mean[gap] = null;
-    lo[gap] = null;
-    hi[gap] = null;
-    const m: model.Metric = .{ .metric = "temp", .label = "Temp", .unit = "C", .decimals = 1, .now = 20, .series = &mean, .band_lo = &lo, .band_hi = &hi, .slot_s = 86400, .x_labels = &model.month_x_labels };
-    @memset(&px, 0);
-    const x0: i32 = 10;
-    const w: i32 = 280;
-    dayColumns(c, x0, 0, w, H0, m, 0, Axis.init(17, 23, 4), 0xff8800, DIM);
-    const band_col = cv.mix(0x07090b, 0xff8800, 80);
-    const s0 = slotX(gap, x0, w, 30);
-    const s1 = slotX(gap + 1, x0, w, 30);
-    // Each column of the missing day has the hatch, and no band.
-    var cx = s0;
-    while (cx < s1) : (cx += 1) {
-        var hatch = false;
-        var bandp = false;
-        for (1..H0 - 1) |cy| {
-            const p = px[@as(usize, @intCast(cy)) * W0 + @as(usize, @intCast(cx))];
-            hatch = hatch or p == HATCH;
-            bandp = bandp or p == band_col;
-        }
-        try std.testing.expect(hatch and !bandp);
-    }
-    // The days before and after it: band, no hatch, up to the slot edge
-    // (the last column of a day is its gap of 1 px).
-    for ([_][2]i32{ .{ slotX(gap - 1, x0, w, 30), s0 - 1 }, .{ s1, slotX(gap + 2, x0, w, 30) - 1 } }) |span| {
-        var k = span[0];
-        while (k < span[1]) : (k += 1) {
-            var hatch = false;
-            var bandp = false;
-            for (1..H0 - 1) |cy| {
-                const p = px[@as(usize, @intCast(cy)) * W0 + @as(usize, @intCast(k))];
-                hatch = hatch or p == HATCH;
-                bandp = bandp or p == band_col;
-            }
-            try std.testing.expect(bandp and !hatch);
-        }
-    }
 }
 
 test "7d: a gap is hatched from the last point before it to the first point after it" {
@@ -1201,6 +1087,49 @@ test "7d: a gap is hatched from the last point before it to the first point afte
         for (1..H0 - 19) |cy| fill = fill or px[cy * W0 + cx] == fill_col or px[cy * W0 + cx] == 0xff8800;
         try std.testing.expect(fill);
     }
+}
+
+test "30d: the hourly line, and a missing day is hatched across its 24 hours (REQ-HOUSE-055)" {
+    // A card at 1/3 width: about 3 points for each pixel.
+    const W0 = 240;
+    const H0 = 60;
+    var px: [W0 * H0]u32 = undefined;
+    const c: Canvas = .{ .pixels = &px, .width = W0, .height = H0, .stride = W0 };
+    var ser: [720]?f64 = undefined;
+    for (&ser, 0..) |*p, i| p.* = 20 + @as(f64, @floatFromInt(i % 24)) / 10;
+    // Day 10 has no value.
+    for (240..264) |i| ser[i] = null;
+    const m: model.Metric = .{ .metric = "temp", .label = "Temp", .unit = "C", .decimals = 1, .now = 20, .series = &ser, .slot_s = 3600, .x_labels = &model.month_x_labels };
+    @memset(&px, 0);
+    graph(c, 0, 0, W0, H0 - 18, m, .{ 19, 23 }, 0xff8800, DIM, 48, 0);
+    const fill_col = cv.mix(0x07090b, 0xff8800, 56);
+    // The plot starts after the y labels: the first column with the fill.
+    var x: usize = 0;
+    while (x < W0) : (x += 1) {
+        var fill = false;
+        for (1..H0 - 19) |cy| fill = fill or px[cy * W0 + x] == fill_col;
+        if (fill) break;
+    }
+    const w = W0 - x;
+    var hatched: usize = 0;
+    for (0..w) |cx| {
+        var hatch = false;
+        var fill = false;
+        for (1..H0 - 19) |cy| {
+            const p = px[cy * W0 + x + cx];
+            hatch = hatch or p == HATCH;
+            fill = fill or p == fill_col;
+        }
+        // Point i is at i * (w - 1) / 719. The hatch is from point 239
+        // to point 264, and the fill is everywhere else.
+        const lo = @divTrunc(239 * (w - 1), 719);
+        const hi = @divTrunc(264 * (w - 1), 719);
+        if (cx > lo + 1 and cx + 1 < hi) try std.testing.expect(hatch and !fill);
+        if (cx + 1 < lo or cx > hi + 1) try std.testing.expect(!hatch);
+        if (hatch) hatched += 1;
+    }
+    // 25 points of 720: about 8 px of 239.
+    try std.testing.expect(hatched >= 6 and hatched <= 11);
 }
 
 /// True when each tray text with a tray label ("Usage 10.1 kWh") fits in

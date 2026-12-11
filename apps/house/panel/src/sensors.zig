@@ -895,9 +895,7 @@ pub fn homeFromConf(conf: []const u8) ?Home {
 pub const Cards = struct {
     rooms: [max_sensors]model.Room = undefined,
     metrics: [max_sensors][2]model.Metric = undefined,
-    series: [max_sensors][2][@max(n_buckets, yr.week_points)]?f64 = undefined,
-    /// The daily minimum and maximum of 30d.
-    band: [max_sensors][2][2][yr.month_points]?f64 = undefined,
+    series: [max_sensors][2][@max(n_buckets, yr.month_points)]?f64 = undefined,
     /// The UK midnights in the window of 7d (its day lines).
     marks: [8]i64 = undefined,
     /// The series of 7d and 30d stay from one build to the next
@@ -928,30 +926,17 @@ pub const Cards = struct {
         }
     };
 
-    /// Build the series of 7d or 30d of card i, all of them or (with
-    /// `from_s`) only the hours or days from the time `from_s`.
+    /// Build the hourly series of 7d or 30d of card i, all of them or
+    /// (with `from_s`) only the hours from the time `from_s`.
     fn buildLong(cs: *Cards, s: *const Store, i: usize, now_s: i64, range: u8, from_s: ?i64) void {
+        const n: i64 = if (range == 1) yr.week_points else yr.month_points;
         for ([_]Which{ .t, .h }, 0..) |which, k| {
             const buf = &cs.series[i][k];
-            if (range == 1) {
-                const cur = @divFloor(now_s, yr.hour_s);
-                const first = cur - @as(i64, yr.week_points - 1);
-                const from: i64 = if (from_s) |f| @max(@divFloor(f, yr.hour_s), first) else first;
-                var hr = from;
-                while (hr <= cur) : (hr += 1) buf[@intCast(hr - first)] = yr.hourOf(s, s.year, i, hr).get(which).meanF();
-            } else {
-                var d: usize = 0;
-                if (from_s) |f| {
-                    d = yr.month_points - 1;
-                    while (d > 0 and yr.monthDayStart(now_s, d) > f) d -= 1;
-                }
-                while (d < yr.month_points) : (d += 1) {
-                    const v = yr.monthDay(s, s.year, i, now_s, which, d);
-                    buf[d] = v[0];
-                    cs.band[i][k][0][d] = v[1];
-                    cs.band[i][k][1][d] = v[2];
-                }
-            }
+            const cur = @divFloor(now_s, yr.hour_s);
+            const first = cur - (n - 1);
+            const from: i64 = if (from_s) |f| @max(@divFloor(f, yr.hour_s), first) else first;
+            var hr = from;
+            while (hr <= cur) : (hr += 1) buf[@intCast(hr - first)] = yr.hourOf(s, s.year, i, hr).get(which).meanF();
         }
     }
 
@@ -998,22 +983,18 @@ pub const Cards = struct {
                 const m = &cs.metrics[i][k];
                 const buf = &cs.series[i][k];
                 switch (range) {
-                    1 => {
-                        m.series = buf[0..yr.week_points];
+                    // 7d and 30d: the same line graph of hourly means. 7d
+                    // has a day line at each UK midnight; 30d has none
+                    // (REQ-HOUSE-055).
+                    1, 2 => {
+                        m.series = buf[0..if (range == 1) yr.week_points else yr.month_points];
                         m.slot_s = yr.hour_s;
                         m.end_s = (@divFloor(now_s, yr.hour_s) + 1) * yr.hour_s;
-                        m.x_labels = &model.week_x_labels;
-                        m.marks = &cs.marks;
-                        m.marks_faint = true;
-                    },
-                    2 => {
-                        const lo = &cs.band[i][k][0];
-                        const hi = &cs.band[i][k][1];
-                        m.series = buf[0..yr.month_points];
-                        m.band_lo = lo;
-                        m.band_hi = hi;
-                        m.slot_s = 86400;
-                        m.x_labels = &model.month_x_labels;
+                        if (range == 1) {
+                            m.x_labels = &model.week_x_labels;
+                            m.marks = &cs.marks;
+                            m.marks_faint = true;
+                        } else m.x_labels = &model.month_x_labels;
                     },
                     else => {
                         s.hist[i].series(if (which == .t) .t else .h, now_s, x.at_s, buf[0..nb]);
@@ -1411,7 +1392,7 @@ test "share: the CSV has the hours of the year before the 15-minute rows" {
     try testing.expectEqual(@as(?f32, 21), out[0].temp_c);
 }
 
-test "cards: 7d has 168 hourly points and day lines, 30d has 30 days and a band, both with the range switch" {
+test "cards: 7d has 168 hourly points and day lines, 30d has 720 hourly points and no day lines, both with the range switch" {
     var s: Store = .{};
     _ = s.add(id_a, "Lounge", "");
     s.record(0, .{ .t = 20.5, .h = 45 }, 1_800_000_000, "");
@@ -1424,10 +1405,11 @@ test "cards: 7d has 168 hourly points and day lines, 30d has 30 days and a band,
     try testing.expectEqual(@as(i64, 3600), w[0].metrics[1].slot_s);
     try testing.expectEqualStrings("-7d", w[0].metrics[1].x_labels[0]);
     const m = cs.buildRange(&s, 1_800_000_060, 1_800_000_060, 48, 2, true);
-    try testing.expectEqual(@as(usize, 30), m[0].metrics[0].series.len);
-    try testing.expectEqual(@as(usize, 30), m[0].metrics[1].band_hi.len);
-    try testing.expectEqual(@as(?f64, 45), m[0].metrics[1].series[29]);
-    try testing.expectEqual(@as(?f64, null), m[0].metrics[1].band_lo[0]);
+    try testing.expectEqual(@as(usize, 720), m[0].metrics[0].series.len);
+    try testing.expectEqual(@as(?f64, 45), m[0].metrics[1].series[719]);
+    try testing.expectEqual(@as(?f64, null), m[0].metrics[1].series[0]);
+    try testing.expectEqual(@as(i64, 3600), m[0].metrics[1].slot_s);
+    try testing.expectEqual(@as(usize, 0), m[0].metrics[0].marks.len);
     try testing.expectEqualStrings("-30d", m[0].metrics[0].x_labels[0]);
     // The web page: 48 h and no switch.
     try testing.expect(!cs.build(&s, 1_800_000_060, 1_800_000_060, 48)[0].ranges);
@@ -1456,8 +1438,6 @@ test "cards: 7d and 30d build again only after a new range, hour, reading, year 
             const r = f.buildRange(st, now, now, 48, range, true);
             for (r, 0..) |room, i| for (room.metrics, 0..) |m, k| {
                 try testing.expectEqualSlices(?f64, m.series, c.rooms[i].metrics[k].series);
-                try testing.expectEqualSlices(?f64, m.band_lo, c.rooms[i].metrics[k].band_lo);
-                try testing.expectEqualSlices(?f64, m.band_hi, c.rooms[i].metrics[k].band_hi);
             };
         }
     };

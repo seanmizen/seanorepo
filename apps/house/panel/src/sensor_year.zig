@@ -497,58 +497,18 @@ pub fn hourOf(store: *const sensors.Store, y: ?*const Year, i: usize, hour: i64)
     return b;
 }
 
-/// The 7d line: the hourly means of the last 168 hours, up to the hour of
-/// `now_s`. A hour with no value is null (a gap).
-pub fn week(store: *const sensors.Store, y: ?*const Year, i: usize, now_s: i64, which: sensors.Which, out: *[week_points]?f64) void {
+/// The line of 7d or 30d: the hourly means of the last `out.len` hours,
+/// up to the hour of `now_s`. A hour with no value is null (a gap).
+pub fn hourLine(store: *const sensors.Store, y: ?*const Year, i: usize, now_s: i64, which: sensors.Which, out: []?f64) void {
     const cur = @divFloor(now_s, hour_s);
     for (out, 0..) |*o, k| {
-        const hr = cur - @as(i64, week_points - 1) + @as(i64, @intCast(k));
+        const hr = cur - @as(i64, @intCast(out.len - 1)) + @as(i64, @intCast(k));
         o.* = hourOf(store, y, i, hr).get(which).meanF();
     }
 }
 
 pub const week_points = 7 * 24;
-pub const month_points = 30;
-
-/// The 30d band: for each UK day of the last 30 (today is the last), the
-/// mean of the hourly means, the lowest minimum and the highest maximum.
-/// A day with no value is null in all three.
-pub fn month(store: *const sensors.Store, y: ?*const Year, i: usize, now_s: i64, which: sensors.Which, mean: *[month_points]?f64, lo: *[month_points]?f64, hi: *[month_points]?f64) void {
-    for (0..month_points) |k| {
-        const d = monthDay(store, y, i, now_s, which, k);
-        mean[k] = d[0];
-        lo[k] = d[1];
-        hi[k] = d[2];
-    }
-}
-
-/// The start of day `k` (0 to 29) of 30d: a UK midnight.
-pub fn monthDayStart(now_s: i64, k: usize) i64 {
-    return energy.ukDayStart(energy.monthStart(now_s) + @as(i64, @intCast(k)) * 86400 + 12 * 3600);
-}
-
-/// Day `k` of `month`: the mean, the lowest and the highest value.
-pub fn monthDay(store: *const sensors.Store, y: ?*const Year, i: usize, now_s: i64, which: sensors.Which, k: usize) [3]?f64 {
-    const day = monthDayStart(now_s, k);
-    // The next UK midnight: 23, 24 or 25 hours later.
-    const next = energy.ukDayStart(day + 36 * 3600);
-    var sum: f64 = 0;
-    var n: f64 = 0;
-    var l: ?f64 = null;
-    var h: ?f64 = null;
-    var hr = @divFloor(day, hour_s);
-    while (hr * hour_s < next) : (hr += 1) {
-        const st = hourOf(store, y, i, hr).get(which);
-        const m = st.meanF() orelse continue;
-        sum += m;
-        n += 1;
-        const a = fromTenths(st.min) orelse m;
-        const b = fromTenths(st.max) orelse m;
-        l = if (l) |v| @min(v, a) else a;
-        h = if (h) |v| @max(v, b) else b;
-    }
-    return .{ if (n > 0) sum / n else null, l, h };
-}
+pub const month_points = 30 * 24;
 
 // ---- tests ----------------------------------------------------------------------
 
@@ -817,7 +777,7 @@ test "year: the CSV rows, the hours before the 48 h, oldest first" {
     try testing.expectEqual(@as(usize, 0), y.readRows(id_b, std.math.minInt(i64), std.math.maxInt(i64), &out));
 }
 
-test "year: 7d is hourly with gaps, 30d is a daily band, and less data shows only what there is" {
+test "year: 7d and 30d are hourly with gaps, and less data shows only what there is" {
     var s: sensors.Store = undefined;
     twoSensors(&s);
     const y = try newYear();
@@ -829,25 +789,18 @@ test "year: 7d is hourly with gaps, 30d is a daily band, and less data shows onl
     var hr = cur - 72;
     while (hr < cur - 48) : (hr += 1) if (hr != cur - 60) y.put(id_a, hr, hourV(20, 50));
     var wk: [week_points]?f64 = undefined;
-    week(&s, y, 0, now, .t, &wk);
+    hourLine(&s, y, 0, now, .t, &wk);
     try testing.expectEqual(@as(?f64, null), wk[0]);
     try testing.expectEqual(@as(?f64, 20), wk[week_points - 1 - 72]);
     try testing.expectEqual(@as(?f64, null), wk[week_points - 1 - 60]);
-    var mean: [month_points]?f64 = undefined;
-    var lo: [month_points]?f64 = undefined;
-    var hi: [month_points]?f64 = undefined;
-    month(&s, y, 0, now, .t, &mean, &lo, &hi);
-    var days: usize = 0;
-    for (mean, lo, hi) |m, l, h| if (m) |v| {
-        days += 1;
-        try testing.expectEqual(@as(f64, 20), v);
-        try testing.expectEqual(@as(?f64, 19), l);
-        try testing.expectEqual(@as(?f64, 21), h);
-    };
-    try testing.expect(days >= 1 and days <= 3);
-    try testing.expectEqual(@as(?f64, null), mean[0]);
+    // 30d: the same hours at the same places from the right, and a
+    // null for each hour before them.
+    var mo: [month_points]?f64 = undefined;
+    hourLine(&s, y, 0, now, .t, &mo);
+    try testing.expectEqualSlices(?f64, &wk, mo[month_points - week_points ..]);
+    for (mo[0 .. month_points - 73]) |p| try testing.expectEqual(@as(?f64, null), p);
     // The 48 h history wins over the year for the newest hours.
     s.record(0, .{ .t = 25, .h = 40 }, now - 600, "");
-    week(&s, y, 0, now, .t, &wk);
+    hourLine(&s, y, 0, now, .t, &wk);
     try testing.expectEqual(@as(?f64, 25), wk[week_points - 1]);
 }

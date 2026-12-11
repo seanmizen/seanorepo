@@ -119,9 +119,10 @@ once. A tablet with only the 48 h file starts with an empty year, and
 the first end of an hour adds the 48 h of history to it.
 
 The sensor cards on the tablet have the range switch of the Energy card
-(REQ-HOUSE-055). 7d is a line of the hourly means. 30d has one column
-for each UK day: a flat band from the daily minimum to the daily
-maximum, with the daily mean as a short flat line.
+(REQ-HOUSE-055). 7d and 30d use the line graph of 48h: 7d is a line of
+the last 168 hourly means, and 30d is a line of the last 720 hourly
+means. The year keeps the minimum and maximum of each hour too, but no
+graph shows them.
 
 ## Flags
 

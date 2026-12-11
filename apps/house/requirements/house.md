@@ -1310,7 +1310,10 @@ the same for each house in the area, so they do not.
   hour.
 - **Rationale:** The 7d and 30d graphs (REQ-HOUSE-055) and the CSV
   (REQ-HOUSE-041) need more than the 48 h history (REQ-HOUSE-038). The
-  48 h file and its format do not change. The rules of the year file:
+  48 h file and its format do not change. The graphs show only the
+  hourly means (REQ-HOUSE-055). The file keeps the hourly minimum and
+  maximum too, so that its format does not change. The rules of the year
+  file:
   - The file is a log of records. Each record is one hour, with all the
     sensors that have a value in that hour, and a CRC-32. The format is
     at the top of `sensor_year.zig`.
@@ -1380,27 +1383,30 @@ the same for each house in the area, so they do not.
   (REQ-HOUSE-053): the same code (`view.rangeHit`, `rangeSwitch`), the
   same 44 by 44 px targets, and the same bar that shrinks over the 5
   minutes before the return to 48h. One range is on show for all cards
-  with the switch. 7d is a line of the hourly means, with a faint line at
-  each UK midnight. 30d has one column for each UK day, in the slots of
-  the day bars of the Energy card: a flat band from the lowest to the
-  highest value of the day, with the daily mean as a short flat line.
-  Today is the column of today so far, with the marker of the value now
-  at its right edge. An hour or a day with no value is a gap, with the
-  hatch of the graph over its full width. The low and high values under
-  the big number are those of the graph: the hourly means on 7d, and the
-  daily minimum and maximum on 30d. With less data than the range, the graph shows
+  with the switch. 7d and 30d use the line graph of 48h, with its fill:
+  7d is a line of the last 168 hourly means, with a faint line at each
+  UK midnight. 30d is a line of the last 720 hourly means, with no day
+  lines, so the swing of each day and night shows. An hour with no value
+  is a gap, with the hatch of the graph from the last point before it to
+  the first point after it. So the hatch covers the 24 hours of a day
+  with no value. The y axis is that of 48h: the cards on show with the same
+  metric share one axis, fitted to the data of all of them
+  (REQ-HOUSE-045). The low and high values under the big number are the
+  lowest and the highest hourly mean of the graph. The year keeps the
+  minimum and the maximum of each hour too (REQ-HOUSE-054), but no graph
+  shows them. With less data than the range, the graph shows
   what it has, and the rest is a gap: the panel makes up no value. The newest
   hours come from the 48 h history, the older hours from the year
   (REQ-HOUSE-054). The web page shows 48h only, with no switch. The panel
   builds the cards each 50 ms, so it keeps the series of 7d and 30d. It
   builds them again only at a new hour, a new range, a change of the
-  year, a rename or a remove. A reading builds again only the hours (or
-  days) from the reading before it. A full build of 12 sensors on 30d
-  takes about 3.6 ms on a PC (`--bench`).
+  year, a rename or a remove. A reading builds again only the hours from
+  the reading before it. A full build of 12 sensors on 30d
+  takes about 2.4 ms on a PC (`--bench`).
 - **Verification:**
-  - Test — `apps/house/panel/src/sensor_year.zig` › "year: 7d is hourly with gaps, 30d is a daily band, and less data shows only what there is"
-  - Test — `apps/house/panel/src/sensors.zig` › "cards: 7d has 168 hourly points and day lines, 30d has 30 days and a band, both with the range switch"
-  - Test — `apps/house/panel/src/view.zig` › "30d: a day with no value is hatched over exactly its own slot, and the days touch (REQ-HOUSE-055)"
+  - Test — `apps/house/panel/src/sensor_year.zig` › "year: 7d and 30d are hourly with gaps, and less data shows only what there is"
+  - Test — `apps/house/panel/src/sensors.zig` › "cards: 7d has 168 hourly points and day lines, 30d has 720 hourly points and no day lines, both with the range switch"
+  - Test — `apps/house/panel/src/view.zig` › "30d: the hourly line, and a missing day is hatched across its 24 hours (REQ-HOUSE-055)"
   - Test — `apps/house/panel/src/view.zig` › "7d: a gap is hatched from the last point before it to the first point after it"
   - Test — `apps/house/panel/src/sensors.zig` › "cards: 7d and 30d build again only after a new range, hour, reading, year change, rename or remove"
   - Test — `apps/house/panel/src/view.zig` › "rangeHit: each segment of the range switch has a target of 44 by 44 px, and other taps are not on it (REQ-HOUSE-053)"

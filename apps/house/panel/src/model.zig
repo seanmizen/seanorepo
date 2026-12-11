@@ -37,18 +37,14 @@ pub const Metric = struct {
     /// UK midnight of the Energy tile.
     marks: []const i64 = &.{},
     /// The seconds of one point of `series`: 1800 (a half-hour), 3 hours
-    /// (7d) or a day (30d) (REQ-HOUSE-053).
+    /// (7d) or a day (30d) on the Energy card (REQ-HOUSE-053), an hour (7d
+    /// and 30d) on a sensor card (REQ-HOUSE-055).
     slot_s: i64 = 1800,
     /// The x labels under the graph (left, middle, right). Empty: from
     /// the hours ("-48h", "-24h", "now").
     x_labels: []const []const u8 = &.{},
     /// The marks are day lines: fainter, with no "00:00" label.
     marks_faint: bool = false,
-    /// A band behind the line, from `band_lo` to `band_hi` at each point:
-    /// the daily minimum and maximum of each day column of 30d on a sensor card
-    /// (REQ-HOUSE-055). Empty: no band.
-    band_lo: []const ?f64 = &.{},
-    band_hi: []const ?f64 = &.{},
 };
 
 /// The x labels of the ranges 7d and 30d (REQ-HOUSE-053, REQ-HOUSE-055).
