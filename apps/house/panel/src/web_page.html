@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Wall tablet</title>
+<title>Your wall tablet</title>
 <style>
 body { margin: 0 auto; max-width: 840px; padding: 16px; background: #000; color: #e8eaec; font: 18px/1.5 system-ui, sans-serif; }
 h1 { font-size: 24px; margin: 0 0 12px; }
@@ -17,13 +17,13 @@ a { color: #4fb3ff; }
 </style>
 </head>
 <body>
-<h1>Wall tablet</h1>
+<h1>Your wall tablet</h1>
 <canvas id="view" width="800" height="480"></canvas>
-<p id="msg" class="dim">Loading the screen...</p>
-<h2>Download the sensor readings</h2>
-<p class="dim">Each file is a spreadsheet (CSV) with all the readings that this tablet has. The times are in UTC.</p>
+<p id="msg" class="dim">Loading...</p>
+<h2>Download your readings (CSV)</h2>
+<p class="dim">Tap a sensor to save its readings. The file opens in Excel, Numbers or Google Sheets.</p>
 <!--DOWNLOADS-->
-<p class="dim">Your browser says "Not secure" because this page is only on your home network, and your data does not leave it.</p>
+<p class="dim">Your browser may say "Not secure". That is normal for this page. This website only exists on your Wi-Fi. Your temperature readings stay on the tablet and are never sent anywhere. The tablet only goes online to get train times, the weather and software updates.</p>
 <script>
 (async () => {
   const canvas = document.getElementById('view');
@@ -36,7 +36,7 @@ a { color: #4fb3ff; }
     if (!res.ok) throw new Error(res.status);
     x = (await WebAssembly.instantiate(await res.arrayBuffer(), {})).instance.exports;
   } catch {
-    say('The screen did not load. Reload the page to try again.');
+    say('The page did not load. Please refresh the page.');
     return;
   }
   const W = x.width();
@@ -54,7 +54,7 @@ a { color: #4fb3ff; }
   const load = async () => {
     try {
       const res = await fetch('/api/view', { cache: 'no-store' });
-      if (!res.ok) { say('The tablet has no data yet. This page tries again by itself.'); return; }
+      if (!res.ok) { say('The tablet is still starting up. This page will update by itself in a few seconds.'); return; }
       const age = Number(res.headers.get('X-Data-Age') || 0);
       const bytes = new TextEncoder().encode(await res.text());
       const ptr = x.alloc(bytes.length);
@@ -64,7 +64,7 @@ a { color: #4fb3ff; }
       x.free(ptr, bytes.length);
       if (ok) { fetchedAt = nowS() - age; say(''); }
     } catch {
-      say('Cannot reach the tablet. Is this device on the same Wi-Fi as the tablet?');
+      say("Can't reach the tablet. Is your phone on the same Wi-Fi as the tablet?");
     }
   };
 

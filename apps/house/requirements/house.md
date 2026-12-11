@@ -874,7 +874,8 @@ the same for each house in the area, so they do not.
 - **Statement:** While the house panel runs on a tablet, the house panel
   shall serve a web page on port 80 (plain HTTP) that shows the same view
   as the tablet screen, live, with the WebAssembly view (`wasm.zig`) and
-  the dashboard JSON that the panel drew last.
+  the dashboard JSON that the panel drew last, with the cards of the
+  tablet's own sensors.
 - **Rationale:** A neighbour (or Sean) can see the tablet from a phone or
   a laptop on the same home Wi-Fi, at `http://wall-tablet.local/` or at
   the address of the tablet. The page has no access code: each device on
@@ -885,12 +886,19 @@ the same for each house in the area, so they do not.
   the page. The binary embeds the wasm as gzip (about 70 KB), so the
   image needs no more files. The page asks for `/api/view` each 5 s, and
   the header `X-Data-Age` gives the age of the data, so the page shows
-  the same status as the tablet.
+  the same status as the tablet. `/api/view` adds the sensor cards with
+  `sensors.Cards.merge`, the function that the tablet screen uses, from
+  the copy of the sensor store (`sensors.Share`): the sensor cards first,
+  then the rooms of the server. A tablet with no server rooms (no token)
+  sent `"rooms":[]` before, and the page showed no sensor card. With no
+  server data, the view has only the sensor cards, in UK time.
 - **Verification:**
   - Test — `apps/house/panel/src/web.zig` › "web: the page has the view, the downloads and the sentence about Not secure"
   - Test — `apps/house/panel/src/web.zig` › "web: the view is the JSON of the panel, with its age"
   - Test — `apps/house/panel/src/web.zig` › "web: the wasm is gzip, HEAD has no body, other methods and paths are refused"
   - Test — `apps/house/panel/src/web.zig` › "web: an added route comes first and gets the body"
+  - Test — `apps/house/panel/src/web.zig` › "web: the view has the tablet's own sensor cards, as on the screen"
+  - Test — `apps/house/panel/src/web.zig` › "web: a server room stays, after the sensor cards"
   - Inspection — `apps/house/panel/src/main.zig` › `startWeb`, `runPanel`
   - Demonstration — `house-panel --serve-demo --http-port 8089 --url URL`, then the page in a browser
 - **Relations:** none
@@ -904,8 +912,9 @@ the same for each house in the area, so they do not.
 - **Priority:** P1
 - **Statement:** When a person opens the download of one sensor or of all
   sensors on the tablet's web page, the house panel shall send all the
-  readings that the tablet keeps for them as CSV, with the time in UTC
-  ISO 8601, the temperature in °C and the humidity in %.
+  readings that the tablet keeps for them as CSV, with the time in UK
+  time (GMT or BST) as `2026-12-11 10:45`, the temperature in °C and the
+  humidity in %.
 - **Rationale:** A neighbour can keep or chart the readings of their own
   sensors. `/sensors/<id>.csv` has the header
   `time,temperature_c,humidity_pct`. `/sensors.csv` has a `sensor` column
@@ -916,12 +925,21 @@ the same for each house in the area, so they do not.
   the interface `History` (`history.zig`), from a copy of the store that
   the main loop puts after each change (`sensors.Share`): one row for each
   15-minute bucket with a value, for 48 hours (REQ-HOUSE-038). With no
-  sensors, the page says that there are no sensors.
+  sensors, the page says that there are no sensors. A neighbour reads UK
+  time, and Excel, Numbers and Google Sheets read this form as a date and
+  time. The tablet has no time zone data, so the panel calculates BST:
+  from 01:00 UTC on the last Sunday of March to 01:00 UTC on the last
+  Sunday of October. The file of one sensor has the name of its label,
+  for example `Kitchen.csv`. A label with a character that is not a
+  letter, a digit, a space or a hyphen gives `<id>.csv`, so the name is
+  safe in the header and on each phone.
 - **Verification:**
   - Test — `apps/house/panel/src/history.zig` › "history: the CSV of one sensor"
   - Test — `apps/house/panel/src/history.zig` › "history: the CSV of all sensors, an empty field for a missing value"
   - Test — `apps/house/panel/src/history.zig` › "history: the CSV reads in chunks, with no reading twice"
-  - Test — `apps/house/panel/src/history.zig` › "history: UTC ISO 8601 times"
+  - Test — `apps/house/panel/src/history.zig` › "history: UK times, GMT in winter and BST in summer"
+  - Test — `apps/house/panel/src/history.zig` › "history: UK time across the BST switches"
+  - Test — `apps/house/panel/src/web.zig` › "web: the file name is the sensor label, else the id"
   - Test — `apps/house/panel/src/web.zig` › "web: the CSV routes"
   - Test — `apps/house/panel/src/sensors.zig` › "share: the web page reads a copy of the store, in chunks, oldest first"
 - **Relations:**
@@ -946,7 +964,11 @@ the same for each house in the area, so they do not.
   encoder (`qr.zig`) is small and has no dependency: byte mode, level M,
   versions 1 to 5. It picks the mask with the same penalty count as
   Nayuki's qrcodegen, and its modules agree with it. A tablet with no
-  Wi-Fi shows "This tablet is not on Wi-Fi." in place of the code.
+  Wi-Fi shows "This tablet is not on Wi-Fi." in place of the code. The
+  words under the code are plain: "Scan this QR code with your phone",
+  "Or type this into your phone's browser:", the name, "or <address>",
+  and "Not working? Make sure you are on the Wi-Fi and your phone isn't
+  using a VPN."
 - **Verification:**
   - Test — `apps/house/panel/src/qr.zig` › "qr: the same modules as a reference encoder, with the same mask"
   - Test — `apps/house/panel/src/qr.zig` › "qr: the mask with the lowest penalty is the mask of the reference encoder"
@@ -968,12 +990,14 @@ the same for each house in the area, so they do not.
 - **Priority:** P1
 - **Statement:** The tablet's web page shall get all its data and files
   from the tablet only.
-- **Rationale:** The page says that the data does not leave the home
-  network, so that must be true. The page has no external address: no
+- **Rationale:** The page says that the data stays inside the home, so
+  that must be true. The page has no external address: no
   font, script or analytics from another server. The routes read only the
   tablet's own data, and no route sends data to the house server. One
-  sentence on the page tells why the browser says "Not secure": the page
-  is only on the home network, and the data does not leave it.
+  sentence on the page tells why the browser says "Not secure": "This
+  website only exists on your Wi-Fi - it, and all the data, stays inside
+  your home." The page uses plain words (Sean: one word for one thing:
+  Wi-Fi, sensor, tablet).
 - **Verification:**
   - Test — `apps/house/panel/src/web.zig` › "web: the page has the view, the downloads and the sentence about Not secure"
   - Inspection — `apps/house/panel/src/web_page.html`

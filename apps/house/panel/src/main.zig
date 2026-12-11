@@ -110,7 +110,6 @@ const sensors = @import("sensors.zig");
 const pairing = @import("pairing.zig");
 const sensor_screen = @import("sensor_screen.zig");
 const web = @import("web.zig");
-const hist = @import("history.zig");
 const phone = @import("phone.zig");
 
 /// The view as WebAssembly, gzip (build.zig makes it from src/wasm.zig).
@@ -414,12 +413,16 @@ fn startWeb(gpa: std.mem.Allocator, site: *web.Site, port: u16) void {
     std.debug.print("house-panel: web page on port {d}\n", .{port});
 }
 
-/// Only the web page, on a PC: made-up sensor readings, and the dashboard
-/// of --url each fetch_every_s.
+/// Only the web page, on a PC: two made-up sensors (their cards and their
+/// readings), and the dashboard of --url each fetch_every_s.
 fn serveDemo(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, port: u16) !void {
-    var fake: hist.Fake = .{};
+    const store = try gpa.create(sensors.Store);
+    demoStore(store, 2, wallS());
+    const store_share = try gpa.create(sensors.Share);
+    store_share.* = .{};
+    store_share.put(store);
     var share: web.ViewShare = .{};
-    var site: web.Site = .{ .history = fake.history(), .view = &share, .wasm_gz = wasm_gz };
+    var site: web.Site = .{ .history = store_share.history(), .store = store_share, .view = &share, .wasm_gz = wasm_gz };
     startWeb(gpa, &site, port);
     while (true) {
         if (fetch(gpa, client, src)) |d| {
@@ -1050,8 +1053,7 @@ fn logUnmatched(r: *const sensors.ImportResult) void {
     }
 }
 
-/// The most room cards: the tablet's sensors and the server's rooms.
-const max_cards = sensors.max_sensors + 8;
+const max_cards = sensors.max_cards;
 
 /// The tablet's own sensors (REQ-HOUSE-034 to REQ-HOUSE-038).
 const Hub = struct {
@@ -1279,22 +1281,7 @@ const Hub = struct {
     /// the server data, or null. With no sensors, `d`.
     fn withSensors(h: *Hub, d: ?*const model.Dashboard, out: *model.Dashboard, rooms: *[max_cards]model.Room, now_s: i64) ?*const model.Dashboard {
         if (d) |x| h.tz_offset_min = x.tz_offset_min;
-        if (h.store.n == 0) return d;
-        out.* = if (d) |x| x.* else .{ .now = now_s, .tz_offset_min = h.tz_offset_min };
-        const own = h.cards.build(&h.store, now_s, out.now, out.history_hours);
-        var n: usize = 0;
-        for (own) |r| {
-            if (n == rooms.len) break;
-            rooms[n] = r;
-            n += 1;
-        }
-        for (out.rooms) |r| {
-            if (n == rooms.len) break;
-            rooms[n] = r;
-            n += 1;
-        }
-        out.rooms = rooms[0..n];
-        return out;
+        return h.cards.merge(&h.store, d, out, rooms, now_s, h.tz_offset_min);
     }
 };
 
@@ -1640,9 +1627,9 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
     hub.* = .{ .file = sensors_file, .hist_file = history_file };
     hub.init();
     // The web page on port 80, on its own thread (REQ-HOUSE-040). It has
-    // the live view and the sensor history as CSV (REQ-HOUSE-041), from a
-    // copy of the store (sensors.Share) that the loop puts after each
-    // change. The sensors send their readings to their own port
+    // the live view with the sensor cards, and the sensor history as CSV
+    // (REQ-HOUSE-041), from a copy of the store (sensors.Share) that the
+    // loop puts after each change. The sensors send their readings to their own port
     // (sensors.port, 8780), which the loop polls: the two servers do not
     // share a port or a thread.
     var share: web.ViewShare = .{};
@@ -1650,7 +1637,7 @@ fn runPanel(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source, fb_p
     store_share.* = .{};
     store_share.put(&hub.store);
     var shared_rev = hub.rev;
-    var site: web.Site = .{ .history = store_share.history(), .view = &share, .wasm_gz = wasm_gz };
+    var site: web.Site = .{ .history = store_share.history(), .store = store_share, .view = &share, .wasm_gz = wasm_gz };
     startWeb(gpa, &site, http_port);
     var sx: ?sensor_screen.Ui = null;
     var real_net: RealNet = .{};
