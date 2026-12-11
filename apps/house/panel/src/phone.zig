@@ -55,12 +55,13 @@ pub fn url(ip: []const u8, buf: *[64]u8) []const u8 {
 const quiet = 4;
 const qr_top = ui.header_h + 10;
 /// The most pixels for the code with its quiet zone: 8 px modules for a
-/// version 2 code (33 modules), so the 4 lines under it fit.
+/// version 2 code (33 modules), so the 5 lines under it fit.
 const qr_max = 264;
 const line1_y = qr_top + qr_max + 6;
-const line2_y = line1_y + 26;
-const name_y = line2_y + 28;
-const addr_y = name_y + 36;
+const line2_y = line1_y + 24;
+const name_y = line2_y + 26;
+const addr_y = name_y + 32;
+const help_y = addr_y + 32;
 
 /// The square of the code with its quiet zone, and the pixels of one module.
 pub fn qrRect(size: usize) struct { rect: Rect, px: i32 } {
@@ -96,10 +97,11 @@ pub fn draw(c: Canvas, ip: []const u8, name: []const u8) void {
         };
     } else |_| {}
     centered(c, fonts.t20, line1_y, "Point your phone's camera at this code.", TEXT);
-    centered(c, fonts.t20, line2_y, "Or type this into your phone's browser:", DIM);
+    centered(c, fonts.t20, line2_y, "Or type this into your phone's browser:", TEXT);
     centered(c, fonts.t28, name_y, name, TEXT);
     var ab: [80]u8 = undefined;
     centered(c, fonts.t24, addr_y, std.fmt.bufPrint(&ab, "or {s}", .{ip}) catch ip, DIM);
+    centered(c, fonts.t16, help_y, "Not working? Make sure you are on the Wi-Fi and your phone isn't using a VPN.", DIM);
 }
 
 // ---- tests ----------------------------------------------------------------------
