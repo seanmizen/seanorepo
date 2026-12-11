@@ -6,8 +6,10 @@
 //!   GET /house-panel.wasm    the view (wasm.zig), gzip, embedded in the binary
 //!   GET /api/view            the dashboard that the panel draws now, as
 //!                            JSON: the server's dashboard with the cards
-//!                            of the tablet's own sensors first, as on the
-//!                            screen. Its age in seconds is in X-Data-Age.
+//!                            of the tablet's own sensors and the Energy
+//!                            cards first, as on the screen. Its age in
+//!                            seconds is in X-Data-Age. It has no Bright
+//!                            email and no password (REQ-HOUSE-051).
 //!   GET /sensors.csv         all the readings of all sensors
 //!   GET /sensors/<id>.csv    all the readings of one sensor, as the file
 //!                            "<label>.csv"
@@ -38,6 +40,7 @@ const linux = std.os.linux;
 const hist = @import("history.zig");
 const model = @import("model.zig");
 const sensors = @import("sensors.zig");
+const energy = @import("energy.zig");
 
 const Writer = std.Io.Writer;
 
@@ -168,6 +171,9 @@ pub const Site = struct {
     /// The copy of the sensor store, for the sensor cards in the view.
     /// Null: the view is the server's dashboard only.
     store: ?*sensors.Share = null,
+    /// The readings of the Energy tile (REQ-HOUSE-049). They have no
+    /// email and no password (REQ-HOUSE-051). Null: no Energy cards.
+    energy: ?*energy.Share = null,
     /// Monotonic seconds, for the age of the view.
     now_s: *const fn () i64 = monoS,
     /// Unix seconds, for the sensor cards.
@@ -240,15 +246,19 @@ pub const Site = struct {
         try res.body().writeAll(json);
     }
 
-    /// The view JSON with the sensor cards first, as the panel draws it
-    /// (`sensors.Cards.merge`). Null when there are no sensor cards (the
-    /// server JSON goes out as it is), or when there is no memory.
-    /// `server`: the server's dashboard JSON, or null when there is none.
+    /// The view JSON with the sensor cards and the Energy cards first, as
+    /// the panel draws it (`sensors.Cards.merge`). Null when there are no
+    /// such cards (the server JSON goes out as it is), or when there is no
+    /// memory. `server`: the server's dashboard JSON, or null when there
+    /// is none.
     fn withSensors(site: *Site, a: std.mem.Allocator, server: ?[]const u8) ?[]const u8 {
-        const sh = site.store orelse return null;
         const store = a.create(sensors.Store) catch return null;
-        sh.copy(store);
-        if (store.n == 0) return null;
+        store.* = .{};
+        if (site.store) |sh| sh.copy(store);
+        const edata = a.create(energy.Data) catch return null;
+        edata.* = .{};
+        if (site.energy) |e| _ = e.copy(edata);
+        const ecards = a.create(energy.Cards) catch return null;
         const cards = a.create(sensors.Cards) catch return null;
         const rooms = a.alloc(model.Room, sensors.max_cards) catch return null;
         // A server JSON that does not parse does not draw on the page
@@ -258,8 +268,11 @@ pub const Site = struct {
         else
             null;
         const wall = site.wall_s();
+        const dash_now = if (d) |x| x.now else wall;
+        const extra = ecards.build(edata, wall, dash_now, if (d) |x| x.history_hours else energy.history_hours);
+        if (store.n == 0 and extra.len == 0) return null;
         var out: model.Dashboard = undefined;
-        const merged = cards.merge(store, if (d) |*x| x else null, &out, rooms, wall, @intCast(@divTrunc(hist.ukOffsetS(wall), 60))) orelse return null;
+        const merged = cards.merge(store, if (d) |*x| x else null, &out, rooms, wall, @intCast(@divTrunc(hist.ukOffsetS(wall), 60)), extra) orelse return null;
         return std.json.Stringify.valueAlloc(a, merged.*, .{}) catch null;
     }
 };
@@ -571,7 +584,7 @@ test "web: the page has the view, the downloads and the sentence about Not secur
     try expectHas(out, "<a href=\"/sensors.csv\" download><b>Download all</b></a>");
     try expectHas(out, "<title>Your wall tablet</title>");
     try expectHas(out, "Download your readings (CSV)");
-    try expectHas(out, "Your browser may say \"Not secure\". That is normal for this page. This website only exists on your Wi-Fi. Your temperature readings stay on the tablet and are never sent anywhere. The tablet only goes online to get train times, the weather and software updates.");
+    try expectHas(out, "Your browser may say \"Not secure\". That is normal for this page. This website only exists on your Wi-Fi. Your temperature readings stay on the tablet and are never sent anywhere. The tablet only goes online to get train times, the weather and software updates. If you add a Bright account, the tablet also gets your energy usage from Bright.");
     // Plain words only (Sean's request).
     try std.testing.expect(std.mem.indexOf(u8, out, "UTC") == null);
     try std.testing.expect(std.mem.indexOf(u8, out, "home network") == null);
@@ -755,6 +768,55 @@ test "web: a server room stays, after the sensor cards" {
     const raw = try t.get(a, "GET", "/api/view");
     defer a.free(raw);
     try std.testing.expect(std.mem.endsWith(u8, raw, t.view.json));
+}
+
+test "web: the view has the Energy card after the sensor cards, and no email or password (REQ-HOUSE-049, REQ-HOUSE-051)" {
+    const a = std.testing.allocator;
+    const sh = try a.create(sensors.Share);
+    defer a.destroy(sh);
+    sh.* = .{};
+    const store = try a.create(sensors.Store);
+    defer a.destroy(store);
+    testStore(store, wallTest() - 60);
+    sh.put(store);
+    const es = try a.create(energy.Share);
+    defer a.destroy(es);
+    es.* = .{};
+    const ed = try a.create(energy.Data);
+    defer a.destroy(ed);
+    energy.demoData(ed, wallTest(), false);
+    es.put(ed);
+    var t: TestSite = .{};
+    t.init();
+    t.site.store = sh;
+    t.site.energy = es;
+    t.site.wall_s = wallTest;
+    const out = try t.get(a, "GET", "/api/view");
+    defer a.free(out);
+    const k = std.mem.indexOf(u8, out, "\r\n\r\n").? + 4;
+    const d = try std.json.parseFromSlice(model.Dashboard, a, out[k..], .{ .ignore_unknown_fields = true });
+    defer d.deinit();
+    try std.testing.expectEqual(2, d.value.rooms.len);
+    try std.testing.expectEqualStrings("Kitchen", d.value.rooms[0].name);
+    const e = d.value.rooms[1];
+    try std.testing.expectEqualStrings("Electricity", e.name);
+    try std.testing.expect(e.own_axis);
+    try std.testing.expectEqualStrings("£", e.metrics[0].prefix);
+    try std.testing.expectEqual(energy.n_slots, e.metrics[0].series.len);
+    // The Energy card alone, with no sensors.
+    store.* = .{};
+    sh.put(store);
+    const only = try t.get(a, "GET", "/api/view");
+    defer a.free(only);
+    try expectHas(only, "\"name\":\"Electricity\"");
+    // No email, no password, no token: the share has none of them.
+    try std.testing.expect(std.mem.indexOf(u8, out, "@") == null);
+    try std.testing.expect(std.mem.indexOf(u8, out, "password") == null);
+    try std.testing.expect(std.mem.indexOf(u8, out, "token") == null);
+    // The CSV stays sensors only.
+    const csv = try t.get(a, "GET", "/sensors.csv");
+    defer a.free(csv);
+    try std.testing.expect(std.mem.indexOf(u8, csv, "Electricity") == null);
 }
 
 test "web: the wasm is gzip, HEAD has no body, other methods and paths are refused" {

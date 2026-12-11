@@ -27,6 +27,8 @@ same `view.zig` as WebAssembly, so both show the same pixels.
 | `src/sensors.zig` | The tablet's own sensors: the store, the history, the readings, the Shelly requests. |
 | `src/pairing.zig` | "Add sensor": the pairing steps and their screens. |
 | `src/sensor_screen.zig` | The Sensors screen: the list, Change label, Remove. |
+| `src/energy.zig` | The Energy tile: the Glow API client, the parsers, the schedule, the cards. See `GLOW.md`. |
+| `src/energy_screen.zig` | The Energy screen: add and remove a Bright account. |
 | `src/sensor_guide_art.*` | The frames of the guide, made by `tools/svg2zig.mjs` from `art/`. Do not edit. |
 | `src/main.zig` | The tablet: fetch, framebuffer, touch, the main loop. |
 | `src/wasm.zig` | The web page: the view as WebAssembly exports. |
@@ -45,7 +47,7 @@ Zig 0.17.0 (`build.zig.zon`).
 zig build                                  # zig-out/bin/house-panel (this machine)
 zig build -Dtarget=arm-linux-musleabihf -Dcpu=cortex_a7 -Doptimize=small   # the tablet
 zig build wasm -Doptimize=small            # zig-out/web/house-panel.wasm
-zig build test                             # the tests of view, setup, menu, pong, snake, flags, sensor_guide, brightness, the sensors, qr, phone, history and web
+zig build test                             # the tests of view, setup, menu, pong, snake, flags, sensor_guide, brightness, the sensors, qr, phone, history, web and energy
 zig-out/bin/house-panel --png out.png --url http://127.0.0.1:4131/api/house/public
 zig-out/bin/house-panel --png out.png --auto --page 2 --url ...  # the auto button on, the third metric
 zig-out/bin/house-panel --png out.png --version v0.1.0 --url ...  # the version line under the status
@@ -67,6 +69,8 @@ zig-out/bin/house-panel --png out.png --screen sensor-guide:11 # frame 11 (1 to 
 zig-out/bin/house-panel --png out.png --screen sensors    # the Sensors screen (also sensors-empty, sensors-many, sensor-rename, sensor-remove)
 zig-out/bin/house-panel --png out.png --screen pair-scanning # "Add sensor" (also pair-not-found, -connecting, -name, -waiting, -done, -failed, -no-wifi)
 zig-out/bin/house-panel --png out.png --screen panel-sensors:5:1 # the panel with 5 demo sensors, the second group of cards
+zig-out/bin/house-panel --png out.png --screen energy-none  # the Energy screen (also energy-add, -checking, -wrong, -no-answer, -no-meter, -set, -refused, -remove)
+zig-out/bin/house-panel --png out.png --screen panel-energy:2 # the panel with 2 demo sensors and a demo Electricity card (:N:G:P: group G, metric P, 1 is the usage)
 zig-out/bin/house-panel --png out.png --setup list        # a Wi-Fi setup screen
 zig-out/bin/house-panel --png out.png --setup forget      # "Forget example-net?"
 zig-out/bin/house-panel --png out.png --setup list-away   # the saved network is not in range
@@ -101,8 +105,8 @@ bottom right. To add a flag, see the comment at the top of `src/flags.zig`.
 
 ## Settings menu
 
-The menu has one row for each item: Wi-Fi, Brightness, Sensors, Open
-on your phone, About and Games.
+The menu has one row for each item: Wi-Fi, Brightness, Sensors, Energy,
+Open on your phone, About and Games.
 Games is the last row. It opens the Games screen, with Pong and Snake. To
 add an item, add one line to `entries` (see the comment at the top of
 `src/menu.zig`). The menu goes back to the panel after 2 minutes with no
@@ -425,6 +429,41 @@ waits at most 20 s and prints the answer. The panel does not stop, and
 only the panel writes the files in `/cfg`. If the panel does not run,
 it takes the file when it starts (a restart of the tablet erases
 `/tmp`).
+
+## Energy
+
+The Energy row of the menu adds a Bright account (REQ-HOUSE-050). The
+tablet then shows an "Electricity" card, and a "Gas" card when the
+account has a gas meter, after the sensor cards (REQ-HOUSE-049). The big
+number is today's cost in pounds ("£1.23"), and the small line under the
+graph is today's usage in kWh. A tap shows the usage big, and a second
+tap shows the cost again. The graph shows the half-hours of the last
+48 h of the metric on show. With no cost resource, the card shows the
+usage big, with no cost line. "Updated 14:30" is the end
+of the newest half-hour. The card dims when that time is more than 26 h
+ago. The web page shows the same cards. The CSV files have the sensors
+only.
+
+`GLOW.md` has the API, the rules of the reads, and the points that are
+not confirmed. The account is in `/cfg/energy.json` (`--energy-file`),
+mode 0600 (REQ-HOUSE-051). `--glow-base URL` points the tablet at a test
+server on this machine.
+
+The screens, word for word:
+
+| Screen | Words |
+|---|---|
+| No account | "You need the free Bright app, with your smart meter added to it." Button: "Add Bright account". |
+| Add | Fields "Bright email" and "Bright password" (dots, with Show). "Type the email and password that you use in the Bright app." Buttons: "Back", "Add". |
+| Checking | "Checking..." |
+| Wrong login | "Bright did not accept this email and password. Check them in the Bright app, then try again." Button: "Try again". |
+| No answer | "The tablet could not reach Bright. Check that the tablet is on Wi-Fi, then try again." Button: "Try again". |
+| No meter | "Your Bright account has no meter yet. Bright can take up to 2 days after you sign up." "The tablet checks again each hour." "Bright account" and the email. Button: "Remove". |
+| Set up | "Bright account" and the email. "Your usage shows on the home screen." Button: "Remove". |
+| Refused later | "Bright no longer accepts this email and password. Remove the account, then add it again." |
+| Remove | "Remove Bright account?" "The tablet stops showing your usage," "and forgets this email and password." Buttons: "Cancel", "Remove". |
+
+Each screen has Close at the top right, except Add (Back).
 
 ## Where it came from
 

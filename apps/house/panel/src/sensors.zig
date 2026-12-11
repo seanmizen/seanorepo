@@ -866,17 +866,24 @@ pub const Cards = struct {
     }
 
     /// The dashboard on show: the cards of the sensors in `s` first, then
-    /// the rooms of the server dashboard `d`. The tablet screen and the web
+    /// the cards in `extra` (the Energy tile, REQ-HOUSE-049), then the
+    /// rooms of the server dashboard `d`. The tablet screen and the web
     /// page's view (`/api/view`) both use it, so both show the same cards.
-    /// With no sensors, `d`. With no `d`, a dashboard at `now_s` with only
-    /// the sensor cards, in the time zone `tz_offset_min`. `out` and `rooms`
-    /// hold the result, so they must live as long as it.
-    pub fn merge(cs: *Cards, s: *const Store, d: ?*const model.Dashboard, out: *model.Dashboard, rooms: []model.Room, now_s: i64, tz_offset_min: i32) ?*const model.Dashboard {
-        if (s.n == 0) return d;
+    /// With no sensors and no `extra`, `d`. With no `d`, a dashboard at
+    /// `now_s` with only the tablet's cards, in the time zone
+    /// `tz_offset_min`. `out` and `rooms` hold the result, so they must
+    /// live as long as it.
+    pub fn merge(cs: *Cards, s: *const Store, d: ?*const model.Dashboard, out: *model.Dashboard, rooms: []model.Room, now_s: i64, tz_offset_min: i32, extra: []const model.Room) ?*const model.Dashboard {
+        if (s.n == 0 and extra.len == 0) return d;
         out.* = if (d) |x| x.* else .{ .now = now_s, .tz_offset_min = tz_offset_min };
         const own = cs.build(s, now_s, out.now, out.history_hours);
         var n: usize = 0;
         for (own) |r| {
+            if (n == rooms.len) break;
+            rooms[n] = r;
+            n += 1;
+        }
+        for (extra) |r| {
             if (n == rooms.len) break;
             rooms[n] = r;
             n += 1;

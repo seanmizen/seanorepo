@@ -8,6 +8,17 @@ pub const Metric = struct {
     now: ?f64 = null,
     age_s: ?i64 = null,
     series: []const ?f64 = &.{},
+    /// Text before the value, for example "£" (the Energy tile,
+    /// REQ-HOUSE-049).
+    prefix: []const u8 = "",
+    /// The label in the tray under the graph, with the unit after the
+    /// value. Empty: `label`, and no unit.
+    tray_label: []const u8 = "",
+    /// A line under the big value in place of the low and high values,
+    /// for example "Updated 14:30". Empty: the low and high values.
+    note: []const u8 = "",
+    /// The smallest y span of the graph. Null: the default of view.zig.
+    min_span: ?f64 = null,
 };
 
 pub const Room = struct {
@@ -18,6 +29,9 @@ pub const Room = struct {
     /// minutes. The tablet's own sensors report only a change, so their
     /// cards use a longer time (sensors.zig).
     stale_s: ?i64 = null,
+    /// The card keeps its own y axis, also next to a card with the same
+    /// metric (the Energy tile, REQ-HOUSE-049).
+    own_axis: bool = false,
 };
 
 pub const Line = struct {

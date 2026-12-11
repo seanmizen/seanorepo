@@ -1,0 +1,124 @@
+# Glow (the Bright app): the API that the Energy tile uses
+
+A neighbour adds their Bright account on the tablet. The tablet then
+shows their electricity and gas usage as cards (REQ-HOUSE-049 to
+REQ-HOUSE-052). Glow (Hildebrand) reads a SMETS2 smart meter through the
+national smart-meter network, with the consent of the person who lives
+there. The person signs up in the Bright app first. Data comes up to 48 h
+after Bright checks the meter.
+
+This page records the API contract, what the tablet does with it, and
+what is not sure yet. Nobody tested the tablet with a real Bright
+account yet. The fake Glow server in the tests of `src/energy.zig` is the
+proof for now.
+
+## The contract
+
+The source is the open-source clients pyglowmarkt and
+ha-hildebrandglow-dcc. The official PDF and Swagger page were not
+readable.
+
+| Item | Contract |
+|---|---|
+| Base URL | `https://api.glowmarkt.com/api/v0-1/` |
+| Login | `POST auth`, headers `Content-Type: application/json` and `applicationId: b0f1b774-a586-4f72-9edd-27ead8aa7a8d`. Body `{"username": "...", "password": "..."}`. The answer has `valid` (false: refused) and `token`. |
+| Other calls | Headers `applicationId` and `token`. |
+| `GET virtualentity` | A JSON list. Each item has `veId`, and can have `name` and `postalCode`. |
+| `GET virtualentity/{veId}/resources` | `resources`: each has `resourceId`, `name`, `classifier` and `baseUnit`. The classifiers: `electricity.consumption`, `electricity.consumption.cost`, `gas.consumption`, `gas.consumption.cost`. |
+| `GET resource/{id}/readings` | Query `from` and `to` (`YYYY-MM-DDTHH:MM:SS`, UTC), `period=PT30M`, `offset=0`, `function=sum`, `nulls=1`. The answer has `units` (`kWh` or `pence`) and `data`: a list of `[unix_seconds, value]`. A value can be null (missing). |
+| `GET resource/{id}/catchup` | Asks Glow to get the newest data from the meter network. Call it before a read. |
+| `GET resource/{id}/tariff` | `data[]` with `currentRates.rate` and `currentRates.standingCharge`, in pence. The tablet does not use it. |
+| Delay | The data is about 30 minutes late, sometimes up to a day. The clients read at about :05 and :35 past each hour. |
+| Limits | No documented rate limits. |
+
+## What the tablet does
+
+`src/energy.zig` has the client, the parsers and the schedule.
+`src/energy_screen.zig` has the screens. `src/main.zig` runs the worker
+on its own thread.
+
+1. "Add Bright account" sends the email and password to the worker. The
+   worker logs in (`POST auth`). A refused login keeps nothing. With a
+   token, the worker reads `virtualentity`, then the resources of each
+   virtual entity. The first resource of each classifier wins.
+2. The worker keeps the email, the password and the resource ids in
+   `/cfg/energy.json`, mode 0600 (REQ-HOUSE-051). The tablet needs the
+   password to log in again when the token expires.
+3. With no usage resource, the screen says that the account has no meter
+   yet. The worker looks again each hour.
+4. With a usage resource, the worker reads at once. For each resource it
+   calls `catchup`, then `readings` from the newest half-hour that it has
+   (or 48 h ago) to now (REQ-HOUSE-052).
+5. Then it reads at :05 and :35 past each hour, up to 2 minutes late (a
+   random time), and never less than 30 minutes after the last read.
+6. A failed read waits 1 h, then 2 h, then 4 h, then 6 h each time. The
+   cards keep the readings that the tablet has.
+7. A 401 makes the worker log in again once, and try the call once more.
+   A second 401 is a failed read.
+
+The readings and the token stay in RAM. After a restart the worker logs
+in and reads 48 h again.
+
+The cards (REQ-HOUSE-049): "Electricity", and "Gas" when the account has
+a gas usage resource. The big number is today's cost in pounds
+("£1.23"), and the small line is today's usage in kWh. A tap shows the
+usage big, and a second tap shows the cost again. With no cost resource,
+the card shows the usage big, with no cost line. "Today" starts at
+midnight UK time (`energy.ukDayStart`, with the BST rule of
+`history.ukOffsetS`). The graph shows the half-hours of the last 48 h of
+the metric on show: the cost first, the kWh after a tap. "Updated 14:30" is the end of
+the newest half-hour with a value, in UK time. The card dims when that
+time is more than 26 h ago. The cards do not share the y axis of the
+sensor cards.
+
+## Safety of the password
+
+- The password goes only in the body of `POST auth`, to the base URL.
+  `--glow-base` accepts only `https://api.glowmarkt.com/...` or a test
+  server on this machine (`http://127.0.0.1:<port>/...`,
+  `http://localhost:<port>/...`).
+- The HTTP client follows no redirect, so the token goes to no other
+  host.
+- The log has no email, no password and no token.
+- The web page and `/api/view` get the readings only (`energy.Share`).
+  The CSV files have the sensors only.
+
+## Not confirmed
+
+- **The token expiry.** The documents name `exp` (Unix seconds). Tokens
+  are said to last about 7 days. The tablet accepts `exp` in seconds or
+  in milliseconds, and logs in again 1 h before it. With no `exp`, the
+  tablet logs in again at the first 401.
+- **A refused login.** The contract says `valid: false`. The tablet also
+  takes a 401 or a 403 to `POST auth` as a refused login.
+- **The standing charge.** It is not sure that the `.cost` half-hours
+  include the standing charge, or that the standing charge of the tariff
+  is for each day. The tablet shows the sum of the `.cost` half-hours of
+  today, as Bright gives them, and adds nothing. If the cost has no
+  standing charge, the card shows less than the bill.
+- **The units.** The contract says `kWh` and `pence`. The tablet also
+  takes `Wh`, `GBP` and `pounds`. Other units are kWh for a usage and pence
+  for a cost.
+- **The time of a point.** The tablet takes the time of a point as the
+  start of its half-hour.
+- **Two virtual entities.** The tablet reads all of them, and the first
+  resource of each classifier wins.
+- **The id of the Bright app.** The `applicationId` comes from the
+  open-source clients. Glow can change it.
+- **Time limits.** The HTTP client has no time limit for an answer. A
+  server that does not answer stops the worker, but not the screen.
+
+## Test without an account
+
+- `zig build test` runs the fake Glow server of `src/energy.zig`: a good
+  login, a wrong login, no virtual entity, electricity only, electricity
+  and gas, null points, a 401 in a session, an expiry, and a 500 (the
+  wait). One test serves the fake on a socket on 127.0.0.1, and runs
+  `std.http.Client` against it.
+- `house-panel --glow-base http://127.0.0.1:<port>/api/v0-1/` points the
+  tablet at a test server.
+- `house-panel --png out.png --screen energy-none` (and `energy-add`,
+  `energy-checking`, `energy-wrong`, `energy-no-answer`,
+  `energy-no-meter`, `energy-set`, `energy-refused`, `energy-remove`)
+  draws a screen. `--screen panel-energy:2` draws the panel with 2 demo
+  sensors and a demo Electricity card.

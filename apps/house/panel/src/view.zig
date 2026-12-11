@@ -111,7 +111,7 @@ fn readingTime(dash: *const model.Dashboard, m: model.Metric) ?i64 {
 
 /// The order of the reading kinds in auto mode: each kind once, in the
 /// order the rooms list them.
-fn kinds(d: *const model.Dashboard, out: *[8][]const u8) usize {
+fn kinds(d: *const model.Dashboard, out: *[12][]const u8) usize {
     var n: usize = 0;
     for (d.rooms) |r| for (r.metrics) |m| {
         for (out[0..n]) |k| {
@@ -129,7 +129,7 @@ fn kinds(d: *const model.Dashboard, out: *[8][]const u8) usize {
 /// cards, each step shows the next group, and the kind changes after the
 /// last group (autoGroup).
 pub fn autoPages(d: *const model.Dashboard, step: usize, page: *[max_rooms]usize) void {
-    var ks: [8][]const u8 = undefined;
+    var ks: [12][]const u8 = undefined;
     const nk = kinds(d, &ks);
     if (nk == 0) return;
     const ng = groups(d.rooms.len);
@@ -423,6 +423,9 @@ fn metricColor(m: []const u8) u32 {
     if (eql(u8, m, "voc")) return 0x2dd4bf;
     if (eql(u8, m, "pm25")) return 0xf472b6;
     if (eql(u8, m, "pm10")) return 0xd6b98c;
+    // The Energy tile (REQ-HOUSE-049).
+    if (eql(u8, m, "energy")) return 0xf5c542;
+    if (eql(u8, m, "cost")) return 0x8bd450;
     return TEXT;
 }
 
@@ -434,11 +437,19 @@ fn level(m: []const u8, v: f64) ?u2 {
 }
 
 fn fmtValue(buf: []u8, v: ?f64, decimals: u8) []const u8 {
+    return fmtPrefixed(buf, v, decimals, "");
+}
+
+/// A value with its prefix ("£1.23"). A value of 100 or more has no
+/// decimals, so that it fits in the card.
+fn fmtPrefixed(buf: []u8, v: ?f64, decimals: u8, prefix: []const u8) []const u8 {
     const x = v orelse return "--";
-    return if (decimals > 0)
-        std.fmt.bufPrint(buf, "{d:.1}", .{x}) catch "?"
-    else
-        std.fmt.bufPrint(buf, "{d:.0}", .{x}) catch "?";
+    const d: u8 = if (@abs(x) >= 100) 0 else decimals;
+    return (switch (d) {
+        0 => std.fmt.bufPrint(buf, "{s}{d:.0}", .{ prefix, x }),
+        1 => std.fmt.bufPrint(buf, "{s}{d:.1}", .{ prefix, x }),
+        else => std.fmt.bufPrint(buf, "{s}{d:.2}", .{ prefix, x }),
+    }) catch "?";
 }
 
 fn roomCard(c: Canvas, r: [4]i32, room: model.Room, page: usize, dash: *const model.Dashboard, st: State, range: ?[2]f64) void {
@@ -469,7 +480,7 @@ fn roomCard(c: Canvas, r: [4]i32, room: model.Room, page: usize, dash: *const mo
 
     // The big reading.
     var vb: [32]u8 = undefined;
-    const vs = fmtValue(&vb, m.now, m.decimals);
+    const vs = fmtPrefixed(&vb, m.now, m.decimals, m.prefix);
     const stale = isStale(st.server_now, readingTime(dash, m), limit);
     const vcol = if (stale) STALE else col;
     const vw = c.text(fonts.t32, x + 10, y + 20, vs, 2, vcol);
@@ -496,6 +507,9 @@ fn roomCard(c: Canvas, r: [4]i32, room: model.Room, page: usize, dash: *const mo
     if (stale) {
         var ub: [48]u8 = undefined;
         _ = c.text(fonts.t16, x + 10, y + 82, lastUpdated(&ub, readingTime(dash, m), dash.tz_offset_min), 1, WARN);
+    } else if (m.note.len > 0) {
+        // For example "Updated 14:30" (the Energy tile, REQ-HOUSE-049).
+        _ = c.text(fonts.t16, x + 10, y + 82, m.note, 1, DIM);
     } else if (lo <= hi) {
         // The window length is on the x axis under the graph.
         const mm = std.fmt.bufPrint(&mb, "{s} ▼  {s} ▲", .{ fmtValue(&b1, lo, m.decimals), fmtValue(&b2, hi, m.decimals) }) catch "";
@@ -519,7 +533,12 @@ fn roomCard(c: Canvas, r: [4]i32, room: model.Room, page: usize, dash: *const mo
         const oy = tray_y + row_i * 19;
         var ob: [48]u8 = undefined;
         var nb: [16]u8 = undefined;
-        const s = std.fmt.bufPrint(&ob, "{s} {s}", .{ o.label, fmtValue(&nb, o.now, o.decimals) }) catch "";
+        // A metric with a tray label (the Energy tile) also shows its unit
+        // there: "Usage 4.6 kWh".
+        const s = if (o.tray_label.len > 0 and o.unit.len > 0 and o.now != null)
+            std.fmt.bufPrint(&ob, "{s} {s} {s}", .{ o.tray_label, fmtPrefixed(&nb, o.now, o.decimals, o.prefix), o.unit }) catch ""
+        else
+            std.fmt.bufPrint(&ob, "{s} {s}", .{ if (o.tray_label.len > 0) o.tray_label else o.label, fmtPrefixed(&nb, o.now, o.decimals, o.prefix) }) catch "";
         // The dot and outline say which metric; only a fair or poor air
         // reading changes the text color (amber, red).
         const lv: ?u2 = if (o.now) |v| level(o.metric, v) else null;
@@ -537,7 +556,8 @@ const Axis = struct {
     lo: f64,
     hi: f64,
     step: f64,
-    /// Decimals of the labels: 1 when the step is less than 1.
+    /// Decimals of the labels: 1 when the step is less than 1, 2 when it
+    /// is less than 0.1.
     decimals: u8,
 
     /// At most `max_steps` steps from `lo` to `hi`. The bounds are on the
@@ -556,17 +576,18 @@ const Axis = struct {
             .lo = @floor(lo / step + 1e-9) * step,
             .hi = @ceil(hi / step - 1e-9) * step,
             .step = step,
-            .decimals = if (step < 1) 1 else 0,
+            .decimals = if (step < 0.1) 2 else if (step < 1) 1 else 0,
         };
     }
 
     fn label(a: Axis, buf: []u8, v: f64) []const u8 {
         // No "-0" from rounding error.
         const lv = if (@abs(v) < a.step * 1e-6) 0 else v;
-        return (if (a.decimals > 0)
-            std.fmt.bufPrint(buf, "{d:.1}", .{lv})
-        else
-            std.fmt.bufPrint(buf, "{d:.0}", .{lv})) catch "";
+        return (switch (a.decimals) {
+            0 => std.fmt.bufPrint(buf, "{d:.0}", .{lv}),
+            1 => std.fmt.bufPrint(buf, "{d:.1}", .{lv}),
+            else => std.fmt.bufPrint(buf, "{d:.2}", .{lv}),
+        }) catch "";
     }
 
     /// The width of the widest label, in t16 pixels.
@@ -626,7 +647,9 @@ pub fn groupRanges(dash: *const model.Dashboard, rooms: []const model.Room, page
     const n = @min(rooms.len, max_rooms);
     var own: [max_rooms]?[2]f64 = @splat(null);
     var metric: [max_rooms]?[]const u8 = @splat(null);
+    var own_axis: [max_rooms]bool = @splat(false);
     for (rooms[0..n], 0..) |room, i| {
+        own_axis[i] = room.own_axis;
         if (room.metrics.len == 0) continue;
         const m = room.metrics[page[i] % room.metrics.len];
         metric[i] = m.metric;
@@ -635,7 +658,11 @@ pub fn groupRanges(dash: *const model.Dashboard, rooms: []const model.Room, page
     var out = own;
     for (0..n) |i| {
         var r = own[i] orelse continue;
+        // A card with its own axis (the Energy tile) shares with no card
+        // (REQ-HOUSE-049).
+        if (own_axis[i]) continue;
         for (0..n) |j| {
+            if (own_axis[j]) continue;
             const b = own[j] orelse continue;
             if (!std.mem.eql(u8, metric[i].?, metric[j].?)) continue;
             r = .{ @min(r[0], b[0]), @max(r[1], b[1]) };
@@ -707,6 +734,27 @@ test "graphRanges: a card with no data has no range and does not change the othe
     try std.testing.expectEqual(@as(?[2]f64, null), r3[1]);
 }
 
+test "graphRanges: an Energy card keeps its own range, next to a card with the same metric (REQ-HOUSE-049)" {
+    const a = [_]?f64{ 0.1, 0.4 };
+    const b = [_]?f64{ 1.5, 3.0 };
+    const t = [_]?f64{ 18, 20 };
+    const rooms = [_]model.Room{
+        .{ .id = "e", .name = "Electricity", .own_axis = true, .metrics = &.{.{ .metric = "energy", .label = "Today", .unit = "kWh", .series = &a }} },
+        .{ .id = "g", .name = "Gas", .own_axis = true, .metrics = &.{.{ .metric = "energy", .label = "Today", .unit = "kWh", .series = &b }} },
+        .{ .id = "k", .name = "Kitchen", .metrics = &.{.{ .metric = "temp", .label = "Temp", .unit = "C", .series = &t }} },
+    };
+    const d: model.Dashboard = .{ .now = 0, .rooms = &rooms };
+    const r = graphRanges(&d, .{ 0, 0, 0 }, 0);
+    try std.testing.expectEqual([2]f64{ 0.1, 0.4 }, r[0].?);
+    try std.testing.expectEqual([2]f64{ 1.5, 3.0 }, r[1].?);
+    try std.testing.expectEqual([2]f64{ 18, 20 }, r[2].?);
+    var buf: [16]u8 = undefined;
+    try std.testing.expectEqualStrings("£1.23", fmtPrefixed(&buf, 1.234, 2, "£"));
+    try std.testing.expectEqualStrings("£123", fmtPrefixed(&buf, 123.4, 2, "£"));
+    try std.testing.expectEqualStrings("12.3", fmtPrefixed(&buf, 12.34, 1, ""));
+    try std.testing.expectEqualStrings("0.05", Axis.init(0, 0.3, 8).label(&buf, 0.05));
+}
+
 test "graphRanges: only the points that the graph shows count" {
     // 48 h in 4 points: 12 h each. 12 h late: the first point is off the
     // graph.
@@ -743,7 +791,7 @@ fn graph(c: Canvas, x0: i32, y: i32, w0: i32, h: i32, m: model.Metric, range: ?[
         var hi = rg[1];
         // A minimum span, so a flat reading does not fill the graph with
         // noise.
-        const min_span: f64 = if (m.decimals > 0) 2.0 else @max(10.0, hi * 0.1);
+        const min_span: f64 = m.min_span orelse if (m.decimals > 0) 2.0 else @max(10.0, hi * 0.1);
         if (hi - lo < min_span) {
             const mid = (hi + lo) / 2;
             lo = mid - min_span / 2;
