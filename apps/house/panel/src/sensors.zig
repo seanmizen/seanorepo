@@ -28,6 +28,8 @@ pub const default_name = "Kitchen";
 /// (view.max_rooms), and pages through the rest (REQ-HOUSE-037).
 pub const max_sensors = 12;
 pub const max_name = 24;
+/// The most room cards on show: the tablet's sensors and the server's rooms.
+pub const max_cards = max_sensors + 8;
 /// A sensor id: the 12 hex digits of its MAC address, in lower case. The
 /// setup network name ends with it ("ShellyHTG3-<12 hex>").
 pub const id_len = 12;
@@ -402,6 +404,16 @@ pub const Share = struct {
         sh.store.n = s.n;
         @memcpy(sh.store.items[0..s.n], s.items[0..s.n]);
         @memcpy(sh.store.hist[0..s.n], s.hist[0..s.n]);
+    }
+
+    /// Copy the store into `out`, for the sensor cards of the web page's
+    /// view (`/api/view`).
+    pub fn copy(sh: *Share, out: *Store) void {
+        sh.acquire();
+        defer sh.lock.unlock();
+        out.n = sh.store.n;
+        @memcpy(out.items[0..out.n], sh.store.items[0..out.n]);
+        @memcpy(out.hist[0..out.n], sh.store.hist[0..out.n]);
     }
 
     /// The history of the web page: one reading for each 15-minute bucket
@@ -797,6 +809,31 @@ pub const Cards = struct {
             cs.rooms[i] = .{ .id = &x.id, .name = x.name.get(), .metrics = &cs.metrics[i], .stale_s = stale_s };
         }
         return cs.rooms[0..s.n];
+    }
+
+    /// The dashboard on show: the cards of the sensors in `s` first, then
+    /// the rooms of the server dashboard `d`. The tablet screen and the web
+    /// page's view (`/api/view`) both use it, so both show the same cards.
+    /// With no sensors, `d`. With no `d`, a dashboard at `now_s` with only
+    /// the sensor cards, in the time zone `tz_offset_min`. `out` and `rooms`
+    /// hold the result, so they must live as long as it.
+    pub fn merge(cs: *Cards, s: *const Store, d: ?*const model.Dashboard, out: *model.Dashboard, rooms: []model.Room, now_s: i64, tz_offset_min: i32) ?*const model.Dashboard {
+        if (s.n == 0) return d;
+        out.* = if (d) |x| x.* else .{ .now = now_s, .tz_offset_min = tz_offset_min };
+        const own = cs.build(s, now_s, out.now, out.history_hours);
+        var n: usize = 0;
+        for (own) |r| {
+            if (n == rooms.len) break;
+            rooms[n] = r;
+            n += 1;
+        }
+        for (out.rooms) |r| {
+            if (n == rooms.len) break;
+            rooms[n] = r;
+            n += 1;
+        }
+        out.rooms = rooms[0..n];
+        return out;
     }
 };
 

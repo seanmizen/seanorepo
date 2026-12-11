@@ -1,21 +1,25 @@
 //! The local web page of the tablet (REQ-HOUSE-040, REQ-HOUSE-041): a small
-//! HTTP server on port 80, for a phone or laptop on the same home network.
+//! HTTP server on port 80, for a phone or laptop on the same Wi-Fi.
 //!
 //!   GET /                    the page (web_page.html): the live view, the
 //!                            downloads, and why the browser says "Not secure"
 //!   GET /house-panel.wasm    the view (wasm.zig), gzip, embedded in the binary
-//!   GET /api/view            the dashboard JSON that the panel draws now,
-//!                            with its age in seconds in X-Data-Age
+//!   GET /api/view            the dashboard that the panel draws now, as
+//!                            JSON: the server's dashboard with the cards
+//!                            of the tablet's own sensors first, as on the
+//!                            screen. Its age in seconds is in X-Data-Age.
 //!   GET /sensors.csv         all the readings of all sensors
-//!   GET /sensors/<id>.csv    all the readings of one sensor
+//!   GET /sensors/<id>.csv    all the readings of one sensor, as the file
+//!                            "<label>.csv"
 //!
 //! The server runs on its own thread (`Server.start`), and serves one
 //! connection at a time. The panel's main loop does not call it, so the
 //! server never stops the drawing, and a slow phone never stops the panel.
 //! The main loop also blocks for seconds in each fetch, so a server in the
-//! main loop would not answer during a fetch. The thread shares only one
-//! thing with the panel: the last dashboard JSON (`ViewShare`), behind a
-//! lock that each side holds only for a copy.
+//! main loop would not answer during a fetch. The thread shares two things
+//! with the panel: the last dashboard JSON (`ViewShare`) and a copy of the
+//! sensor store (`sensors.Share`), each behind a lock that each side holds
+//! only for a copy.
 //!
 //! Each connection is non-blocking, with a time limit for each wait
 //! (`idle_ms`) and for the full connection (`conn_ms`), so a client that
@@ -32,6 +36,8 @@
 const std = @import("std");
 const linux = std.os.linux;
 const hist = @import("history.zig");
+const model = @import("model.zig");
+const sensors = @import("sensors.zig");
 
 const Writer = std.Io.Writer;
 
@@ -159,8 +165,13 @@ pub const Site = struct {
     /// The gzip of house-panel.wasm.
     wasm_gz: []const u8,
     routes: []const Route = &.{},
+    /// The copy of the sensor store, for the sensor cards in the view.
+    /// Null: the view is the server's dashboard only.
+    store: ?*sensors.Share = null,
     /// Monotonic seconds, for the age of the view.
     now_s: *const fn () i64 = monoS,
+    /// Unix seconds, for the sensor cards.
+    wall_s: *const fn () i64 = wallS,
 
     pub fn handle(site: *Site, req: *const Request, res: *Response) Writer.Error!void {
         for (site.routes) |*r| if (r.matches(req)) return r.handle(r.ctx, req, res);
@@ -187,8 +198,9 @@ pub const Site = struct {
         }
         const id = sensorPath(p).?;
         if (!site.history.has(id)) return res.send(404, "text/plain; charset=utf-8", "No sensor with this name\n");
-        var hb: [128]u8 = undefined;
-        const extra = std.fmt.bufPrint(&hb, "Content-Disposition: attachment; filename=\"sensor-{s}.csv\"\r\n", .{id}) catch unreachable;
+        var hb: [160]u8 = undefined;
+        var fb: [hist.max_name + 4]u8 = undefined;
+        const extra = std.fmt.bufPrint(&hb, "Content-Disposition: attachment; filename=\"{s}\"\r\n", .{site.fileName(id, &fb)}) catch unreachable;
         try res.start(200, "text/csv; charset=utf-8", null, extra);
         return hist.writeCsv(site.history, res.body(), id);
     }
@@ -202,15 +214,53 @@ pub const Site = struct {
         try w.writeAll(page[k + downloads_marker.len ..]);
     }
 
+    /// The file name of the sensor `id`: "<label>.csv".
+    fn fileName(site: *Site, id: []const u8, buf: *[hist.max_name + 4]u8) []const u8 {
+        var x: hist.Sensor = .{};
+        for (0..site.history.count()) |i| {
+            if (site.history.sensor(i, &x) and std.mem.eql(u8, x.id(), id)) return csvName(&x, buf);
+        }
+        return csvName(&hist.Sensor.init(id, ""), buf);
+    }
+
     fn sendView(site: *Site, res: *Response) Writer.Error!void {
+        var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+        defer arena.deinit();
+        const a = arena.allocator();
         var buf: std.ArrayList(u8) = .empty;
-        defer buf.deinit(std.heap.page_allocator);
-        const at = site.view.copy(std.heap.page_allocator, &buf) orelse
+        const at = site.view.copy(a, &buf);
+        const json = site.withSensors(a, if (at != null) buf.items else null) orelse buf.items;
+        if (at == null and json.len == 0)
             return res.send(503, "application/json", "{\"error\":\"The tablet has no data yet.\"}\n");
+        // With only the sensor cards, the data is new now.
+        const age: i64 = if (at) |t| @max(0, site.now_s() - t) else 0;
         var hb: [64]u8 = undefined;
-        const extra = std.fmt.bufPrint(&hb, "X-Data-Age: {d}\r\n", .{@max(0, site.now_s() - at)}) catch unreachable;
-        try res.start(200, "application/json", buf.items.len, extra);
-        try res.body().writeAll(buf.items);
+        const extra = std.fmt.bufPrint(&hb, "X-Data-Age: {d}\r\n", .{age}) catch unreachable;
+        try res.start(200, "application/json", json.len, extra);
+        try res.body().writeAll(json);
+    }
+
+    /// The view JSON with the sensor cards first, as the panel draws it
+    /// (`sensors.Cards.merge`). Null when there are no sensor cards (the
+    /// server JSON goes out as it is), or when there is no memory.
+    /// `server`: the server's dashboard JSON, or null when there is none.
+    fn withSensors(site: *Site, a: std.mem.Allocator, server: ?[]const u8) ?[]const u8 {
+        const sh = site.store orelse return null;
+        const store = a.create(sensors.Store) catch return null;
+        sh.copy(store);
+        if (store.n == 0) return null;
+        const cards = a.create(sensors.Cards) catch return null;
+        const rooms = a.alloc(model.Room, sensors.max_cards) catch return null;
+        // A server JSON that does not parse does not draw on the page
+        // either: show the sensor cards only.
+        const d: ?model.Dashboard = if (server) |j|
+            std.json.parseFromSliceLeaky(model.Dashboard, a, j, .{ .ignore_unknown_fields = true, .allocate = .alloc_always }) catch null
+        else
+            null;
+        const wall = site.wall_s();
+        var out: model.Dashboard = undefined;
+        const merged = cards.merge(store, if (d) |*x| x else null, &out, rooms, wall, @intCast(@divTrunc(hist.ukOffsetS(wall), 60))) orelse return null;
+        return std.json.Stringify.valueAlloc(a, merged.*, .{}) catch null;
     }
 };
 
@@ -223,18 +273,32 @@ pub fn sensorPath(p: []const u8) ?[]const u8 {
     return if (hist.validId(id)) id else null;
 }
 
+/// The file name of the readings of a sensor: its label and ".csv", for
+/// example "Kitchen.csv". A label with a character that is not a letter, a
+/// digit, a space or a hyphen gives the id ("a8032ab636ec.csv"), so the
+/// name is safe in a header and on each phone.
+pub fn csvName(s: *const hist.Sensor, buf: *[hist.max_name + 4]u8) []const u8 {
+    const label = s.name();
+    const ok = label.len > 0 and for (label) |c| switch (c) {
+        'a'...'z', 'A'...'Z', '0'...'9', ' ', '-' => {},
+        else => break false,
+    } else true;
+    return std.fmt.bufPrint(buf, "{s}.csv", .{if (ok) label else s.id()}) catch unreachable;
+}
+
 /// The list of downloads: one link for each sensor, and one for all.
 fn writeDownloads(h: hist.History, w: *Writer) Writer.Error!void {
     const n = h.count();
     if (n == 0) {
-        try w.writeAll("<p>No sensors yet. When a sensor is added to this tablet, its readings show here.</p>\n");
+        try w.writeAll("<p>No sensors yet. To add one, tap in to the cog settings menu on the tablet, then Sensors.</p>\n");
         return;
     }
     try w.writeAll("<ul class=\"dl\">\n");
     var s: hist.Sensor = .{};
     for (0..n) |i| {
         if (!h.sensor(i, &s)) break;
-        try w.print("<li><a href=\"/sensors/{s}.csv\" download>", .{s.id()});
+        var fb: [hist.max_name + 4]u8 = undefined;
+        try w.print("<li><a href=\"/sensors/{s}.csv\" download=\"{s}\">", .{ s.id(), csvName(&s, &fb) });
         try writeEscaped(w, s.name());
         try w.writeAll("</a></li>\n");
     }
@@ -297,6 +361,12 @@ pub const ViewShare = struct {
 fn monoS() i64 {
     var ts: linux.timespec = undefined;
     _ = linux.clock_gettime(.MONOTONIC, &ts);
+    return @intCast(ts.sec);
+}
+
+fn wallS() i64 {
+    var ts: linux.timespec = undefined;
+    _ = linux.clock_gettime(.REALTIME, &ts);
     return @intCast(ts.sec);
 }
 
@@ -496,10 +566,15 @@ test "web: the page has the view, the downloads and the sentence about Not secur
     defer std.testing.allocator.free(out);
     try expectHas(out, "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n");
     try expectHas(out, "<canvas");
-    try expectHas(out, "<a href=\"/sensors/living-room.csv\" download>Living room</a>");
-    try expectHas(out, "<a href=\"/sensors/bedroom.csv\" download>Bedroom</a>");
+    try expectHas(out, "<a href=\"/sensors/living-room.csv\" download=\"Living room.csv\">Living room</a>");
+    try expectHas(out, "<a href=\"/sensors/bedroom.csv\" download=\"Bedroom.csv\">Bedroom</a>");
     try expectHas(out, "<a href=\"/sensors.csv\" download><b>Download all</b></a>");
-    try expectHas(out, "only on your home network");
+    try expectHas(out, "<title>Your wall tablet</title>");
+    try expectHas(out, "Download your readings (CSV)");
+    try expectHas(out, "Your browser may say \"Not secure\". That is normal for this page. This website only exists on your Wi-Fi - it, and all the data, stays inside your home.");
+    // Plain words only (Sean's request).
+    try std.testing.expect(std.mem.indexOf(u8, out, "UTC") == null);
+    try std.testing.expect(std.mem.indexOf(u8, out, "home network") == null);
     try std.testing.expect(std.mem.indexOf(u8, out, downloads_marker) == null);
     // The page asks only the tablet: no address of another server.
     try std.testing.expect(std.mem.indexOf(u8, out, "https://") == null);
@@ -512,7 +587,7 @@ test "web: with no sensors the page says so in plain words" {
     t.site.history = hist.empty;
     const out = try t.get(std.testing.allocator, "GET", "/");
     defer std.testing.allocator.free(out);
-    try expectHas(out, "No sensors yet.");
+    try expectHas(out, "No sensors yet. To add one, tap in to the cog settings menu on the tablet, then Sensors.");
     try std.testing.expect(std.mem.indexOf(u8, out, "Download all") == null);
 }
 
@@ -523,12 +598,12 @@ test "web: the CSV routes" {
     const one = try t.get(a, "GET", "/sensors/bedroom.csv");
     defer a.free(one);
     try expectHas(one, "Content-Type: text/csv; charset=utf-8\r\n");
-    try expectHas(one, "Content-Disposition: attachment; filename=\"sensor-bedroom.csv\"\r\n");
-    try expectHas(one, "\r\n\r\ntime,temperature_c,humidity_pct\r\n2026-12-01T00:00:00Z,17.0,40.0\r\n");
+    try expectHas(one, "Content-Disposition: attachment; filename=\"Bedroom.csv\"\r\n");
+    try expectHas(one, "\r\n\r\ntime,temperature_c,humidity_pct\r\n2026-12-01 00:00,17.0,40.0\r\n");
     const all = try t.get(a, "GET", "/sensors.csv");
     defer a.free(all);
-    try expectHas(all, "\r\n\r\nsensor,time,temperature_c,humidity_pct\r\nliving-room,2026-12-01T00:00:00Z,19.0,40.0\r\n");
-    try expectHas(all, "bedroom,2026-12-01T00:20:00Z,17.2,42.0\r\n");
+    try expectHas(all, "\r\n\r\nsensor,time,temperature_c,humidity_pct\r\nliving-room,2026-12-01 00:00,19.0,40.0\r\n");
+    try expectHas(all, "bedroom,2026-12-01 00:20,17.2,42.0\r\n");
     const none = try t.get(a, "GET", "/sensors/garage.csv");
     defer a.free(none);
     try expectHas(none, "HTTP/1.1 404 Not Found\r\n");
@@ -551,6 +626,135 @@ test "web: the view is the JSON of the panel, with its age" {
     try expectHas(after, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n");
     try expectHas(after, "X-Data-Age: 10\r\n");
     try std.testing.expect(std.mem.endsWith(u8, after, "\r\n\r\n{\"now\":1796083200}"));
+}
+
+test "web: the file name is the sensor label, else the id" {
+    var b: [hist.max_name + 4]u8 = undefined;
+    try std.testing.expectEqualStrings("Kitchen.csv", csvName(&hist.Sensor.init("a8032ab636ec", "Kitchen"), &b));
+    try std.testing.expectEqualStrings("Bedroom 2.csv", csvName(&hist.Sensor.init("a8032ab636ec", "Bedroom 2"), &b));
+    try std.testing.expectEqualStrings("Mum-and-Dad.csv", csvName(&hist.Sensor.init("a8032ab636ec", "Mum-and-Dad"), &b));
+    try std.testing.expectEqualStrings("a8032ab636ec.csv", csvName(&hist.Sensor.init("a8032ab636ec", "Kids' room"), &b));
+    try std.testing.expectEqualStrings("a8032ab636ec.csv", csvName(&hist.Sensor.init("a8032ab636ec", "a/b"), &b));
+    try std.testing.expectEqualStrings("a8032ab636ec.csv", csvName(&hist.Sensor.init("a8032ab636ec", "Caf\xc3\xa9"), &b));
+    try std.testing.expectEqualStrings("a8032ab636ec.csv", csvName(&hist.Sensor.init("a8032ab636ec", "\"x\""), &b));
+    // No label: the id.
+    try std.testing.expectEqualStrings("a8032ab636ec.csv", csvName(&hist.Sensor.init("a8032ab636ec", ""), &b));
+}
+
+/// A store with one sensor, "Kitchen", with readings each 15 minutes up
+/// to `now`.
+fn testStore(s: *sensors.Store, now: i64) void {
+    s.* = .{};
+    const id = sensors.parseId("a8032ab636ec").?;
+    _ = s.add(id, "Kitchen", "10.0.0.5");
+    var k: i64 = 8;
+    while (k >= 0) : (k -= 1) s.record(0, .{ .t = 21.5, .h = 48 }, now - k * sensors.bucket_s, "10.0.0.9");
+}
+
+fn wallTest() i64 {
+    return 1_796_985_900; // 2026-12-11 10:45 UTC
+}
+
+test "web: the view has the tablet's own sensor cards, as on the screen" {
+    const a = std.testing.allocator;
+    const sh = try a.create(sensors.Share);
+    defer a.destroy(sh);
+    sh.* = .{};
+    const store = try a.create(sensors.Store);
+    defer a.destroy(store);
+    testStore(store, wallTest() - 60);
+    sh.put(store);
+    var t: TestSite = .{};
+    t.init();
+    t.site.store = sh;
+    t.site.wall_s = wallTest;
+
+    // No server data yet: the sensor cards only, new now, in UK time.
+    const only = try t.get(a, "GET", "/api/view");
+    defer a.free(only);
+    try expectHas(only, "HTTP/1.1 200 OK\r\n");
+    try expectHas(only, "X-Data-Age: 0\r\n");
+    const k0 = std.mem.indexOf(u8, only, "\r\n\r\n").? + 4;
+    {
+        const d = try std.json.parseFromSlice(model.Dashboard, a, only[k0..], .{ .ignore_unknown_fields = true });
+        defer d.deinit();
+        try std.testing.expectEqual(wallTest(), d.value.now);
+        try std.testing.expectEqual(0, d.value.tz_offset_min);
+        try std.testing.expectEqual(1, d.value.rooms.len);
+        try std.testing.expectEqualStrings("Kitchen", d.value.rooms[0].name);
+    }
+
+    // The server dashboard of a tablet with no token: no rooms. The page
+    // gets the sensor card, with the same metrics, series and age as the
+    // card on the screen (sensors.Cards).
+    t.view.put("{\"now\":1796985880,\"tz_offset_min\":0,\"history_hours\":48,\"rooms\":[],\"weather\":{\"temp\":7.5},\"extra\":1}", 990);
+    defer std.heap.page_allocator.free(t.view.json);
+    const out = try t.get(a, "GET", "/api/view");
+    defer a.free(out);
+    try expectHas(out, "X-Data-Age: 10\r\n");
+    const k = std.mem.indexOf(u8, out, "\r\n\r\n").? + 4;
+    const d = try std.json.parseFromSlice(model.Dashboard, a, out[k..], .{ .ignore_unknown_fields = true });
+    defer d.deinit();
+    try std.testing.expectEqual(1_796_985_880, d.value.now);
+    try std.testing.expectEqual(7.5, d.value.weather.?.temp);
+    try std.testing.expectEqual(1, d.value.rooms.len);
+    var cards: sensors.Cards = undefined;
+    var want: model.Dashboard = .{ .now = 1_796_985_880 };
+    want.rooms = cards.build(store, wallTest(), want.now, want.history_hours);
+    const got = d.value.rooms[0];
+    const exp = want.rooms[0];
+    try std.testing.expectEqualStrings(exp.id, got.id);
+    try std.testing.expectEqualStrings("Kitchen", got.name);
+    try std.testing.expectEqual(exp.stale_s, got.stale_s);
+    try std.testing.expectEqual(2, got.metrics.len);
+    for (exp.metrics, got.metrics) |e, g| {
+        try std.testing.expectEqualStrings(e.metric, g.metric);
+        try std.testing.expectEqualStrings(e.label, g.label);
+        try std.testing.expectEqualStrings(e.unit, g.unit);
+        try std.testing.expectEqual(e.decimals, g.decimals);
+        try std.testing.expectEqual(e.now, g.now);
+        try std.testing.expectEqual(e.age_s, g.age_s);
+        try std.testing.expectEqual(e.series.len, g.series.len);
+        for (e.series, g.series) |ev, gv| try std.testing.expectEqual(ev, gv);
+    }
+    try std.testing.expectEqual(@as(?f64, 21.5), got.metrics[0].now);
+    try std.testing.expectEqual(@as(?i64, 40), got.metrics[0].age_s);
+    try std.testing.expectEqual(192, got.metrics[0].series.len);
+}
+
+test "web: a server room stays, after the sensor cards" {
+    const a = std.testing.allocator;
+    const sh = try a.create(sensors.Share);
+    defer a.destroy(sh);
+    sh.* = .{};
+    const store = try a.create(sensors.Store);
+    defer a.destroy(store);
+    testStore(store, wallTest() - 60);
+    sh.put(store);
+    var t: TestSite = .{};
+    t.init();
+    t.site.store = sh;
+    t.site.wall_s = wallTest;
+    t.view.put("{\"now\":1796985880,\"rooms\":[{\"id\":\"lounge\",\"name\":\"Lounge\",\"metrics\":[{\"metric\":\"temp\",\"label\":\"Temp\",\"unit\":\"C\",\"now\":20.0,\"series\":[19.5,null,20.0]}]}]}", 990);
+    defer std.heap.page_allocator.free(t.view.json);
+    const out = try t.get(a, "GET", "/api/view");
+    defer a.free(out);
+    const k = std.mem.indexOf(u8, out, "\r\n\r\n").? + 4;
+    const d = try std.json.parseFromSlice(model.Dashboard, a, out[k..], .{ .ignore_unknown_fields = true });
+    defer d.deinit();
+    try std.testing.expectEqual(2, d.value.rooms.len);
+    try std.testing.expectEqualStrings("Kitchen", d.value.rooms[0].name);
+    try std.testing.expectEqualStrings("Lounge", d.value.rooms[1].name);
+    const s = d.value.rooms[1].metrics[0].series;
+    try std.testing.expectEqual(3, s.len);
+    try std.testing.expectEqual(@as(?f64, null), s[1]);
+
+    // With no sensors, the server JSON goes out as it is.
+    store.* = .{};
+    sh.put(store);
+    const raw = try t.get(a, "GET", "/api/view");
+    defer a.free(raw);
+    try std.testing.expect(std.mem.endsWith(u8, raw, t.view.json));
 }
 
 test "web: the wasm is gzip, HEAD has no body, other methods and paths are refused" {

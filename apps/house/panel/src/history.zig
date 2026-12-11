@@ -16,7 +16,7 @@
 const std = @import("std");
 
 pub const Reading = struct {
-    /// Unix seconds, UTC.
+    /// Unix seconds, UTC. The CSV gives UK time (`ukTime`).
     t: i64,
     temp_c: ?f32 = null,
     hum_pct: ?f32 = null,
@@ -178,22 +178,52 @@ pub fn validId(id: []const u8) bool {
     return true;
 }
 
-/// Unix seconds as UTC ISO 8601: "2026-12-10T21:14:00Z".
-pub fn isoTime(t: i64, buf: *[20]u8) []const u8 {
+/// The days from 1970-01-01 to the date y-m-d (proleptic Gregorian).
+fn daysOf(y: i64, m: i64, d: i64) i64 {
+    const yy = if (m <= 2) y - 1 else y;
+    const era = @divFloor(yy, 400);
+    const yoe = yy - era * 400;
+    const mp = if (m > 2) m - 3 else m + 9;
+    const doy = @divFloor(153 * mp + 2, 5) + d - 1;
+    const doe = yoe * 365 + @divFloor(yoe, 4) - @divFloor(yoe, 100) + doy;
+    return era * 146097 + doe - 719468;
+}
+
+/// The days from 1970-01-01 to the last Sunday of month m (March or
+/// October: 31 days). 1970-01-01 was a Thursday.
+fn lastSunday(y: i64, m: i64) i64 {
+    const d = daysOf(y, m, 31);
+    return d - @mod(d + 4, 7);
+}
+
+/// The UK offset from UTC at the Unix seconds `t`, in seconds: 3600 in
+/// BST, else 0 (GMT). BST starts at 01:00 UTC on the last Sunday of March
+/// and stops at 01:00 UTC on the last Sunday of October. The tablet has no
+/// time zone data, so the panel calculates it (as `nt-update` does).
+pub fn ukOffsetS(t: i64) i64 {
     const es: std.time.epoch.EpochSeconds = .{ .secs = @intCast(@max(t, 0)) };
+    const y: i64 = es.getEpochDay().calculateYearDay().year;
+    const from = lastSunday(y, 3) * 86400 + 3600;
+    const to = lastSunday(y, 10) * 86400 + 3600;
+    return if (t >= from and t < to) 3600 else 0;
+}
+
+/// Unix seconds as UK time (GMT or BST), to the minute: "2026-12-11 10:45".
+/// Excel, Numbers and Google Sheets read this as a date and time.
+pub fn ukTime(t: i64, buf: *[16]u8) []const u8 {
+    const es: std.time.epoch.EpochSeconds = .{ .secs = @intCast(@max(t + ukOffsetS(t), 0)) };
     const yd = es.getEpochDay().calculateYearDay();
     const md = yd.calculateMonthDay();
     const ds = es.getDaySeconds();
-    return std.fmt.bufPrint(buf, "{d:0>4}-{d:0>2}-{d:0>2}T{d:0>2}:{d:0>2}:{d:0>2}Z", .{
-        yd.year,              md.month.numeric(),      md.day_index + 1,
-        ds.getHoursIntoDay(), ds.getMinutesIntoHour(), ds.getSecondsIntoMinute(),
+    return std.fmt.bufPrint(buf, "{d:0>4}-{d:0>2}-{d:0>2} {d:0>2}:{d:0>2}", .{
+        yd.year, md.month.numeric(), md.day_index + 1, ds.getHoursIntoDay(), ds.getMinutesIntoHour(),
     }) catch unreachable;
 }
 
 fn writeRow(w: *std.Io.Writer, sensor_id: ?[]const u8, r: Reading) std.Io.Writer.Error!void {
     if (sensor_id) |s| try w.print("{s},", .{s});
-    var tb: [20]u8 = undefined;
-    try w.writeAll(isoTime(r.t, &tb));
+    var tb: [16]u8 = undefined;
+    try w.writeAll(ukTime(r.t, &tb));
     try w.writeByte(',');
     if (r.temp_c) |v| try w.print("{d:.1}", .{v});
     try w.writeByte(',');
@@ -229,11 +259,36 @@ pub fn writeCsv(h: History, w: *std.Io.Writer, id: ?[]const u8) std.Io.Writer.Er
 
 // ---- tests ----------------------------------------------------------------------
 
-test "history: UTC ISO 8601 times" {
-    var b: [20]u8 = undefined;
-    try std.testing.expectEqualStrings("1970-01-01T00:00:00Z", isoTime(0, &b));
-    try std.testing.expectEqualStrings("2026-12-01T00:00:00Z", isoTime(1_796_083_200, &b));
-    try std.testing.expectEqualStrings("2028-02-29T23:59:59Z", isoTime(1_835_481_599, &b));
+test "history: UK times, GMT in winter and BST in summer" {
+    var b: [16]u8 = undefined;
+    try std.testing.expectEqualStrings("1970-01-01 00:00", ukTime(0, &b));
+    try std.testing.expectEqualStrings("2026-12-01 00:00", ukTime(1_796_083_200, &b));
+    try std.testing.expectEqualStrings("2026-12-11 10:45", ukTime(1_796_985_900, &b));
+    try std.testing.expectEqualStrings("2028-02-29 23:59", ukTime(1_835_481_599, &b));
+    // 2026-07-01T12:00:00Z is 13:00 BST.
+    try std.testing.expectEqualStrings("2026-07-01 13:00", ukTime(1_782_907_200, &b));
+}
+
+test "history: UK time across the BST switches" {
+    var b: [16]u8 = undefined;
+    // 2026: BST from 2026-03-29T01:00:00Z to 2026-10-25T01:00:00Z.
+    const spring: i64 = 1_774_746_000;
+    const autumn: i64 = 1_792_890_000;
+    try std.testing.expectEqual(0, ukOffsetS(spring - 1));
+    try std.testing.expectEqual(3600, ukOffsetS(spring));
+    try std.testing.expectEqual(3600, ukOffsetS(autumn - 1));
+    try std.testing.expectEqual(0, ukOffsetS(autumn));
+    // The clocks go from 01:00 to 02:00 in spring.
+    try std.testing.expectEqualStrings("2026-03-29 00:59", ukTime(spring - 60, &b));
+    try std.testing.expectEqualStrings("2026-03-29 02:00", ukTime(spring, &b));
+    // The clocks go from 02:00 back to 01:00 in autumn.
+    try std.testing.expectEqualStrings("2026-10-25 01:59", ukTime(autumn - 60, &b));
+    try std.testing.expectEqualStrings("2026-10-25 01:00", ukTime(autumn, &b));
+    // 2027: the last Sundays are 28 March and 31 October.
+    try std.testing.expectEqual(0, ukOffsetS(1_806_195_600 - 1));
+    try std.testing.expectEqual(3600, ukOffsetS(1_806_195_600));
+    try std.testing.expectEqual(3600, ukOffsetS(1_824_944_400 - 1));
+    try std.testing.expectEqual(0, ukOffsetS(1_824_944_400));
 }
 
 test "history: the CSV of one sensor" {
@@ -243,9 +298,9 @@ test "history: the CSV of one sensor" {
     try writeCsv(f.history(), &aw.writer, "living-room");
     try std.testing.expectEqualStrings(
         "time,temperature_c,humidity_pct\r\n" ++
-            "2026-12-01T00:00:00Z,19.0,40.0\r\n" ++
-            "2026-12-01T00:10:00Z,19.1,41.0\r\n" ++
-            "2026-12-01T00:20:00Z,19.2,42.0\r\n",
+            "2026-12-01 00:00,19.0,40.0\r\n" ++
+            "2026-12-01 00:10,19.1,41.0\r\n" ++
+            "2026-12-01 00:20,19.2,42.0\r\n",
         aw.written(),
     );
 }
@@ -256,8 +311,8 @@ test "history: the CSV of all sensors, an empty field for a missing value" {
     defer aw.deinit();
     try writeCsv(f.history(), &aw.writer, null);
     const out = aw.written();
-    try std.testing.expect(std.mem.startsWith(u8, out, csv_header_all ++ "living-room,2026-12-01T00:00:00Z,19.0,40.0\r\n"));
-    try std.testing.expect(std.mem.endsWith(u8, out, "bedroom,2026-12-01T01:30:00Z,17.9,\r\n"));
+    try std.testing.expect(std.mem.startsWith(u8, out, csv_header_all ++ "living-room,2026-12-01 00:00,19.0,40.0\r\n"));
+    try std.testing.expect(std.mem.endsWith(u8, out, "bedroom,2026-12-01 01:30,17.9,\r\n"));
     try std.testing.expectEqual(1 + 2 * 10, std.mem.count(u8, out, "\r\n"));
 }
 
@@ -267,7 +322,7 @@ test "history: the CSV reads in chunks, with no reading twice" {
     defer aw.deinit();
     try writeCsv(f.history(), &aw.writer, "bedroom");
     try std.testing.expectEqual(1 + 288, std.mem.count(u8, aw.written(), "\r\n"));
-    try std.testing.expectEqual(1, std.mem.count(u8, aw.written(), "2026-12-01T21:20:00Z"));
+    try std.testing.expectEqual(1, std.mem.count(u8, aw.written(), "2026-12-01 21:20"));
 }
 
 test "history: an unknown sensor and the empty history give only the header" {

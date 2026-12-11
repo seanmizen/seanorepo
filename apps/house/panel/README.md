@@ -125,12 +125,22 @@ access code.
 |---|---|
 | `/` | The page: the live view, the downloads, and one sentence about "Not secure". |
 | `/house-panel.wasm` | The view (`src/wasm.zig`), gzip. The binary embeds it (about 70 KB). |
-| `/api/view` | The dashboard JSON that the panel drew last. `X-Data-Age` gives its age in seconds. |
+| `/api/view` | The dashboard JSON that the tablet draws: the cards of the tablet's own sensors first, then the server's rooms. `X-Data-Age` gives its age in seconds. |
 | `/sensors.csv` | All readings of all sensors: `sensor,time,temperature_c,humidity_pct`. |
-| `/sensors/<id>.csv` | All readings of one sensor: `time,temperature_c,humidity_pct`. |
+| `/sensors/<id>.csv` | All readings of one sensor: `time,temperature_c,humidity_pct`. The file name is the sensor label, for example `Kitchen.csv`. |
 
-The times are UTC ISO 8601 (REQ-HOUSE-041). The page gets everything from
-the tablet, and nothing goes to the house server (REQ-HOUSE-043).
+`/api/view` adds the sensor cards with `sensors.Cards.merge`, the same
+function that the tablet screen uses, from the copy of the store
+(`sensors.Share`). So the page shows the same cards as the tablet
+(REQ-HOUSE-040). With no server data, the view has only the sensor cards.
+
+The times in the files are UK time (GMT or BST), for example
+`2026-12-11 10:45` (REQ-HOUSE-041). The tablet has no time zone data, so
+`history.ukOffsetS` calculates BST: from 01:00 UTC on the last Sunday of
+March to 01:00 UTC on the last Sunday of October. A label with a
+character that is not a letter, a digit, a space or a hyphen gives the
+file name `<id>.csv`. The page gets everything from the tablet, and
+nothing goes to the house server (REQ-HOUSE-043).
 
 The server runs on its own thread, so it never stops the drawing. The
 main loop blocks for seconds in each fetch, so a server in the main loop
@@ -157,7 +167,9 @@ a change of the web page port does not touch the sensors.
 
 The settings menu has "Open on your phone" (REQ-HOUSE-042). It shows a QR
 code of `http://<address>/`, because many Android phones do not open
-`.local` names. Under the code are the `.local` name and the address. The
+`.local` names. Under the code: "Point your phone's camera at this
+code.", "Or type this into your phone's browser:", the `.local` name, and
+"or <address>". The
 name comes from `/tmp/mdns-names` (or `/tmp/mdns-name`), which the mDNS
 responder writes. With no file, the name is `wall-tablet.local`.
 

@@ -54,9 +54,13 @@ pub fn url(ip: []const u8, buf: *[64]u8) []const u8 {
 /// The quiet zone: 4 light modules on each side, as the standard says.
 const quiet = 4;
 const qr_top = ui.header_h + 10;
-/// The most pixels for the code with its quiet zone.
-const qr_max = 300;
-const line1_y = qr_top + qr_max + 8;
+/// The most pixels for the code with its quiet zone: 8 px modules for a
+/// version 2 code (33 modules), so the 4 lines under it fit.
+const qr_max = 264;
+const line1_y = qr_top + qr_max + 6;
+const line2_y = line1_y + 26;
+const name_y = line2_y + 28;
+const addr_y = name_y + 36;
 
 /// The square of the code with its quiet zone, and the pixels of one module.
 pub fn qrRect(size: usize) struct { rect: Rect, px: i32 } {
@@ -91,10 +95,11 @@ pub fn draw(c: Canvas, ip: []const u8, name: []const u8) void {
             c.fill(r.x + xi * l.px, r.y + yi * l.px, l.px, l.px, 0x000000);
         };
     } else |_| {}
-    centered(c, fonts.t20, line1_y, "Point your phone camera at the code. Or type this in the browser:", DIM);
-    centered(c, fonts.t28, line1_y + 30, name, TEXT);
+    centered(c, fonts.t20, line1_y, "Point your phone's camera at this code.", TEXT);
+    centered(c, fonts.t20, line2_y, "Or type this into your phone's browser:", DIM);
+    centered(c, fonts.t28, name_y, name, TEXT);
     var ab: [80]u8 = undefined;
-    centered(c, fonts.t24, line1_y + 66, std.fmt.bufPrint(&ab, "or {s}", .{ip}) catch ip, DIM);
+    centered(c, fonts.t24, addr_y, std.fmt.bufPrint(&ab, "or {s}", .{ip}) catch ip, DIM);
 }
 
 // ---- tests ----------------------------------------------------------------------
@@ -116,7 +121,7 @@ test "phone: the code on the screen is the address, and it fits" {
     const l = qrRect(code.size);
     try std.testing.expect(l.px >= 8); // large: a phone reads it from a step away
     try std.testing.expect(l.rect.y >= ui.header_h and l.rect.y + l.rect.h <= line1_y);
-    try std.testing.expect(line1_y + 66 + 24 <= H);
+    try std.testing.expect(addr_y + 30 <= H);
     // The centre of each module has the colour of the code. The quiet zone is light.
     for (0..code.size + 2 * quiet) |my| for (0..code.size + 2 * quiet) |mx| {
         const px = l.rect.x + @as(i32, @intCast(mx)) * l.px + @divTrunc(l.px, 2);
