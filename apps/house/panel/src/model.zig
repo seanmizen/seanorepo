@@ -44,7 +44,16 @@ pub const Metric = struct {
     x_labels: []const []const u8 = &.{},
     /// The marks are day lines: fainter, with no "00:00" label.
     marks_faint: bool = false,
+    /// A band behind the line, from `band_lo` to `band_hi` at each point:
+    /// the daily minimum and maximum of 30d on a sensor card
+    /// (REQ-HOUSE-055). Empty: no band.
+    band_lo: []const ?f64 = &.{},
+    band_hi: []const ?f64 = &.{},
 };
+
+/// The x labels of the ranges 7d and 30d (REQ-HOUSE-053, REQ-HOUSE-055).
+pub const week_x_labels = [_][]const u8{ "-7d", "-3.5d", "now" };
+pub const month_x_labels = [_][]const u8{ "-30d", "-15d", "now" };
 
 pub const Room = struct {
     id: []const u8,
@@ -57,8 +66,8 @@ pub const Room = struct {
     /// The card keeps its own y axis, also next to a card with the same
     /// metric (the Energy tile, REQ-HOUSE-049).
     own_axis: bool = false,
-    /// The card has the range switch "48h | 7d | 30d" (the Energy card on
-    /// the tablet, REQ-HOUSE-053).
+    /// The card has the range switch "48h | 7d | 30d" (the Energy and
+    /// sensor cards on the tablet, REQ-HOUSE-053, REQ-HOUSE-055).
     ranges: bool = false,
 };
 

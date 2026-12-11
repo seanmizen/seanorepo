@@ -25,6 +25,7 @@ same `view.zig` as WebAssembly, so both show the same pixels.
 | `src/flags.zig` | The flags of this tablet, from `/api/house/netthings/config`. |
 | `src/sensor_guide.zig` | The animation that shows where the sensor pairing button is. |
 | `src/sensors.zig` | The tablet's own sensors: the store, the history, the readings, the Shelly requests. |
+| `src/sensor_year.zig` | One year of hourly buckets for each sensor: the ring in RAM, the file `/cfg/sensor-year.bin`, the 7d and 30d graphs. |
 | `src/pairing.zig` | "Add sensor": the pairing steps and their screens. |
 | `src/sensor_screen.zig` | The Sensors screen: the list, Change label, Remove. |
 | `src/energy.zig` | The Energy tile: the Glow API client, the parsers, the schedule, the cards. See `GLOW.md`. |
@@ -47,7 +48,7 @@ Zig 0.17.0 (`build.zig.zon`).
 zig build                                  # zig-out/bin/house-panel (this machine)
 zig build -Dtarget=arm-linux-musleabihf -Dcpu=cortex_a7 -Doptimize=small   # the tablet
 zig build wasm -Doptimize=small            # zig-out/web/house-panel.wasm
-zig build test                             # the tests of view, setup, menu, pong, snake, flags, sensor_guide, brightness, the sensors, qr, phone, history, web and energy
+zig build test                             # the tests of view, setup, menu, pong, snake, flags, sensor_guide, brightness, the sensors, the sensor year, qr, phone, history, web and energy
 zig-out/bin/house-panel --png out.png --url http://127.0.0.1:4131/api/house/public
 zig-out/bin/house-panel --png out.png --auto --page 2 --url ...  # the auto button on, the third metric
 zig-out/bin/house-panel --png out.png --version v0.1.0 --url ...  # the version line under the status
@@ -69,6 +70,8 @@ zig-out/bin/house-panel --png out.png --screen sensor-guide:11 # frame 11 (1 to 
 zig-out/bin/house-panel --png out.png --screen sensors    # the Sensors screen (also sensors-empty, sensors-many, sensor-rename, sensor-remove)
 zig-out/bin/house-panel --png out.png --screen pair-scanning # "Add sensor" (also pair-not-found, -connecting, -name, -waiting, -done, -failed, -no-wifi)
 zig-out/bin/house-panel --png out.png --screen panel-sensors:5:1 # the panel with 5 demo sensors, the second group of cards
+zig-out/bin/house-panel --png out.png --screen panel-sensors:3:0:1:2 # 3 demo sensors on 30d, humidity (:N:G:P:R: range R 0 48h, 1 7d, 2 30d)
+zig-out/bin/house-panel --png out.png --screen panel-sensors:1:0:0:2:3d # 30d with only 3 days of demo data (:back adds the bar of the return to 48h)
 zig-out/bin/house-panel --png out.png --screen energy-none  # the Energy screen (also energy-add, -checking, -wrong, -no-answer, -no-meter, -set, -refused, -remove)
 zig-out/bin/house-panel --png out.png --screen panel-energy:2 # the panel with 2 demo sensors and a demo Electricity card (:N:G:P: group G, metric P, 1 is the usage)
 zig-out/bin/house-panel --png out.png --screen panel-energy:0:0:0:1 # the Electricity card on 7d (:R: 0 48h, 1 7d, 2 30d; :R:back adds the bar of the return to 48h)
@@ -93,6 +96,28 @@ highest value of those graphs, with the page of each card. Then each graph
 adds the minimum span, the margin and the round steps, as before. A card
 alone on its metric keeps its own range. A card with no data does not
 change the range of the other cards.
+
+## One year of sensor readings
+
+The tablet keeps two histories for each sensor:
+
+- 48 h of 15-minute buckets in `/cfg/sensor-history.bin`, written at most
+  once each 5 minutes (REQ-HOUSE-038).
+- 366 days of hourly buckets (mean, minimum and maximum of the
+  temperature and the humidity) in `/cfg/sensor-year.bin`
+  (`src/sensor_year.zig`, REQ-HOUSE-054).
+
+At the end of each hour, the panel makes the bucket of the hour from the
+48 h history and adds one small record for all sensors to the end of the
+year file. Each record has a CRC-32, so the load skips a torn record. A
+full write of the file removes the hours older than 366 days, at most
+once each day. Remove and "Delete all readings" write the full file at
+once. A tablet with only the 48 h file starts with an empty year, and
+the first end of an hour adds the 48 h of history to it.
+
+The sensor cards on the tablet have the range switch of the Energy card
+(REQ-HOUSE-055). 7d is a line of the hourly means. 30d is a band from
+the daily minimum to the daily maximum, with a line of the daily mean.
 
 ## Flags
 
@@ -134,6 +159,10 @@ access code.
 | `/api/view` | The dashboard JSON that the tablet draws: the cards of the tablet's own sensors first, then the server's rooms. `X-Data-Age` gives its age in seconds. |
 | `/sensors.csv` | All readings of all sensors: `sensor,time,temperature_c,humidity_pct`. |
 | `/sensors/<id>.csv` | All readings of one sensor: `time,temperature_c,humidity_pct`. The file name is the sensor label, for example `Kitchen.csv`. |
+
+Each file has one row for each hour of the year with a value (the means
+of the hour), up to the start of the 48 h history, then one row for each
+15-minute bucket (REQ-HOUSE-054). The rows are oldest first.
 
 `/api/view` adds the sensor cards with `sensors.Cards.merge`, the same
 function that the tablet screen uses, from the copy of the store

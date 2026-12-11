@@ -9,6 +9,9 @@
 //! - `History`: 48 h of 15-minute buckets for each sensor, in RAM. The
 //!   panel writes it to /cfg/sensor-history.bin at most once each 5
 //!   minutes (REQ-HOUSE-038).
+//! - `sensor_year.zig`: one year of hourly buckets for each sensor, in RAM
+//!   and in /cfg/sensor-year.bin (REQ-HOUSE-054). `Store.year` points to
+//!   it, so Remove and "Delete all readings" remove its hours too.
 //! - `parseRequest`: a reading from the HTTP request of a sensor webhook.
 //! - `rpcPair`, `rpcRebind`: the Shelly RPC bodies (JSON-RPC 2.0) that the
 //!   tablet sends to a sensor. See SHELLY.md.
@@ -20,6 +23,9 @@
 const std = @import("std");
 const model = @import("model.zig");
 const hist = @import("history.zig");
+const yr = @import("sensor_year.zig");
+const energy = @import("energy.zig");
+pub const Year = yr.Year;
 
 /// The default name of a new sensor.
 pub const default_name = "Kitchen";
@@ -145,6 +151,9 @@ pub const Store = struct {
     hist: [max_sensors]History = undefined,
     /// The sensors removed in the last gone_ms (REQ-HOUSE-048).
     gone: [4]?Gone = @splat(null),
+    /// One year of hourly buckets (REQ-HOUSE-054). Null: none (a copy of
+    /// the store, the tests).
+    year: ?*Year = null,
 
     pub fn list(s: *const Store) []const Sensor {
         return s.items[0..s.n];
@@ -203,6 +212,8 @@ pub const Store = struct {
             if (x.at_ms < (s.gone[slot] orelse x).at_ms) slot = k;
         }
         s.gone[slot] = .{ .id = s.items[i].id, .ip = s.items[i].ip, .at_ms = now_ms };
+        // Its hours of the year go too (REQ-HOUSE-054).
+        if (s.year) |y| y.drop(s.items[i].id);
         var k = i;
         while (k + 1 < s.n) : (k += 1) {
             s.items[k] = s.items[k + 1];
@@ -249,9 +260,10 @@ pub const Store = struct {
         s.hist[i].add(at_s, x.last, prev);
     }
 
-    /// Delete the readings of each sensor: the history and the last
-    /// reading. The sensors stay paired (REQ-HOUSE-046).
+    /// Delete the readings of each sensor: the history, the hours of the
+    /// year and the last reading. The sensors stay paired (REQ-HOUSE-046).
     pub fn clearHistory(s: *Store) void {
+        if (s.year) |y| y.clear();
         for (s.items[0..s.n], 0..) |*x, i| {
             s.hist[i] = .{};
             x.last = .{};
@@ -270,9 +282,12 @@ pub const Store = struct {
     /// Add the series of a developer import to the history (REQ-HOUSE-047).
     /// A series goes to the paired sensor with its `id`, or with its `name`
     /// as the label. The import adds no sensor: a series with no paired
-    /// sensor is skipped, and its name goes in `unmatched`. Points older than the history (48 h before `now_s`), points
-    /// in the future and values out of range are skipped. Each 15-minute
-    /// bucket keeps its last point.
+    /// sensor is skipped, and its name goes in `unmatched`. Points older
+    /// than 366 days, points in the future and values out of range are
+    /// skipped. The points of the last 48 h go into the 15-minute buckets:
+    /// each bucket keeps its last point. With `year`, the points of each
+    /// hour before the hour now also go into the year (REQ-HOUSE-054): an
+    /// hour that the tablet has already keeps its values.
     pub fn importJson(s: *Store, gpa: std.mem.Allocator, json: []const u8, now_s: i64) !ImportResult {
         var arena = std.heap.ArenaAllocator.init(gpa);
         defer arena.deinit();
@@ -301,6 +316,11 @@ pub const Store = struct {
             }.lt);
             const x = &s.items[i];
             const oldest = now_s - @as(i64, n_buckets) * bucket_s;
+            const year_oldest = now_s - @as(i64, yr.n_hours) * yr.hour_s;
+            const cur = @divFloor(now_s, yr.hour_s);
+            // The points of one hour, for the year.
+            var acc: yr.Acc = .{};
+            var hour: i64 = 0;
             for (pts) |pt| {
                 if (!std.math.isFinite(pt[0]) or !std.math.isFinite(pt[1])) {
                     res.skipped_points += 1;
@@ -309,20 +329,35 @@ pub const Store = struct {
                 const at: i64 = @intFromFloat(std.math.clamp(pt[0], 0, 1e12));
                 const v: f32 = @floatCast(pt[1]);
                 const ok_v = if (which == .t) v >= -40 and v <= 85 else v >= 0 and v <= 100;
-                if (at <= oldest or at > now_s or !ok_v) {
+                if (at <= year_oldest or at > now_s or !ok_v) {
                     res.skipped_points += 1;
                     continue;
                 }
-                s.hist[i].put(at, which, v);
                 res.points += 1;
+                const hr = @divFloor(at, yr.hour_s);
+                if (s.year) |y| if (hr < cur) {
+                    if (hr != hour) {
+                        y.fill(x.id, hour, which, acc.stat());
+                        acc = .{};
+                    }
+                    hour = hr;
+                    acc.add(v);
+                };
+                if (at <= oldest) continue;
+                s.hist[i].put(at, which, v);
                 // The newest point is the last reading too.
                 if (at >= x.at_s) {
                     x.at_s = at;
                     if (which == .t) x.last.t = v else x.last.h = v;
                 }
             }
+            if (s.year) |y| y.fill(x.id, hour, which, acc.stat());
             res.series += 1;
         }
+        // The year file gets a full write (REQ-HOUSE-054).
+        if (s.year) |y| if (res.points > 0) {
+            y.must_rewrite = true;
+        };
         return res;
     }
 
@@ -441,6 +476,9 @@ fn fromTenths(v: i16) ?f32 {
 pub const Share = struct {
     lock: std.atomic.Mutex = .unlocked,
     store: Store = .{},
+    /// The year of the tablet (REQ-HOUSE-054), for the hourly rows of the
+    /// CSV. It has its own lock. Null: no hourly rows.
+    year: ?*Year = null,
 
     fn acquire(sh: *Share) void {
         while (!sh.lock.tryLock()) std.Thread.yield() catch {};
@@ -464,8 +502,10 @@ pub const Share = struct {
         @memcpy(out.hist[0..out.n], sh.store.hist[0..out.n]);
     }
 
-    /// The history of the web page: one reading for each 15-minute bucket
-    /// with a value, at the start time of the bucket.
+    /// The history of the web page: one row for each hour of the year with
+    /// a value (the means), up to the 48 h history, then one row for each
+    /// 15-minute bucket with a value. Each row has the start time of its
+    /// hour or bucket (REQ-HOUSE-041, REQ-HOUSE-054).
     pub fn history(sh: *Share) hist.History {
         return .{ .ptr = sh, .vtable = &.{ .count = count, .sensor = sensorFn, .read = read } };
     }
@@ -495,8 +535,15 @@ pub const Share = struct {
         const i = sh.store.find(pid) orelse return 0;
         const h = &sh.store.hist[i];
         var n: usize = 0;
+        // The 48 h history starts here. The hours before it come from the
+        // year.
+        const cut: i64 = if (h.newest > 0) (h.newest - @as(i64, n_buckets) + 1) * bucket_s else std.math.maxInt(i64);
+        if (sh.year) |y| {
+            n = y.readRows(pid, after_t, cut, out);
+            if (n == out.len) return n;
+        }
         var b = h.newest - @as(i64, n_buckets) + 1;
-        while (b <= h.newest and n < out.len) : (b += 1) {
+        while (h.newest > 0 and b <= h.newest and n < out.len) : (b += 1) {
             const t = b * bucket_s;
             if (t <= after_t) continue;
             const sl = History.slot(b);
@@ -848,19 +895,60 @@ pub fn homeFromConf(conf: []const u8) ?Home {
 pub const Cards = struct {
     rooms: [max_sensors]model.Room = undefined,
     metrics: [max_sensors][2]model.Metric = undefined,
-    series: [max_sensors][2][n_buckets]?f64 = undefined,
+    series: [max_sensors][2][@max(n_buckets, yr.week_points)]?f64 = undefined,
+    /// The daily minimum and maximum of 30d.
+    band: [max_sensors][2][2][yr.month_points]?f64 = undefined,
+    /// The UK midnights in the window of 7d (its day lines).
+    marks: [8]i64 = undefined,
 
+    /// The cards of 48 h, with no range switch (the web page).
     pub fn build(cs: *Cards, s: *const Store, now_s: i64, dash_now: i64, hours: i32) []const model.Room {
+        return cs.buildRange(s, now_s, dash_now, hours, 0, false);
+    }
+
+    /// The cards of range `range` (0: 48h, 1: 7d, 2: 30d). `switch_on`:
+    /// the cards have the range switch of the Energy card (the tablet,
+    /// REQ-HOUSE-055). 7d and 30d come from `s.year` and the 48 h history.
+    pub fn buildRange(cs: *Cards, s: *const Store, now_s: i64, dash_now: i64, hours: i32, range: u8, switch_on: bool) []const model.Room {
         const nb: usize = @intCast(std.math.clamp(@divTrunc(@as(i64, hours) * 3600, bucket_s), 2, n_buckets));
+        const today = energy.ukDayStart(now_s);
+        for (&cs.marks, 0..) |*m, i| m.* = if (i == 0) today else energy.ukDayStart(cs.marks[i - 1] - 1);
         for (s.items[0..s.n], 0..) |*x, i| {
             const age: ?i64 = if (x.at_s > 0) @max(dash_now - x.at_s, 0) else null;
-            s.hist[i].series(.t, now_s, x.at_s, cs.series[i][0][0..nb]);
-            s.hist[i].series(.h, now_s, x.at_s, cs.series[i][1][0..nb]);
             cs.metrics[i] = .{
-                .{ .metric = "temp", .label = "Temp", .unit = "°C", .decimals = 1, .now = if (x.last.t) |v| v else null, .age_s = age, .series = cs.series[i][0][0..nb] },
-                .{ .metric = "humidity", .label = "Humidity", .unit = "%", .decimals = 0, .now = if (x.last.h) |v| v else null, .age_s = age, .series = cs.series[i][1][0..nb] },
+                .{ .metric = "temp", .label = "Temp", .unit = "°C", .decimals = 1, .now = if (x.last.t) |v| v else null, .age_s = age },
+                .{ .metric = "humidity", .label = "Humidity", .unit = "%", .decimals = 0, .now = if (x.last.h) |v| v else null, .age_s = age },
             };
-            cs.rooms[i] = .{ .id = &x.id, .name = x.name.get(), .metrics = &cs.metrics[i], .stale_s = stale_s };
+            for ([_]Which{ .t, .h }, 0..) |which, k| {
+                const m = &cs.metrics[i][k];
+                const buf = &cs.series[i][k];
+                switch (range) {
+                    1 => {
+                        yr.week(s, s.year, i, now_s, which, buf[0..yr.week_points]);
+                        m.series = buf[0..yr.week_points];
+                        m.slot_s = yr.hour_s;
+                        m.end_s = (@divFloor(now_s, yr.hour_s) + 1) * yr.hour_s;
+                        m.x_labels = &model.week_x_labels;
+                        m.marks = &cs.marks;
+                        m.marks_faint = true;
+                    },
+                    2 => {
+                        const lo = &cs.band[i][k][0];
+                        const hi = &cs.band[i][k][1];
+                        yr.month(s, s.year, i, now_s, which, buf[0..yr.month_points], lo, hi);
+                        m.series = buf[0..yr.month_points];
+                        m.band_lo = lo;
+                        m.band_hi = hi;
+                        m.slot_s = 86400;
+                        m.x_labels = &model.month_x_labels;
+                    },
+                    else => {
+                        s.hist[i].series(if (which == .t) .t else .h, now_s, x.at_s, buf[0..nb]);
+                        m.series = buf[0..nb];
+                    },
+                }
+            }
+            cs.rooms[i] = .{ .id = &x.id, .name = x.name.get(), .metrics = &cs.metrics[i], .stale_s = stale_s, .ranges = switch_on };
         }
         return cs.rooms[0..s.n];
     }
@@ -874,9 +962,15 @@ pub const Cards = struct {
     /// `tz_offset_min`. `out` and `rooms` hold the result, so they must
     /// live as long as it.
     pub fn merge(cs: *Cards, s: *const Store, d: ?*const model.Dashboard, out: *model.Dashboard, rooms: []model.Room, now_s: i64, tz_offset_min: i32, extra: []const model.Room) ?*const model.Dashboard {
+        return cs.mergeRange(s, d, out, rooms, now_s, tz_offset_min, extra, 0, false);
+    }
+
+    /// `merge`, with the sensor cards on range `range` and with the range
+    /// switch when `switch_on` (the tablet, REQ-HOUSE-055).
+    pub fn mergeRange(cs: *Cards, s: *const Store, d: ?*const model.Dashboard, out: *model.Dashboard, rooms: []model.Room, now_s: i64, tz_offset_min: i32, extra: []const model.Room, range: u8, switch_on: bool) ?*const model.Dashboard {
         if (s.n == 0 and extra.len == 0) return d;
         out.* = if (d) |x| x.* else .{ .now = now_s, .tz_offset_min = tz_offset_min };
-        const own = cs.build(s, now_s, out.now, out.history_hours);
+        const own = cs.buildRange(s, now_s, out.now, out.history_hours, range, switch_on);
         var n: usize = 0;
         for (own) |r| {
             if (n == rooms.len) break;
@@ -1164,9 +1258,10 @@ test "import: a paired sensor by its label or its id, no new sensor, 48 h of buc
     // "Lounge" (temp) has no paired sensor: skipped, and named for the log.
     try testing.expectEqual(@as(usize, 1), r.n_unmatched);
     try testing.expectEqualStrings("Lounge", r.unmatched[0].get());
-    // 50 h old, 99 C and 120 % are skipped.
-    try testing.expectEqual(@as(usize, 3), r.skipped_points);
-    try testing.expectEqual(@as(usize, 3), r.points);
+    // 99 C and 120 % are skipped. The point of 50 h ago is for the year
+    // only: it is older than the 48 h buckets.
+    try testing.expectEqual(@as(usize, 2), r.skipped_points);
+    try testing.expectEqual(@as(usize, 4), r.points);
     // No new sensor, and the labels do not change.
     try testing.expectEqual(@as(usize, 2), s.n);
     try testing.expectEqualStrings("Bedroom", s.items[1].name.get());
@@ -1180,6 +1275,87 @@ test "import: a paired sensor by its label or its id, no new sensor, 48 h of buc
     try testing.expectEqual(@as(?f64, 20.5), out[3]);
     // A bad file is an error.
     try testing.expectError(error.SyntaxError, s.importJson(testing.allocator, "{]", now));
+}
+
+test "import: the points of the last year fill the hours of the year, the hours of the tablet stay" {
+    var s: Store = .{};
+    _ = s.add(id_a, "Kitchen", "10.0.0.5");
+    const y = try testing.allocator.create(Year);
+    defer testing.allocator.destroy(y);
+    y.* = .{};
+    s.year = y;
+    const now: i64 = 1_800_000_000 - @mod(1_800_000_000, 3600) + 1200;
+    const h = @divFloor(now, 3600);
+    // The tablet has hour h-100 already.
+    y.put(id_a, h - 100, .{ .t = .{ .mean = 150, .min = 150, .max = 150 } });
+    // Made-up values: two points in hour h-200, one in h-100, one 400
+    // days ago, one in the hour now.
+    var jb: [512]u8 = undefined;
+    const json = try std.fmt.bufPrint(&jb,
+        \\{{"series":[{{"name":"Kitchen","metric":"temp","points":[[{d},20],[{d},22],[{d},30],[{d},10],[{d},19]]}}]}}
+    , .{ (h - 200) * 3600 + 60, (h - 200) * 3600 + 1800, (h - 100) * 3600, now - 400 * 86400, now - 60 });
+    const r = try s.importJson(testing.allocator, json, now);
+    try testing.expectEqual(@as(usize, 4), r.points);
+    try testing.expectEqual(@as(usize, 1), r.skipped_points);
+    try testing.expect(y.must_rewrite);
+    const b = y.get(y.find(id_a).?, h - 200);
+    try testing.expectEqual(@as(i16, 210), b.t.mean);
+    try testing.expectEqual(@as(i16, 200), b.t.min);
+    try testing.expectEqual(@as(i16, 220), b.t.max);
+    try testing.expectEqual(@as(i16, 150), y.get(0, h - 100).t.mean);
+    // The hour now is not closed: it is in the 48 h buckets only.
+    try testing.expect(!y.get(0, h).t.has());
+    try testing.expectEqual(@as(?f32, 19), s.items[0].last.t);
+}
+
+test "share: the CSV has the hours of the year before the 15-minute rows" {
+    var s: Store = .{};
+    _ = s.add(id_a, "Kitchen", "10.0.0.5");
+    const y = try testing.allocator.create(Year);
+    defer testing.allocator.destroy(y);
+    y.* = .{};
+    const t0: i64 = 1_800_000_000 - @mod(1_800_000_000, 3600);
+    // Made-up values: 3 hours 5 days ago, and readings now.
+    for (0..3) |k| y.put(id_a, @divFloor(t0, 3600) - 120 + @as(i64, @intCast(k)), .{ .t = .{ .mean = 180 }, .h = .{ .mean = 500 } });
+    s.record(0, .{ .t = 20, .h = 50 }, t0, "10.0.0.9");
+    s.record(0, .{ .t = 21, .h = 50 }, t0 + bucket_s, "10.0.0.9");
+    // An hour in the 48 h window: the 15-minute rows have it, not the year.
+    y.put(id_a, @divFloor(t0, 3600) - 1, .{ .t = .{ .mean = 190 } });
+    const sh = try testing.allocator.create(Share);
+    defer testing.allocator.destroy(sh);
+    sh.* = .{ .year = y };
+    sh.put(&s);
+    var out: [4]hist.Reading = undefined;
+    const h = sh.history();
+    try testing.expectEqual(@as(usize, 4), h.read("a8032ab636ec", std.math.minInt(i64), &out));
+    try testing.expectEqual(t0 - 120 * 3600, out[0].t);
+    try testing.expectEqual(@as(?f32, 18), out[0].temp_c);
+    try testing.expectEqual(@as(?f32, 50), out[2].hum_pct);
+    try testing.expectEqual(t0, out[3].t);
+    try testing.expectEqual(@as(usize, 1), h.read("a8032ab636ec", out[3].t, &out));
+    try testing.expectEqual(@as(?f32, 21), out[0].temp_c);
+}
+
+test "cards: 7d has 168 hourly points and day lines, 30d has 30 days and a band, both with the range switch" {
+    var s: Store = .{};
+    _ = s.add(id_a, "Lounge", "");
+    s.record(0, .{ .t = 20.5, .h = 45 }, 1_800_000_000, "");
+    var cs: Cards = undefined;
+    const w = cs.buildRange(&s, 1_800_000_060, 1_800_000_060, 48, 1, true);
+    try testing.expect(w[0].ranges);
+    try testing.expectEqual(@as(usize, 168), w[0].metrics[0].series.len);
+    try testing.expectEqual(@as(?f64, 20.5), w[0].metrics[0].series[167]);
+    try testing.expectEqual(@as(?f64, null), w[0].metrics[0].series[0]);
+    try testing.expectEqual(@as(i64, 3600), w[0].metrics[1].slot_s);
+    try testing.expectEqualStrings("-7d", w[0].metrics[1].x_labels[0]);
+    const m = cs.buildRange(&s, 1_800_000_060, 1_800_000_060, 48, 2, true);
+    try testing.expectEqual(@as(usize, 30), m[0].metrics[0].series.len);
+    try testing.expectEqual(@as(usize, 30), m[0].metrics[1].band_hi.len);
+    try testing.expectEqual(@as(?f64, 45), m[0].metrics[1].series[29]);
+    try testing.expectEqual(@as(?f64, null), m[0].metrics[1].band_lo[0]);
+    try testing.expectEqualStrings("-30d", m[0].metrics[0].x_labels[0]);
+    // The web page: 48 h and no switch.
+    try testing.expect(!cs.build(&s, 1_800_000_060, 1_800_000_060, 48)[0].ranges);
 }
 
 test "store: delete all readings, the sensors stay" {

@@ -612,9 +612,6 @@ pub const Cards = struct {
     }
 };
 
-const week_labels = [_][]const u8{ "-7d", "-3.5d", "now" };
-const month_labels = [_][]const u8{ "-30d", "-15d", "now" };
-
 fn longMetricImpl(cs: *Cards, m: *model.Metric, buf: *[n_slots]?f64, l: *const Long, range: u8, k: Kind) void {
     const bars = buf[0..l.n];
     // 7d cost: pence per 3 hours. 30d cost: pounds per day.
@@ -625,7 +622,7 @@ fn longMetricImpl(cs: *Cards, m: *model.Metric, buf: *[n_slots]?f64, l: *const L
     m.label = if (range == 1) "Last 7 days" else "Last 30 days";
     m.slot_s = l.step_s;
     m.end_s = l.end();
-    m.x_labels = if (range == 1) &week_labels else &month_labels;
+    m.x_labels = if (range == 1) &model.week_x_labels else &model.month_x_labels;
     m.marks = if (range == 1) cs.marks[0..] else &.{};
     m.marks_faint = true;
     if (k == .cost) {

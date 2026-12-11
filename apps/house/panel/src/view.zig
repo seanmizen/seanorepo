@@ -528,10 +528,10 @@ fn roomCard(c: Canvas, r: [4]i32, room: model.Room, page: usize, dash: *const mo
         _ = c.text(fonts.t16, dots_x - 8 - cv.textWidth(fonts.t16, m.label, 1), y + 8, m.label, 1, dim);
     }
 
-    // Min and max over the window.
+    // Min and max over the window, with the band of 30d (REQ-HOUSE-055).
     var lo: f64 = std.math.floatMax(f64);
     var hi: f64 = -std.math.floatMax(f64);
-    for (m.series) |p| if (p) |v| {
+    for ([_][]const ?f64{ m.series, m.band_lo, m.band_hi }) |ser| for (ser) |p| if (p) |v| {
         lo = @min(lo, v);
         hi = @max(hi, v);
     };
@@ -733,19 +733,30 @@ fn seriesShift(n: usize, hours: i32, late_s: i64) usize {
     return @intCast(@max(@divTrunc(late_s, @max(bucket_s, 1)), 0));
 }
 
+/// seriesShift for the graph of metric `m`. A range of 7d or 30d (its own
+/// x labels) has points of `slot_s`.
+fn metricShift(m: model.Metric, hours: i32, late_s: i64) usize {
+    if (m.x_labels.len == 3) return @intCast(@max(@divTrunc(late_s, @max(m.slot_s, 1)), 0));
+    return seriesShift(m.series.len, hours, late_s);
+}
+
 /// The lowest and highest value that the graph of the series shows (after
 /// the shift), or null when the graph has no line (no data, or fewer than 2
 /// points).
-fn seriesRange(series: []const ?f64, hours: i32, late_s: i64) ?[2]f64 {
-    const n = series.len;
+fn seriesRange(m: model.Metric, hours: i32, late_s: i64) ?[2]f64 {
+    const n = m.series.len;
     if (n < 2) return null;
-    const shift = seriesShift(n, hours, late_s);
+    const shift = metricShift(m, hours, late_s);
     var lo: f64 = std.math.floatMax(f64);
     var hi: f64 = -std.math.floatMax(f64);
-    for (series[@min(shift, n)..]) |p| if (p) |v| {
-        lo = @min(lo, v);
-        hi = @max(hi, v);
-    };
+    // The band of 30d is in the range too (REQ-HOUSE-055).
+    for ([_][]const ?f64{ m.series, m.band_lo, m.band_hi }) |ser| {
+        if (ser.len != n) continue;
+        for (ser[@min(shift, n)..]) |p| if (p) |v| {
+            lo = @min(lo, v);
+            hi = @max(hi, v);
+        };
+    }
     return if (lo <= hi) .{ lo, hi } else null;
 }
 
@@ -772,7 +783,7 @@ pub fn groupRanges(dash: *const model.Dashboard, rooms: []const model.Room, page
         if (room.metrics.len == 0) continue;
         const m = room.metrics[page[i] % room.metrics.len];
         metric[i] = m.metric;
-        own[i] = seriesRange(m.series, dash.history_hours, late_s);
+        own[i] = seriesRange(m, dash.history_hours, late_s);
     }
     var out = own;
     for (0..n) |i| {
@@ -923,7 +934,7 @@ test "graphRanges: only the points that the graph shows count" {
 /// the label colour (DIM, or STALE).
 fn graph(c: Canvas, x0: i32, y: i32, w0: i32, h: i32, m: model.Metric, range: ?[2]f64, col: u32, dim: u32, hours: i32, late_s: i64) void {
     const n = m.series.len;
-    const shift = seriesShift(n, hours, late_s);
+    const shift = metricShift(m, hours, late_s);
     const at = struct {
         fn f(series: []const ?f64, sh: usize, i: usize) ?f64 {
             const k = i + sh;
@@ -973,11 +984,21 @@ fn graph(c: Canvas, x0: i32, y: i32, w0: i32, h: i32, m: model.Metric, range: ?[
         }
     }
 
-    // Vertical guides every 12 h.
-    if (hours > 0) {
+    const long = m.x_labels.len == 3;
+    // Vertical guides every 12 h. 7d has a day line at each UK midnight
+    // in their place (REQ-HOUSE-055). Point i is at the start of its slot.
+    if (hours > 0 and !long) {
         var t: i32 = 12;
         while (t < hours) : (t += 12) c.vdotted(x + @divTrunc(w * t, hours), y, h, 2, GRID);
     }
+    if (long and n >= 2) if (m.end_s) |end| {
+        const left = end - @as(i64, @intCast(n)) * m.slot_s + @as(i64, @intCast(shift)) * m.slot_s;
+        const last = left + @as(i64, @intCast(n - 1)) * m.slot_s;
+        for (m.marks) |t| {
+            if (t <= left or t >= last) continue;
+            c.vdotted(x + @as(i32, @intCast(@divTrunc((t - left) * (w - 1), last - left))), y, h, 3, DAYLINE);
+        }
+    };
 
     const a = axis orelse {
         // No data: a dotted mid line and no y labels.
@@ -994,6 +1015,43 @@ fn graph(c: Canvas, x0: i32, y: i32, w0: i32, h: i32, m: model.Metric, range: ?[
     yTicks(c, x, y, w, h, a, dim);
 
     const fill_col = cv.mix(0x07090b, col, 56);
+    // The band of 30d: the daily minimum to maximum, behind the line of
+    // the daily mean, with no fill under the line (REQ-HOUSE-055). A day
+    // with no value is a gap in the band too.
+    const band = m.band_lo.len == n and m.band_hi.len == n and n >= 2;
+    if (band) {
+        const band_col = cv.mix(0x07090b, col, 80);
+        const sxOf = struct {
+            fn f(i: usize, xx: i32, ww: i32, nn: usize) i32 {
+                return xx + @as(i32, @intCast(@divTrunc(@as(i64, @intCast(i)) * (ww - 1), @as(i64, @intCast(nn - 1)))));
+            }
+        }.f;
+        for (0..n) |i| {
+            const l0 = at(m.band_lo, shift, i) orelse continue;
+            const h0 = at(m.band_hi, shift, i) orelse continue;
+            const sx0 = sxOf(i, x, w, n);
+            // A day alone: a short bar of its range.
+            const nl = if (i + 1 < n) at(m.band_lo, shift, i + 1) else null;
+            const nh = if (i + 1 < n) at(m.band_hi, shift, i + 1) else null;
+            const pl = if (i > 0) at(m.band_lo, shift, i - 1) else null;
+            const ph = if (i > 0) at(m.band_hi, shift, i - 1) else null;
+            if ((nl == null or nh == null) and (pl == null or ph == null)) {
+                const top = ys(h0, y, h, a);
+                c.fill(sx0 - 1, top, 3, ys(l0, y, h, a) - top + 1, band_col);
+                continue;
+            }
+            const l1 = nl orelse continue;
+            const h1 = nh orelse continue;
+            const sx1 = sxOf(i + 1, x, w, n);
+            var cx = sx0;
+            while (cx <= sx1) : (cx += 1) {
+                const f: f64 = if (sx1 == sx0) 0 else @as(f64, @floatFromInt(cx - sx0)) / @as(f64, @floatFromInt(sx1 - sx0));
+                const top = ys(h0 + (h1 - h0) * f, y, h, a);
+                const bot = ys(l0 + (l1 - l0) * f, y, h, a);
+                c.fill(cx, top, 1, bot - top + 1, band_col);
+            }
+        }
+    }
     var px: ?[2]i32 = null;
     for (0..n) |i| {
         const sx = x + @as(i32, @intCast(@divTrunc(@as(i64, @intCast(i)) * (w - 1), @as(i64, @intCast(n - 1)))));
@@ -1007,7 +1065,7 @@ fn graph(c: Canvas, x0: i32, y: i32, w0: i32, h: i32, m: model.Metric, range: ?[
             var cx = q[0];
             while (cx <= sx) : (cx += 1) {
                 const ty = if (sx == q[0]) sy else q[1] + @divTrunc((sy - q[1]) * (cx - q[0]), sx - q[0]);
-                c.fill(cx, ty + 1, 1, y + h - ty - 1, fill_col);
+                if (!band) c.fill(cx, ty + 1, 1, y + h - ty - 1, fill_col);
             }
             c.line(q[0], q[1], sx, sy, col);
         } else c.put(sx, sy, col);
