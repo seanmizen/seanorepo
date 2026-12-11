@@ -374,6 +374,27 @@ pub const Pairing = struct {
         p.phase = .naming;
     }
 
+    /// A reading on the home network from sensor `id`, which is not in
+    /// the store, while the scan runs: the sensor was paired before (with
+    /// this tablet or another one), so its setup network can be off. Its
+    /// webhooks point at this tablet already, so the tablet adopts it: the
+    /// name screen, then Done. The reading is the first reading. The panel
+    /// turns the setup network off at the visit, as after a setup
+    /// (REQ-HOUSE-048). Returns its index. Null when the flow does not
+    /// scan, the sensor is in the store, or the store is full.
+    pub fn adopt(p: *Pairing, id: [sensors.id_len]u8, r: sensors.Reading, ip: []const u8, now_s: i64, store: *sensors.Store) ?usize {
+        if (p.phase != .scanning or store.find(id) != null) return null;
+        const i = store.add(id, store.defaultName(), p.tablet_ip.get()) orelse return null;
+        store.record(i, r, now_s, ip);
+        p.id = id;
+        p.index = i;
+        p.paired_s = now_s;
+        p.changed = true;
+        p.entry = NameEntry.init(store.items[i].name.get());
+        p.phase = .naming;
+        return i;
+    }
+
     pub fn press(p: *Pairing, x: i32, y: i32) void {
         p.down = .{ x, y };
         p.at = .{ x, y };
@@ -643,6 +664,32 @@ test "pairing: found, set up, named, first reading, done" {
     try testing.expect(p.phase == .done);
     p.press(400, 400);
     try testing.expectEqual(Action.done, p.release(400, 400, 12_000, &store));
+}
+
+test "pairing: a reading from a sensor that was paired before: adopted, named, done" {
+    var store: sensors.Store = .{};
+    var f: FakeNet = .{ .scan = scan_none };
+    const id_x = sensors.parseId("0000000000c3").?;
+    var p = Pairing.start(testHome(), "10.0.0.5", 0);
+    p.tick(0, 100, &store, f.net());
+    const i = p.adopt(id_x, .{ .t = 19.5, .h = 51 }, "10.0.0.41", 101, &store).?;
+    try testing.expect(p.phase == .naming and p.changed);
+    try testing.expectEqualStrings("0000000000c3", &store.items[i].id);
+    try testing.expectEqualStrings("10.0.0.5", store.items[i].hook_ip.get());
+    try testing.expectEqualStrings("10.0.0.41", store.items[i].ip.get());
+    // The setup network goes off at the visit, as after a setup.
+    try testing.expect(!store.items[i].ap_off and sensors.needsRebind(&store.items[i], "10.0.0.5"));
+    // Not again, and not on another screen.
+    try testing.expect(p.adopt(id_x, .{}, "10.0.0.41", 102, &store) == null);
+    var q = Pairing.start(testHome(), "10.0.0.5", 0);
+    q.phase = .waiting;
+    try testing.expect(q.adopt(sensors.parseId("0000000000c4").?, .{}, "10.0.0.42", 102, &store) == null);
+    // The reading is the first reading: Save gives Done.
+    p.entry.text.set("Hall");
+    p.press(700, 20);
+    _ = p.release(700, 20, 1000, &store);
+    try testing.expect(p.phase == .done);
+    try testing.expectEqualStrings("Hall", store.items[i].name.get());
 }
 
 test "pairing: the sensor fails to connect: back to the scan, and the try again message" {

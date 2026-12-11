@@ -47,6 +47,13 @@ network. Then the sensor is awake, and the panel sends
 reading. If the home Wi-Fi details were wrong, the setup network is still
 there, and "Add sensor" can find the sensor again.
 
+After Remove, the panel remembers the sensor for 1 h. At its next reading
+in that time, the panel sends `WiFi.SetConfig
+{"config":{"ap":{"enable":true}}}` to the address of the reading, so that
+one press of the button opens the setup network again. A reading from an
+unknown sensor while "Add sensor" scans adopts the sensor: its webhooks
+already point at this tablet (REQ-HOUSE-048).
+
 The id in the URL is a fixed text (from the network name), not the token
 `${config.sys.device.mac}`, so a token that fails cannot break the id.
 

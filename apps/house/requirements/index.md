@@ -52,6 +52,7 @@
 | [`REQ-HOUSE-045`](house.md#req-house-045--cards-that-show-the-same-metric-share-one-y-axis) | Cards that show the same metric share one y axis | active | functional | P1 | sean |
 | [`REQ-HOUSE-046`](house.md#req-house-046--the-sensors-screen-deletes-all-readings-on-the-tablet) | The Sensors screen deletes all readings on the tablet | active | functional | P2 | sean |
 | [`REQ-HOUSE-047`](house.md#req-house-047--a-developer-imports-a-sensor-history-on-the-tablet) | A developer imports a sensor history on the tablet | active | functional | P3 | sean |
+| [`REQ-HOUSE-048`](house.md#req-house-048--a-sensor-that-was-paired-before-can-be-added-again-with-one-press) | A sensor that was paired before can be added again with one press | active | functional | P1 | sean |
 
 ## Dependency graph
 
@@ -104,6 +105,7 @@ graph TD
   REQ_HOUSE_045["REQ-HOUSE-045<br/>Cards that show the same metric share one y axis"]
   REQ_HOUSE_046["REQ-HOUSE-046<br/>The Sensors screen deletes all readings on the tablet"]
   REQ_HOUSE_047["REQ-HOUSE-047<br/>A developer imports a sensor history on the tablet"]
+  REQ_HOUSE_048["REQ-HOUSE-048<br/>A sensor that was paired before can be added again with one press"]
   REQ_NETTHINGS_012["REQ-NETTHINGS-012<br/>The tablet can forget its Wi-Fi network"]
   REQ_NETTHINGS_013["REQ-NETTHINGS-013<br/>Only a signed tag release updates the tablets"]
   REQ_NETTHINGS_018["REQ-NETTHINGS-018<br/>Each update check sends the tablet id and version"]
@@ -153,6 +155,7 @@ graph TD
   REQ_HOUSE_045 -->|refines| REQ_HOUSE_017
   REQ_HOUSE_046 -->|depends-on| REQ_HOUSE_037
   REQ_HOUSE_047 -->|depends-on| REQ_HOUSE_038
+  REQ_HOUSE_048 -->|depends-on| REQ_HOUSE_034
 ```
 
 ## Derived reverse links
@@ -173,7 +176,7 @@ graph TD
 - `REQ-HOUSE-030` — required-by REQ-HOUSE-031
 - `REQ-HOUSE-032` — required-by REQ-HOUSE-034
 - `REQ-HOUSE-033` — required-by REQ-HOUSE-039
-- `REQ-HOUSE-034` — required-by REQ-HOUSE-036, required-by REQ-HOUSE-038
+- `REQ-HOUSE-034` — required-by REQ-HOUSE-036, required-by REQ-HOUSE-038, required-by REQ-HOUSE-048
 - `REQ-HOUSE-037` — required-by REQ-HOUSE-046
 - `REQ-HOUSE-038` — required-by REQ-HOUSE-041, required-by REQ-HOUSE-047
 - `REQ-HOUSE-040` — required-by REQ-HOUSE-041, required-by REQ-HOUSE-042, required-by REQ-HOUSE-043
