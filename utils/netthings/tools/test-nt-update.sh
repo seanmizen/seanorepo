@@ -1,6 +1,7 @@
 #!/bin/bash
 # test-nt-update.sh: test initramfs/nt-update on the PC, with no tablet
-# (REQ-NETTHINGS-014 to REQ-NETTHINGS-018, REQ-NETTHINGS-023).
+# (REQ-NETTHINGS-014 to REQ-NETTHINGS-018, REQ-NETTHINGS-023,
+# REQ-NETTHINGS-027).
 #
 # It runs nt-update with busybox sh in a fake root, with stub NAND
 # functions (files in place of partitions), a local HTTP server for the
@@ -264,9 +265,99 @@ expect "urgent with a bad normal sig: no download" 'NOW=$DAY out check | grep -q
 fresh; URGENT=$T/test.key manifest v0.1.5; echo "v0.1.5" > "$T/root/cfg/update-failed"
 expect "urgent, but it failed its trial before: no write" 'NOW=$DAY out check | grep -q "failed its trial boot before" && no_write'
 
-echo "the time between checks"
-expect "200 waits are each from 3600 to 4200 s" 'for _ in $(seq 200); do nt next-wait; done | awk "\$1 < 3600 || \$1 > 4200 { b = 1 } END { exit b }"'
-expect "the waits are not all the same" '[ "$(for _ in $(seq 50); do nt next-wait; done | sort -u | wc -l)" -gt 10 ]'
+echo "the times of the checks (REQ-NETTHINGS-027)"
+# The slots of id aaaa (0xaaaa = 43690): minute 43690 mod 15 = 10, second
+# 43690 / 15 mod 60 = 32. Of id bbbb (48059): minute 14, second 23.
+fresh
+expect "aaaa after 03:00:00: 03:10:32" '[ "$(nt next-slot "$NIGHT")" = $((NIGHT + 632)) ]'
+expect "aaaa at a slot: the next slot, 15 min later" '[ "$(nt next-slot $((NIGHT + 632)))" = $((NIGHT + 1532)) ]'
+expect "aaaa after 03:55:40: 04:10:32" '[ "$(nt next-slot $((NIGHT + 3340)))" = $((NIGHT + 4232)) ]'
+echo netthings-bbbb > "$T/root/etc/hostname"
+expect "bbbb after 03:00:00: 03:14:23" '[ "$(nt next-slot "$NIGHT")" = $((NIGHT + 863)) ]'
+expect "bbbb at 03:44:23: 03:59:23" '[ "$(nt next-slot $((NIGHT + 2663)))" = $((NIGHT + 3563)) ]'
+echo localhost > "$T/root/etc/hostname"
+expect "no id: 7 min 30 s into each 15 min" '[ "$(nt next-slot "$NIGHT")" = $((NIGHT + 450)) ]'
+
+# The daemon with a fake clock. The sleep program adds its seconds to the
+# file "now", and stops the daemon at the time in "end". At the time in
+# "step-at", the clock moves by "step-by" seconds (as nt-clock can do).
+# The stub nt-clock writes the time of each check to "checks". When the
+# file "clock-at" has N, the stub makes clock-ok at check N. When the file
+# "check-s" has S, each check takes S seconds.
+cat > "$T/bin/fake-sleep" <<SLEEP
+#!$BB sh
+n=\$(cat "$T/now"); m=\$((n + \$1))
+if [ -s "$T/step-at" ] && [ "\$n" -lt "\$(cat "$T/step-at")" ] && [ "\$m" -ge "\$(cat "$T/step-at")" ]; then
+	m=\$((m + \$(cat "$T/step-by"))); rm -f "$T/step-at"
+fi
+echo "\$m" > "$T/now"
+[ "\$m" -lt "\$(cat "$T/end")" ] || kill -TERM \$PPID
+SLEEP
+cat > "$T/bin/fake-clock" <<CLOCK
+#!$BB sh
+cat "$T/now" >> "$T/checks"
+[ -s "$T/check-s" ] && echo \$((\$(cat "$T/now") + \$(cat "$T/check-s"))) > "$T/now"
+[ -s "$T/clock-at" ] && [ "\$($BB wc -l < "$T/checks")" -ge "\$(cat "$T/clock-at")" ] && : > "$T/root/tmp/clock-ok"
+exit 0
+CLOCK
+chmod +x "$T/bin/fake-sleep" "$T/bin/fake-clock"
+# daemon_run START END [ID] [noclock]: run the daemon from START to END
+# (epoch seconds) for the tablet ID (default aaaa).
+daemon_run() {
+	fresh
+	echo "version none" > "$T/srv/api/house/netthings/latest"
+	echo "netthings-${3:-aaaa}" > "$T/root/etc/hostname"
+	: > "$T/root/tmp/hello-ok"
+	[ "${4:-}" = noclock ] && rm -f "$T/root/tmp/clock-ok"
+	echo "$1" > "$T/now"
+	echo "$2" > "$T/end"
+	rm -f "$T/checks"
+	# The fake sleep ends the daemon with SIGTERM. The subshell keeps the
+	# "Terminated" line of bash out of the output.
+	(env -i PATH="$T/bin:/usr/bin:/bin" NT_NOW_FILE="$T/now" NT_SLEEP="$T/bin/fake-sleep" NT_ROOT="$T/root" NT_NAND="$T/nand.sh" \
+		NT_SIG="$T/sig/bin/nt-sig" NT_REBOOT="$T/bin/reboot" NT_CLOCK="$T/bin/fake-clock" "$BB" sh "$N/initramfs/nt-update" daemon >/dev/null 2>&1 || true) 2>/dev/null
+}
+# slots FROM PHASE: 0 when each check from line FROM is at PHASE in its
+# 15 min.
+slots() { tail -n +"$1" "$T/checks" | awk -v p="$2" '($1 - p) % 900 != 0 { b = 1 } END { exit b }'; }
+# gaps: the seconds between the checks after the first, each value once.
+gaps() { tail -n +2 "$T/checks" | awk 'NR > 1 { print $1 - l } { l = $1 }' | sort -un | tr '\n' ' '; }
+# first_after S: the first check at or after S - 60.
+first_after() { awk -v s="$1" '$1 >= s - 60 { print; exit }' "$T/checks"; }
+DAY0=$(utc 2026-12-10T10:00:00Z)
+
+daemon_run "$DAY0" $((DAY0 + 86400))
+expect "aaaa: the first check 2 min after the server answers" '[ "$(head -n 1 "$T/checks")" = $((DAY0 + 120)) ]'
+expect "aaaa: then the slots, from 10:10:32" '[ "$(sed -n 2p "$T/checks")" = $((DAY0 + 632)) ] && slots 2 632'
+expect "aaaa: 24 h gives 96 slot checks, each 900 s apart (no drift)" '[ "$(wc -l < "$T/checks")" = 97 ] && [ "$(gaps)" = "900 " ]'
+daemon_run "$DAY0" $((DAY0 + 4 * 3600)) bbbb
+expect "bbbb: the slots, from 10:14:23, each 900 s apart" '[ "$(sed -n 2p "$T/checks")" = $((DAY0 + 863)) ] && slots 2 863 && [ "$(gaps)" = "900 " ]'
+
+echo $((DAY0 + 3600 + 100)) > "$T/step-at"
+echo 18000 > "$T/step-by"
+daemon_run "$DAY0" $((DAY0 + 10 * 3600))
+expect "a clock step of +5 h: the checks stay at the slots, with no burst" 'slots 2 632 && [ "$(gaps | cut -d" " -f1)" = 900 ]'
+expect "a clock step of +5 h: the next check is at the first slot after the new time" '[ "$(first_after $((DAY0 + 3600 + 100 + 18000)))" = $((DAY0 + 6 * 3600 + 632)) ]'
+echo $((DAY0 + 3600 + 100)) > "$T/step-at"
+echo -10800 > "$T/step-by"
+daemon_run "$DAY0" $((DAY0 + 3 * 3600))
+expect "a clock step of -3 h: the checks stay at the slots" 'slots 2 632'
+expect "a clock step of -3 h: the next check is at the first slot after the new time" 'grep -qx $((DAY0 - 2 * 3600 + 632)) "$T/checks"'
+
+# A check that takes 20 min: the next check is at the first slot after
+# its end, and no check catches up.
+echo 1200 > "$T/check-s"
+daemon_run "$DAY0" $((DAY0 + 6 * 3600))
+rm -f "$T/check-s"
+expect "checks of 20 min: each at a slot, 30 min apart, no burst" 'slots 2 632 && [ "$(gaps)" = "1800 " ]'
+
+# No clock-ok: the boot check, then a check each hour, until a check sets
+# the clock (here the second check). Then the slots.
+echo 2 > "$T/clock-at"
+daemon_run "$DAY0" $((DAY0 + 4 * 3600)) aaaa noclock
+rm -f "$T/clock-at"
+expect "no clock: the boot check at 2 min, then one 1 h later" '[ "$(sed -n 1p "$T/checks")" = $((DAY0 + 120)) ] && [ "$(sed -n 2p "$T/checks")" = $((DAY0 + 120 + 3600)) ]'
+expect "that check sets the clock: then the slots" '[ "$(sed -n 3p "$T/checks")" = $((DAY0 + 3600 + 632)) ] && slots 3 632'
 
 echo "test-nt-update: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ] || { echo "keep: $T"; exit 1; }

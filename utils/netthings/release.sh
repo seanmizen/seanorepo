@@ -20,7 +20,7 @@
 #      kernel.itb and kernel.itb.sig (and kernel.itb.urgent.sig). The
 #      release is not "Latest".
 # house-be gives the newest such release to the tablets
-# (/api/house/netthings/latest). Each tablet checks each hour, and installs
+# (/api/house/netthings/latest). Each tablet checks each 15 min, and installs
 # a release only from 02:00 to 05:00 UK time. It installs an urgent release
 # at the next check.
 #
@@ -98,7 +98,7 @@ say "  build into:     $OUT"
 say "  sign with:      $KEY"
 say "  publish:        tag $TAG on $REMOTE, GitHub Release $TAG (not Latest)"
 if [ -n "$URGENT" ]; then
-	say "  URGENT: each tablet installs it at its next check, within about 70 min, at any time of day."
+	say "  URGENT: each tablet installs it at its next check, within about 25 min, at any time of day."
 else
 	say "  The tablets install it in the next night, from 02:00 to 05:00 UK time."
 fi

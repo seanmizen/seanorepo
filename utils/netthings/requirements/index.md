@@ -31,6 +31,7 @@
 | [`REQ-NETTHINGS-024`](netthings.md#req-netthings-024--a-watchdog-restarts-a-panel-whose-heartbeat-stops) | A watchdog restarts a panel whose heartbeat stops | active | functional | P0 | sean |
 | [`REQ-NETTHINGS-026`](netthings.md#req-netthings-026--the-tablet-counts-the-panel-restarts-since-its-start-in-ram) | The tablet counts the panel restarts since its start, in RAM | active | functional | P2 | sean |
 | [`REQ-NETTHINGS-025`](netthings.md#req-netthings-025--each-update-check-sends-a-health-report) | Each update check sends a health report | active | functional | P2 | sean |
+| [`REQ-NETTHINGS-027`](netthings.md#req-netthings-027--the-tablet-checks-for-an-update-each-15-minutes-at-fixed-times) | The tablet checks for an update each 15 minutes, at fixed times | active | functional | P1 | sean |
 
 ## Dependency graph
 
@@ -63,11 +64,13 @@ graph TD
   REQ_NETTHINGS_024["REQ-NETTHINGS-024<br/>A watchdog restarts a panel whose heartbeat stops"]
   REQ_NETTHINGS_025["REQ-NETTHINGS-025<br/>Each update check sends a health report"]
   REQ_NETTHINGS_026["REQ-NETTHINGS-026<br/>The tablet counts the panel restarts since its start, in RAM"]
+  REQ_NETTHINGS_027["REQ-NETTHINGS-027<br/>The tablet checks for an update each 15 minutes, at fixed times"]
   REQ_NETTHINGS_006 -->|refines| REQ_NETTHINGS_004
   REQ_NETTHINGS_012 -->|refines| REQ_NETTHINGS_001
   REQ_NETTHINGS_013 -->|depends-on| REQ_NETTHINGS_007
   REQ_NETTHINGS_014 -->|refines| REQ_NETTHINGS_013
   REQ_NETTHINGS_015 -->|refines| REQ_NETTHINGS_004
+  REQ_NETTHINGS_015 -->|amended-by| REQ_NETTHINGS_027
   REQ_NETTHINGS_016 -->|refines| REQ_NETTHINGS_004
   REQ_NETTHINGS_017 -->|refines| REQ_NETTHINGS_004
   REQ_NETTHINGS_018 -->|refines| REQ_NETTHINGS_015
@@ -83,6 +86,8 @@ graph TD
   REQ_NETTHINGS_026 -->|depends-on| REQ_NETTHINGS_024
   REQ_NETTHINGS_025 -->|amends| REQ_NETTHINGS_018
   REQ_NETTHINGS_025 -->|depends-on| REQ_NETTHINGS_026
+  REQ_NETTHINGS_027 -->|amends| REQ_NETTHINGS_015
+  REQ_NETTHINGS_027 -->|depends-on| REQ_NETTHINGS_022
 ```
 
 ## Derived reverse links
@@ -97,7 +102,7 @@ graph TD
 - `REQ-NETTHINGS-018` — required-by REQ-HOUSE-028
 - `REQ-NETTHINGS-005` — refined-by REQ-NETTHINGS-020
 - `REQ-NETTHINGS-019` — required-by REQ-HOUSE-034
-- `REQ-NETTHINGS-022` — required-by REQ-NETTHINGS-023
+- `REQ-NETTHINGS-022` — required-by REQ-NETTHINGS-023, required-by REQ-NETTHINGS-027
 - `REQ-NETTHINGS-024` — required-by REQ-NETTHINGS-026
 - `REQ-NETTHINGS-026` — required-by REQ-NETTHINGS-025
 - `REQ-NETTHINGS-025` — required-by REQ-HOUSE-058
