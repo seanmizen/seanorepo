@@ -299,9 +299,16 @@ SSH to it. The tablet gets each new release by itself
 (REQ-NETTHINGS-013 to REQ-NETTHINGS-017, REQ-NETTHINGS-023):
 
 1. After a normal boot of kernel-a, `nt-update daemon` waits for the
-   panel's server to answer. 2 min later it checks, and then it checks
-   again each 1 h plus a random time of up to 10 min. A trial boot does
-   not check.
+   panel's server to answer. 2 min later it checks. Then it checks each
+   15 min at fixed times of the clock (REQ-NETTHINGS-027). The tablet id
+   as a hex number gives the minute (id mod 15) and the second
+   (id / 15 mod 60): for example, a tablet checks at :10:32, :25:32,
+   :40:32 and :55:32 each hour. The daemon calculates the next time from
+   the clock each time and sleeps at most 60 s at once, so the checks do
+   not drift, and a clock step moves them to the next slot with no burst.
+   `nt-update next-slot` shows the next time. Before `nt-clock` sets the
+   clock (`/tmp/clock-ok`), the daemon checks each 1 h, and each check
+   runs `nt-clock`. A trial boot does not check.
 2. A check is one GET of `<panel-url>/api/house/netthings/latest?format=text`.
    house-be gives the newest `netthings-vX.Y.Z` GitHub Release
    (REQ-HOUSE-025). The check sends `&id=<id>&version=<version>`, so the
@@ -339,8 +346,8 @@ An install restarts the tablet, so a tablet installs a release only from
 02:00 to 05:00 UK time (REQ-NETTHINGS-023). The image has no time zone
 data: `nt-update` calculates GMT, or BST from 01:00 UTC on the last
 Sunday of March to 01:00 UTC on the last Sunday of October
-(`nt-update uk-hour` shows the UK hour). With hourly checks, each night
-has at least 2 checks in the window.
+(`nt-update uk-hour` shows the UK hour). With a check each 15 min, each
+night has 12 checks in the window.
 
 The tablet installs at night only when `nt-clock` got a good `Date`
 header in this start: `nt-clock` writes `/tmp/clock-ok`. With no such

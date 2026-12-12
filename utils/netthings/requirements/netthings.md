@@ -275,7 +275,9 @@ settings on its NAND. One script installs a tablet from a PC.
 - **Verification:**
   - Test — `utils/netthings/tools/test-nt-update.sh` (an older or the same version, a trial boot, `/cfg/update-off`, no `/cfg`: no write)
   - Inspection — `utils/netthings/initramfs/init`
-- **Relations:** refines REQ-NETTHINGS-004
+- **Relations:**
+  - refines REQ-NETTHINGS-004
+  - amended-by REQ-NETTHINGS-027
 
 ## REQ-NETTHINGS-016 — A failed update leaves kernel-a, and the tablet does not try it again
 
@@ -542,3 +544,39 @@ settings on its NAND. One script installs a tablet from a PC.
 - **Relations:**
   - amends REQ-NETTHINGS-018
   - depends-on REQ-NETTHINGS-026
+
+## REQ-NETTHINGS-027 — The tablet checks for an update each 15 minutes, at fixed times
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1388
+- **Type:** functional
+- **Priority:** P1
+- **Statement:** While `/tmp/clock-ok` exists, `nt-update daemon` shall
+  check for an update at the fixed times of the clock that are
+  `<minute>:<second>` past each quarter of an hour. The minute is the tablet
+  id as a hex number, mod 15, and the second is the id / 15, mod 60. The
+  daemon calculates the next time from the clock before each wait and
+  sleeps at most 60 s at once. A clock step of more than 60 s moves the
+  next check to the first slot after the new time, with no check for the
+  missed slots. Before the clock is set, the daemon checks 2 minutes
+  after the server answers, then each 1 h, until a check sets the clock.
+- **Rationale:** Before, the daemon slept 1 h plus a random time of up to
+  10 min after each check, so the check time drifted later with each
+  check. Fixed times are easy to read on the devices page, and each 15
+  minutes gets an urgent release to the tablets in about 25 minutes
+  (house-be keeps the GitHub answer for 10 minutes). A check is one small
+  GET. The id spreads the tablets over the 15 minutes. The daemon never
+  adds sleeps together, so it does not drift. `nt-clock` can step the
+  clock, so the daemon sleeps in short naps and calculates again. A check
+  that ends after the next slot does not start a second check: the
+  daemon runs one check at a time, and the lock stops a check over SSH at
+  the same time. The night window (REQ-NETTHINGS-023) does not change:
+  it has 12 checks each night.
+- **Verification:** Test — `utils/netthings/tools/test-nt-update.sh`
+  (the times of the checks: the slots of 2 ids, 24 h with no drift, a
+  clock step forward and back, a long check, the boot check before the
+  clock is set)
+- **Relations:**
+  - amends REQ-NETTHINGS-015
+  - depends-on REQ-NETTHINGS-022

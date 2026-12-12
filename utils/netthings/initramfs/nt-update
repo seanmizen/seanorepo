@@ -5,7 +5,7 @@
 #   nt-update daemon    init runs it after a normal boot of kernel-a. It
 #                       records the result of the last update, then checks
 #                       for an update 2 min after the server answers, and
-#                       then each 1 h plus a random time of up to 10 min.
+#                       then each 15 min at fixed times (REQ-NETTHINGS-027).
 #   nt-update check     one check now. It installs only in the night
 #                       window, as the daemon does.
 #   nt-update check now one check now that installs at any time (over SSH)
@@ -28,8 +28,9 @@
 # nt-clock set the clock from the network in this start (/tmp/clock-ok).
 # Outside the window, a release waits. Each check gets the manifest again,
 # so the tablet installs the newest release at that time. An urgent
-# release installs at the next check, at any time. The manifest line
-# "urgent-sig" is the signature of the statement plus the line "urgent 1".
+# release installs at the next check (at most 15 min later), at any
+# time. The manifest line "urgent-sig" is the signature of the statement
+# plus the line "urgent 1".
 # A tablet without it, or with a bad one, waits for the night.
 #
 # The file /cfg/update-off stops all updates on this tablet.
@@ -37,12 +38,14 @@
 # NT_ROOT is a prefix for each path, NT_NAND the NAND functions, NT_SIG the
 # signature program, NT_REBOOT the restart command, and NT_CLOCK the clock
 # program (nt-clock). NT_NOW is the time in epoch seconds, in place of the
-# clock. The PC test (tools/test-nt-update.sh) sets them.
+# clock. NT_NOW_FILE is a file with the time, and NT_SLEEP the sleep
+# program: the test of the daemon moves a fake clock with them. The PC test (tools/test-nt-update.sh) sets them.
 R=${NT_ROOT:-}
 NAND=${NT_NAND:-/bin/nt-nand}
 SIG=${NT_SIG:-/bin/nt-sig}
 REBOOT=${NT_REBOOT:-reboot}
 CLOCK=${NT_CLOCK:-/bin/nt-clock}
+SLEEP=${NT_SLEEP:-sleep}
 KEY=$R/etc/netthings-update.pub
 CFG=$R/cfg
 FAILED=$CFG/update-failed
@@ -55,9 +58,13 @@ STATE=$R/tmp/nt-update.state
 CLOCK_OK=$R/tmp/clock-ok
 # The largest image: the size of the kernel-b partition (nt-nand).
 MAX_SIZE=33554432
-# 1 h between checks, plus a random time of up to 10 min.
-EVERY_S=3600
-JITTER_S=600
+# The daemon checks each 15 min, at a fixed offset in each 15 min that
+# comes from the tablet id (REQ-NETTHINGS-027).
+EVERY_S=900
+# Before the clock is set (no /tmp/clock-ok): a check each 1 h of uptime.
+NO_CLOCK_EVERY_S=3600
+# The longest sleep. A short sleep notices a clock step soon.
+NAP_S=60
 # The night window, in UK local hours: from 02:00 to 05:00.
 NIGHT_FROM_H=2
 NIGHT_TO_H=5
@@ -141,7 +148,9 @@ field() { sed -n "s/^$1 //p" "$WORK/manifest" | head -n 1; }
 statement() { printf 'netthings-update 1\nversion %s\nsize %s\nsha256 %s\n' "$1" "$2" "$3"; }
 
 # now_s: the time in epoch seconds (UTC).
-now_s() { echo "${NT_NOW:-$(date -u +%s)}"; }
+now_s() {
+	if [ -n "${NT_NOW_FILE:-}" ]; then cat "$NT_NOW_FILE"; else echo "${NT_NOW:-$(date -u +%s)}"; fi
+}
 
 # days_of Y M D: the days from 1970-01-01 to the date Y-M-D (UTC). The
 # image has no time zone data, so this script calculates the UK time.
@@ -360,22 +369,75 @@ status() {
 	echo "last: $(cat "$STATE" 2>/dev/null)"
 }
 
-# random N: a random number from 0 to N.
-random() { echo $(($(hexdump -n 2 -e '1/2 "%u"' /dev/urandom) % ($1 + 1))); }
+# slot_phase: the place of this tablet's checks in each 15 min, in seconds
+# (REQ-NETTHINGS-027). The id as a hex number gives the minute (id mod
+# 15) and the second (id / 15 mod 60). So the tablets do not all check at
+# the same second. A tablet with no id uses 7 min 30 s.
+slot_phase() {
+	sp_id=$(tablet_id)
+	[ -n "$sp_id" ] || { echo 450; return; }
+	sp_n=$((0x$sp_id))
+	echo $((sp_n % 15 * 60 + sp_n / 15 % 60))
+}
 
-# next_wait: the seconds to the next check, from EVERY_S to
-# EVERY_S + JITTER_S.
-next_wait() { echo $((EVERY_S + $(random $JITTER_S))); }
+# next_slot S: the first slot after the epoch seconds S. The slots are
+# at phase, phase + 900, ... in each hour of the clock. The daemon
+# calculates the slot from the clock each time, so the checks do not
+# drift.
+next_slot() {
+	ns_p=$(slot_phase)
+	echo $(($1 - ($1 - ns_p) % EVERY_S + EVERY_S))
+}
+
+# wait_slot: sleep to the next slot, in naps of at most NAP_S. A clock
+# step forward of more than a nap moves the wait to the slot after the
+# new time, with no check: so a step gives no burst of checks. A step
+# back moves the wait to the first slot after the new time.
+wait_slot() {
+	ws_next=$(next_slot "$(now_s)")
+	while true; do
+		ws_now=$(now_s)
+		if [ "$ws_now" -ge "$ws_next" ]; then
+			[ $((ws_now - ws_next)) -le "$NAP_S" ] && return 0
+			say "the clock moved forward: the next check is at the next slot"
+			ws_next=$(next_slot "$ws_now")
+		elif [ $((ws_next - ws_now)) -gt "$EVERY_S" ]; then
+			say "the clock moved back: the next check is at the next slot"
+			ws_next=$(next_slot "$ws_now")
+		fi
+		ws_left=$((ws_next - ws_now))
+		[ "$ws_left" -le "$NAP_S" ] || ws_left=$NAP_S
+		"$SLEEP" "$ws_left"
+	done
+}
+
+# wait_clock: before the clock is set, wait for /tmp/clock-ok, at most
+# NO_CLOCK_EVERY_S. It counts its naps: a sleep does not change when the
+# clock steps. 0 when the clock is set.
+wait_clock() {
+	wc_s=0
+	while [ ! -f "$CLOCK_OK" ]; do
+		[ "$wc_s" -lt "$NO_CLOCK_EVERY_S" ] || return 1
+		"$SLEEP" "$NAP_S"
+		wc_s=$((wc_s + NAP_S))
+	done
+	return 0
+}
 
 daemon() {
 	nand_boot || exit 0
 	record
 	# The first check: after the server answers and the boot ends.
-	while [ ! -f "$R/tmp/hello-ok" ]; do sleep 30; done
-	sleep 120
+	while [ ! -f "$R/tmp/hello-ok" ]; do "$SLEEP" 30; done
+	"$SLEEP" 120
+	check
 	while true; do
+		# A check runs nt-clock, so a check each hour of uptime can set
+		# the clock. Then the fixed slots start.
+		if [ -f "$CLOCK_OK" ] || wait_clock; then
+			wait_slot
+		fi
 		check
-		sleep "$(next_wait)"
 	done
 }
 
@@ -389,6 +451,6 @@ selftest) selftest ;;
 status) status ;;
 record) record ;;
 uk-hour) uk_hour "${2:-$(now_s)}" ;;
-next-wait) next_wait ;;
-*) echo "usage: nt-update daemon|check [now]|selftest|status|uk-hour [SECONDS]|next-wait" >&2; exit 2 ;;
+next-slot) next_slot "${2:-$(now_s)}" ;;
+*) echo "usage: nt-update daemon|check [now]|selftest|status|uk-hour [SECONDS]|next-slot [SECONDS]" >&2; exit 2 ;;
 esac

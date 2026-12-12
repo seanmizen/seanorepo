@@ -124,10 +124,10 @@ const Tablets = () => {
       </Typography>
       <Typography variant="body2" color="text.secondary" gutterBottom>
         Each netthings tablet that checked for an update, with or without a
-        token. A tablet checks at the start and then each 6 to 7 hours. "Up",
-        "Panel restarts" and "Last restart" are from the last check: the time
-        since the tablet started, the restarts of the screen program since then,
-        and the reason of the last one.
+        token. A tablet checks 2 minutes after its start and then each 15
+        minutes. "Up", "Panel restarts" and "Last restart" are from the last
+        check: the time since the tablet started, the restarts of the screen
+        program since then, and the reason of the last one.
       </Typography>
       {error && (
         <Alert severity="error" sx={{ mb: 2 }}>
