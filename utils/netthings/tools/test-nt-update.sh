@@ -193,6 +193,19 @@ fresh; manifest v0.1.4; echo "netthings v0.1.4+1&x=y 2026" > "$T/root/etc/netthi
 nt check >/dev/null || true
 expect "a version with other characters: they are not sent" 'grep -q "GET /api/house/netthings/latest?format=text&id=aaaa&version=v0.1.4%2B1xy " "$T/http.log"'
 
+echo "health report (REQ-NETTHINGS-025)"
+fresh; manifest v0.1.4; echo "93784.52 180000.10" > "$T/root/proc/uptime"; : > "$T/http.log"
+nt check >/dev/null || true
+expect "no panel restart: the uptime and pr=0, no why" 'grep -q "GET /api/house/netthings/latest?format=text&id=aaaa&version=v0.1.4%2B1&up=93784&pr=0 " "$T/http.log"'
+fresh; manifest v0.1.4; echo "93784.52 180000.10" > "$T/root/proc/uptime"
+echo 3 > "$T/root/tmp/panel-restarts"; echo hang-fetch-dashboard > "$T/root/tmp/panel-last-restart"; : > "$T/http.log"
+nt check >/dev/null || true
+expect "3 restarts: the count and the last reason" 'grep -q "&up=93784&pr=3&why=hang-fetch-dashboard " "$T/http.log"'
+fresh; manifest v0.1.4; echo "60.00 60.00" > "$T/root/proc/uptime"
+echo "2x" > "$T/root/tmp/panel-restarts"; echo "Hang &x=y $(printf "a%.0s" $(seq 60))" > "$T/root/tmp/panel-last-restart"; : > "$T/http.log"
+nt check >/dev/null || true
+expect "a bad count is 0, and a reason has only [a-z0-9_-], 40 at most" "grep -q \"&up=60&pr=0&why=angxy$(printf "a%.0s" $(seq 35)) \" \"\$T/http.log\""
+
 echo "UK time (REQ-NETTHINGS-023)"
 # uk_is UTC HOUR: nt-update gives the UK hour HOUR at the UTC time.
 uk_is() { [ "$(nt uk-hour "$(utc "$1")")" = "$2" ]; }

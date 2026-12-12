@@ -308,10 +308,10 @@ if [ -x /bin/house-panel ]; then
 	echo 0 > /sys/class/vtconsole/vtcon1/bind 2>/dev/null
 	echo 1 > /proc/sys/kernel/printk
 	log "starting house-panel"
-	( while true; do
-		/bin/house-panel --base "$(cat /etc/panel-url)" --token-file /cfg/panel-token >> /tmp/panel.log 2>&1
-		sleep 2
-	done ) &
+	# nt-panel starts the panel again after each exit, and its watchdog
+	# stops a panel whose heartbeat stops (REQ-NETTHINGS-024).
+	nt-panel run /bin/house-panel --base "$(cat /etc/panel-url)" --token-file /cfg/panel-token &
+	nt-panel watch house-panel &
 else
 	# No panel in this image: a shell on the screen.
 	log "no house-panel: shell on tty1"

@@ -33,6 +33,8 @@ same `view.zig` as WebAssembly, so both show the same pixels.
 | `src/energy_screen.zig` | The Energy screen: add and remove a Bright account. |
 | `src/sensor_guide_art.*` | The frames of the guide, made by `tools/svg2zig.mjs` from `art/`. Do not edit. |
 | `src/main.zig` | The tablet: fetch, framebuffer, touch, the main loop. |
+| `src/netcall.zig` | The time limit of each HTTP call (20 s), and the fake servers that test it. |
+| `src/heartbeat.zig` | The heartbeat line for the panel watchdog. |
 | `src/wasm.zig` | The web page: the view as WebAssembly exports. |
 | `tools/gzip.zig` | Makes the gzip of the wasm that the tablet binary embeds. |
 
@@ -49,7 +51,7 @@ Zig 0.17.0 (`build.zig.zon`).
 zig build                                  # zig-out/bin/house-panel (this machine)
 zig build -Dtarget=arm-linux-musleabihf -Dcpu=cortex_a7 -Doptimize=small   # the tablet
 zig build wasm -Doptimize=small            # zig-out/web/house-panel.wasm
-zig build test                             # the tests of view, setup, menu, pong, snake, flags, sensor_guide, brightness, the sensors, the sensor year, qr, phone, history, web and energy
+zig build test                             # the tests of view, setup, menu, pong, snake, flags, sensor_guide, brightness, the sensors, the sensor year, qr, phone, history, web, energy, netcall and heartbeat
 zig-out/bin/house-panel --png out.png --url http://127.0.0.1:4131/api/house/public
 zig-out/bin/house-panel --png out.png --auto --page 2 --url ...  # the auto button on, the third metric
 zig-out/bin/house-panel --png out.png --version v0.1.0 --url ...  # the version line under the status
@@ -88,6 +90,33 @@ On a tablet the panel reads the version from `/etc/netthings-version`
 (REQ-HOUSE-018). The WASM view shows no version line. The cog at the right
 end of the header opens the settings menu on the tablet (REQ-HOUSE-019).
 A long press (2 s) on the status corner opens it too.
+
+## Time limits and the heartbeat
+
+Each HTTP call of the panel stops after 20 s with `error.Timeout`: the
+dashboard, the flags, the hello and the Glow requests (REQ-HOUSE-056).
+The limit is for the DNS look-up, the connect, the TLS handshake, the
+send and the receive together. `std.http.Client` has no limit, and a
+half-open connection once stopped a tablet's screen for a night.
+
+`src/netcall.zig` runs the call as a std.Io task beside a timer task.
+When the timer ends first, it cancels the call: std.Io.Threaded sends a
+signal to the thread of the call, and the blocked syscall stops. The
+next call makes a new connection. Why not SO_RCVTIMEO: the client makes
+the socket and does the TLS handshake in one call, so the panel cannot
+set the option first, and the std.Io read treats EAGAIN as a programmer
+bug. `netcall.zig` has its own copy of `std.http.Client.fetch`, because
+the std copy uses `bodyErr().?`, which is null after a connection error
+in the body (a panic, or undefined behavior in ReleaseSmall).
+
+The calls stay on the main loop, so a stalled call stops the drawing
+for at most about 20 s, and the status then shows "stale". The panel
+also writes a heartbeat to `/tmp/panel-alive` (`--heartbeat-file`):
+`<pid> <counter> <step>`. The counter goes up each second on each screen.
+Before each call, the step is the call (`fetch-dashboard`, `fetch-flags`,
+`hello`). The watchdog of the tablet (`utils/netthings/initramfs/nt-panel`)
+stops a panel whose counter does not change for 60 s (REQ-HOUSE-057,
+REQ-NETTHINGS-024).
 
 ## Graphs
 

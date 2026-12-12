@@ -60,6 +60,10 @@
 | [`REQ-HOUSE-053`](house.md#req-house-053--the-energy-card-shows-48-h-7-days-or-30-days) | The Energy card shows 48 h, 7 days or 30 days | active | functional | P2 | sean |
 | [`REQ-HOUSE-054`](house.md#req-house-054--the-tablet-keeps-one-year-of-hourly-sensor-readings) | The tablet keeps one year of hourly sensor readings | active | constraint | P2 | sean |
 | [`REQ-HOUSE-055`](house.md#req-house-055--the-sensor-cards-show-48-h-7-days-or-30-days) | The sensor cards show 48 h, 7 days or 30 days | active | functional | P2 | sean |
+| [`REQ-HOUSE-056`](house.md#req-house-056--each-http-call-of-the-panel-stops-after-20-s) | Each HTTP call of the panel stops after 20 s | active | functional | P0 | sean |
+| [`REQ-HOUSE-057`](house.md#req-house-057--the-panel-writes-a-heartbeat-with-a-counter-and-its-step) | The panel writes a heartbeat with a counter and its step | active | functional | P0 | sean |
+| [`REQ-HOUSE-058`](house.md#req-house-058--the-tablet-register-keeps-the-newest-health-report) | The tablet register keeps the newest health report | active | functional | P2 | sean |
+| [`REQ-HOUSE-059`](house.md#req-house-059--the-devices-page-shows-the-health-of-each-tablet) | The devices page shows the health of each tablet | active | functional | P2 | sean |
 
 ## Dependency graph
 
@@ -120,10 +124,15 @@ graph TD
   REQ_HOUSE_053["REQ-HOUSE-053<br/>The Energy card shows 48 h, 7 days or 30 days"]
   REQ_HOUSE_054["REQ-HOUSE-054<br/>The tablet keeps one year of hourly sensor readings"]
   REQ_HOUSE_055["REQ-HOUSE-055<br/>The sensor cards show 48 h, 7 days or 30 days"]
+  REQ_HOUSE_056["REQ-HOUSE-056<br/>Each HTTP call of the panel stops after 20 s"]
+  REQ_HOUSE_057["REQ-HOUSE-057<br/>The panel writes a heartbeat with a counter and its step"]
+  REQ_HOUSE_058["REQ-HOUSE-058<br/>The tablet register keeps the newest health report"]
+  REQ_HOUSE_059["REQ-HOUSE-059<br/>The devices page shows the health of each tablet"]
   REQ_NETTHINGS_012["REQ-NETTHINGS-012<br/>The tablet can forget its Wi-Fi network"]
   REQ_NETTHINGS_013["REQ-NETTHINGS-013<br/>Only a signed tag release updates the tablets"]
   REQ_NETTHINGS_018["REQ-NETTHINGS-018<br/>Each update check sends the tablet id and version"]
   REQ_NETTHINGS_019["REQ-NETTHINGS-019<br/>The image joins a sensor's setup network and comes back"]
+  REQ_NETTHINGS_025["REQ-NETTHINGS-025<br/>Each update check sends a health report"]
   REQ_HOUSE_003 -->|depends-on| REQ_HOUSE_002
   REQ_HOUSE_006 -->|depends-on| REQ_HOUSE_004
   REQ_HOUSE_011 -->|amended-by| REQ_HOUSE_013
@@ -182,6 +191,11 @@ graph TD
   REQ_HOUSE_054 -->|depends-on| REQ_HOUSE_034
   REQ_HOUSE_055 -->|depends-on| REQ_HOUSE_054
   REQ_HOUSE_055 -->|amends| REQ_HOUSE_053
+  REQ_HOUSE_056 -->|refines| REQ_HOUSE_027
+  REQ_HOUSE_056 -->|refines| REQ_HOUSE_052
+  REQ_HOUSE_058 -->|refines| REQ_HOUSE_028
+  REQ_HOUSE_058 -->|depends-on| REQ_NETTHINGS_025
+  REQ_HOUSE_059 -->|depends-on| REQ_HOUSE_058
 ```
 
 ## Derived reverse links
@@ -197,7 +211,8 @@ graph TD
 - `REQ-HOUSE-022` — required-by REQ-HOUSE-023
 - `REQ-HOUSE-025` — required-by REQ-HOUSE-026
 - `REQ-HOUSE-026` — refined-by REQ-HOUSE-028
-- `REQ-HOUSE-028` — required-by REQ-HOUSE-029
+- `REQ-HOUSE-027` — refined-by REQ-HOUSE-056
+- `REQ-HOUSE-028` — required-by REQ-HOUSE-029, refined-by REQ-HOUSE-058
 - `REQ-HOUSE-029` — required-by REQ-HOUSE-030
 - `REQ-HOUSE-030` — required-by REQ-HOUSE-031
 - `REQ-HOUSE-032` — required-by REQ-HOUSE-034
@@ -207,4 +222,7 @@ graph TD
 - `REQ-HOUSE-038` — required-by REQ-HOUSE-041, required-by REQ-HOUSE-047, required-by REQ-HOUSE-054
 - `REQ-HOUSE-040` — required-by REQ-HOUSE-041, required-by REQ-HOUSE-042, required-by REQ-HOUSE-043
 - `REQ-HOUSE-049` — required-by REQ-HOUSE-051, required-by REQ-HOUSE-052, required-by REQ-HOUSE-053
+- `REQ-HOUSE-052` — refined-by REQ-HOUSE-056
 - `REQ-HOUSE-054` — required-by REQ-HOUSE-041, required-by REQ-HOUSE-055
+- `REQ-HOUSE-057` — required-by REQ-NETTHINGS-024
+- `REQ-HOUSE-058` — required-by REQ-HOUSE-059

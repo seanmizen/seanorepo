@@ -976,6 +976,7 @@ describe('the netthings tablet register (REQ-HOUSE-028)', () => {
         version: 'v0.1.5',
         label: '',
         flags: [],
+        health: null,
       },
       {
         id: 'bbbb',
@@ -984,6 +985,7 @@ describe('the netthings tablet register (REQ-HOUSE-028)', () => {
         version: 'v0.1.5',
         label: '',
         flags: [],
+        health: null,
       },
     ]);
     // No column and no value holds the address.
@@ -1017,6 +1019,104 @@ describe('the netthings tablet register (REQ-HOUSE-028)', () => {
     const [t] = await tabletsOf(app);
     expect(t.version).toBe('v0.1.4');
     expect(t.lastSeen).toBe(T0 + TOUCH_EVERY_MS + 1);
+  });
+
+  test('the health report of a check-in is kept: uptime, panel restarts, last reason (REQ-HOUSE-058)', async () => {
+    const clock = { t: T0 };
+    const { app } = netthingsApp([ghRelease('netthings-v0.1.5')], clock);
+    const check = (q: string) =>
+      app.inject({ url: `/api/house/netthings/latest?format=text${q}` });
+    await check(
+      '&id=aaaa&version=v0.1.5&up=93784&pr=3&why=hang-fetch-dashboard',
+    );
+    expect((await tabletsOf(app))[0].health).toEqual({
+      uptimeS: 93784,
+      panelRestarts: 3,
+      lastRestartReason: 'hang-fetch-dashboard',
+    });
+    // The next report: no restart since the start. The old reason goes.
+    clock.t += 15 * 60_000;
+    await check('&id=aaaa&version=v0.1.5&up=120&pr=0');
+    expect((await tabletsOf(app))[0].health).toEqual({
+      uptimeS: 120,
+      panelRestarts: 0,
+      lastRestartReason: null,
+    });
+    // A check-in with no report (an older image) keeps the last report.
+    clock.t += 15 * 60_000;
+    await check('&id=aaaa&version=v0.1.5');
+    expect((await tabletsOf(app))[0].health?.uptimeS).toBe(120);
+  });
+
+  test('a bad health report is not kept, a bad reason is dropped (REQ-HOUSE-058)', async () => {
+    const clock = { t: T0 };
+    const { app } = netthingsApp([ghRelease('netthings-v0.1.5')], clock);
+    const check = (q: string) =>
+      app.inject({ url: `/api/house/netthings/latest?format=text${q}` });
+    for (const q of [
+      '&up=-1&pr=0',
+      '&up=1.5&pr=0',
+      '&up=abc&pr=0',
+      '&up=99999999999&pr=0',
+      '&up=10&pr=-2',
+      '&up=10',
+      '&pr=1',
+      '&up=10&pr=10000000',
+    ]) {
+      clock.t += 15 * 60_000;
+      await check(`&id=aaaa${q}`);
+      expect((await tabletsOf(app))[0].health).toBeNull();
+    }
+    for (const why of [
+      'Hang',
+      'a'.repeat(41),
+      'x%26y%3Dz',
+      '<script>',
+      '%E2%9C%93',
+      '',
+    ]) {
+      clock.t += 15 * 60_000;
+      await check(`&id=aaaa&up=10&pr=1&why=${why}`);
+      expect((await tabletsOf(app))[0].health).toEqual({
+        uptimeS: 10,
+        panelRestarts: 1,
+        lastRestartReason: null,
+      });
+    }
+  });
+
+  test('a register of an older release gets the health columns, and its rows stay (REQ-HOUSE-058)', () => {
+    const db = openDatabase(':memory:');
+    db.run(`CREATE TABLE netthings_tablets (
+      id TEXT PRIMARY KEY, first_seen INTEGER NOT NULL,
+      last_seen INTEGER NOT NULL, version TEXT,
+      label TEXT NOT NULL DEFAULT '', flags TEXT NOT NULL DEFAULT '[]')`);
+    db.run(
+      "INSERT INTO netthings_tablets VALUES ('aaaa', 1, 2, 'v0.1.4', 'Hall', '[\"show-id\"]')",
+    );
+    const store = createTabletStore(db);
+    // Twice: the second start adds no column.
+    createTabletStore(db);
+    expect(store.get('aaaa')).toEqual({
+      id: 'aaaa',
+      firstSeen: 1,
+      lastSeen: 2,
+      version: 'v0.1.4',
+      label: 'Hall',
+      flags: ['show-id'],
+      health: null,
+    });
+    store.checkIn('aaaa', 'v0.1.5', T0, {
+      uptimeS: 5,
+      panelRestarts: 1,
+      lastRestartReason: 'exit-1',
+    });
+    expect(store.get('aaaa')?.health).toEqual({
+      uptimeS: 5,
+      panelRestarts: 1,
+      lastRestartReason: 'exit-1',
+    });
+    expect(store.get('aaaa')?.label).toBe('Hall');
   });
 
   test('a check-in is kept when the release source is not set', async () => {

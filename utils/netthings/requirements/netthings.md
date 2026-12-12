@@ -335,7 +335,9 @@ settings on its NAND. One script installs a tablet from a PC.
   (REQ-HOUSE-030).
 - **Verification:** Test — `utils/netthings/tools/test-nt-update.sh`
   (check-in)
-- **Relations:** refines REQ-NETTHINGS-015
+- **Relations:**
+  - refines REQ-NETTHINGS-015
+  - amended-by REQ-NETTHINGS-025
 
 ## REQ-NETTHINGS-005 — Each tablet answers mDNS for its name, with a static responder
 
@@ -477,3 +479,66 @@ settings on its NAND. One script installs a tablet from a PC.
 - **Relations:**
   - refines REQ-NETTHINGS-015
   - depends-on REQ-NETTHINGS-022
+
+## REQ-NETTHINGS-024 — A watchdog restarts a panel whose heartbeat stops
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1387
+- **Type:** functional
+- **Priority:** P0
+- **Statement:** When the pid and the counter of `/tmp/panel-alive`
+  (REQ-HOUSE-057) are the same for 6 reads in sequence, 10 s apart, the
+  panel watchdog (`nt-panel watch`) shall send SIGKILL to the panel, and
+  write one log line with the time and the last step. `nt-panel run`
+  starts the panel again 2 s after each exit.
+- **Rationale:** A tablet froze for a night with a panel that ran but did
+  not draw, and did not exit, so init did not start it again. The
+  hardware watchdog stops only a kernel lockup. The watchdog counts its
+  own reads and never uses the clock time, because `nt-clock` can move
+  the clock by hours. A line of an other pid means that the panel
+  stopped before its first heartbeat: the step is `start`.
+- **Verification:**
+  - Test — `utils/netthings/tools/test-nt-panel.sh`
+  - Inspection — `utils/netthings/initramfs/init` (`nt-panel run` and `nt-panel watch`)
+- **Relations:** depends-on REQ-HOUSE-057
+
+## REQ-NETTHINGS-026 — The tablet counts the panel restarts since its start, in RAM
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1387
+- **Type:** functional
+- **Priority:** P2
+- **Statement:** After each exit of the panel, `nt-panel run` shall add
+  1 to `/tmp/panel-restarts`, and write the reason to
+  `/tmp/panel-last-restart`: `hang-<step>` after a stop by the watchdog,
+  `signal-<number>` after a signal, else `exit-<code>`.
+- **Rationale:** The health report (REQ-NETTHINGS-025) sends the count
+  and the reason. The files are in RAM only: a reboot clears them, and
+  the UBI flash gets no write.
+- **Verification:** Test — `utils/netthings/tools/test-nt-panel.sh`
+- **Relations:** depends-on REQ-NETTHINGS-024
+
+## REQ-NETTHINGS-025 — Each update check sends a health report
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1387
+- **Type:** functional
+- **Priority:** P2
+- **Statement:** When `nt-update` checks for an update and
+  `/proc/uptime` has a value, it shall add
+  `&up=<seconds since the start>&pr=<panel restarts since the start>`
+  to the check-in, and `&why=<reason>` when there was a restart. The
+  reason has only `a-z`, `0-9`, `_` and `-`, at most 40 characters.
+  `nt-update` sends a count that is not a number as 0.
+- **Rationale:** The register (REQ-HOUSE-058) shows Sean a tablet that
+  restarts its screen, with no visit to the flat. The values are not
+  secret and contain no address. The privacy text "software updates"
+  covers them.
+- **Verification:** Test — `utils/netthings/tools/test-nt-update.sh`
+  (health report)
+- **Relations:**
+  - amends REQ-NETTHINGS-018
+  - depends-on REQ-NETTHINGS-026
