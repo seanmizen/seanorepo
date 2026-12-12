@@ -28,11 +28,15 @@
 | [`REQ-NETTHINGS-021`](netthings.md#req-netthings-021--the-tablet-keeps-the-log-of-its-last-start-up-in-cfg) | The tablet keeps the log of its last start-up in /cfg | active | functional | P2 | sean |
 | [`REQ-NETTHINGS-022`](netthings.md#req-netthings-022--the-tablet-sets-its-clock-from-a-date-header-when-it-is-more-than-60-s-off) | The tablet sets its clock from a Date header when it is more than 60 s off | active | functional | P2 | sean |
 | [`REQ-NETTHINGS-023`](netthings.md#req-netthings-023--the-tablet-installs-an-update-only-at-night-unless-the-release-is-urgent) | The tablet installs an update only at night, unless the release is urgent | active | functional | P2 | sean |
+| [`REQ-NETTHINGS-024`](netthings.md#req-netthings-024--a-watchdog-restarts-a-panel-whose-heartbeat-stops) | A watchdog restarts a panel whose heartbeat stops | active | functional | P0 | sean |
+| [`REQ-NETTHINGS-026`](netthings.md#req-netthings-026--the-tablet-counts-the-panel-restarts-since-its-start-in-ram) | The tablet counts the panel restarts since its start, in RAM | active | functional | P2 | sean |
+| [`REQ-NETTHINGS-025`](netthings.md#req-netthings-025--each-update-check-sends-a-health-report) | Each update check sends a health report | active | functional | P2 | sean |
 
 ## Dependency graph
 
 ```mermaid
 graph TD
+  REQ_HOUSE_057["REQ-HOUSE-057<br/>The panel writes a heartbeat with a counter and its step"]
   REQ_NETTHINGS_001["REQ-NETTHINGS-001<br/>A generic image, with the settings on the NAND"]
   REQ_NETTHINGS_002["REQ-NETTHINGS-002<br/>One script installs a tablet, and checks each write"]
   REQ_NETTHINGS_003["REQ-NETTHINGS-003<br/>Each tablet has its own name and its own host key"]
@@ -56,6 +60,9 @@ graph TD
   REQ_NETTHINGS_021["REQ-NETTHINGS-021<br/>The tablet keeps the log of its last start-up in /cfg"]
   REQ_NETTHINGS_022["REQ-NETTHINGS-022<br/>The tablet sets its clock from a Date header when it is more than 60 s off"]
   REQ_NETTHINGS_023["REQ-NETTHINGS-023<br/>The tablet installs an update only at night, unless the release is urgent"]
+  REQ_NETTHINGS_024["REQ-NETTHINGS-024<br/>A watchdog restarts a panel whose heartbeat stops"]
+  REQ_NETTHINGS_025["REQ-NETTHINGS-025<br/>Each update check sends a health report"]
+  REQ_NETTHINGS_026["REQ-NETTHINGS-026<br/>The tablet counts the panel restarts since its start, in RAM"]
   REQ_NETTHINGS_006 -->|refines| REQ_NETTHINGS_004
   REQ_NETTHINGS_012 -->|refines| REQ_NETTHINGS_001
   REQ_NETTHINGS_013 -->|depends-on| REQ_NETTHINGS_007
@@ -64,6 +71,7 @@ graph TD
   REQ_NETTHINGS_016 -->|refines| REQ_NETTHINGS_004
   REQ_NETTHINGS_017 -->|refines| REQ_NETTHINGS_004
   REQ_NETTHINGS_018 -->|refines| REQ_NETTHINGS_015
+  REQ_NETTHINGS_018 -->|amended-by| REQ_NETTHINGS_025
   REQ_NETTHINGS_005 -->|refines| REQ_NETTHINGS_003
   REQ_NETTHINGS_019 -->|refines| REQ_NETTHINGS_012
   REQ_NETTHINGS_020 -->|refines| REQ_NETTHINGS_005
@@ -71,6 +79,10 @@ graph TD
   REQ_NETTHINGS_022 -->|refines| REQ_NETTHINGS_015
   REQ_NETTHINGS_023 -->|refines| REQ_NETTHINGS_015
   REQ_NETTHINGS_023 -->|depends-on| REQ_NETTHINGS_022
+  REQ_NETTHINGS_024 -->|depends-on| REQ_HOUSE_057
+  REQ_NETTHINGS_026 -->|depends-on| REQ_NETTHINGS_024
+  REQ_NETTHINGS_025 -->|amends| REQ_NETTHINGS_018
+  REQ_NETTHINGS_025 -->|depends-on| REQ_NETTHINGS_026
 ```
 
 ## Derived reverse links
@@ -86,3 +98,6 @@ graph TD
 - `REQ-NETTHINGS-005` — refined-by REQ-NETTHINGS-020
 - `REQ-NETTHINGS-019` — required-by REQ-HOUSE-034
 - `REQ-NETTHINGS-022` — required-by REQ-NETTHINGS-023
+- `REQ-NETTHINGS-024` — required-by REQ-NETTHINGS-026
+- `REQ-NETTHINGS-026` — required-by REQ-NETTHINGS-025
+- `REQ-NETTHINGS-025` — required-by REQ-HOUSE-058

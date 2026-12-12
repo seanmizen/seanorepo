@@ -17,6 +17,7 @@
 //! - `Cards`: the Electricity and Gas cards for view.zig (REQ-HOUSE-049).
 
 const std = @import("std");
+const netcall = @import("netcall.zig");
 const builtin = @import("builtin");
 const model = @import("model.zig");
 const hist = @import("history.zig");
@@ -755,9 +756,11 @@ pub const Http = struct {
 };
 
 /// `Http` with std.http.Client: TLS, with the certificate check. A
-/// redirect is an error, so the token goes to no other host.
+/// redirect is an error, so the token goes to no other host. Each request
+/// has a time limit (netcall.zig, REQ-HOUSE-056).
 pub const ClientHttp = struct {
     client: *std.http.Client,
+    limit: std.Io.Duration = .fromSeconds(netcall.limit_s),
 
     pub fn http(c: *ClientHttp) Http {
         return .{ .ptr = c, .vtable = &.{ .request = request } };
@@ -773,7 +776,7 @@ pub const ClientHttp = struct {
             .{ .name = "applicationId", .value = application_id },
             .{ .name = "token", .value = token orelse "" },
         };
-        const res = try c.client.fetch(.{
+        const res = try netcall.fetchWithin(c.client, .{
             .location = .{ .url = url },
             .method = if (method == .POST) .POST else .GET,
             .payload = body,
@@ -781,7 +784,7 @@ pub const ClientHttp = struct {
             .redirect_behavior = .not_allowed,
             .headers = .{ .content_type = if (body != null) .{ .override = "application/json" } else .default },
             .extra_headers = hdrs[0..if (token != null) 2 else 1],
-        });
+        }, c.limit);
         return .{ .status = @backingInt(res.status), .body = w.buffered() };
     }
 };
@@ -2089,4 +2092,32 @@ test "fake Glow on a socket: std.http.Client logs in, reads, and logs in again a
     s.fake.readings_status = 500;
     r.w.step(r.w.sched.next_s);
     try testing.expectEqual(@as(u32, 1), r.w.sched.fails);
+}
+
+test "a Glow server that accepts and never answers: the request fails after the time limit (REQ-HOUSE-056)" {
+    // A listen socket that nobody accepts from: the kernel completes the
+    // connection, and the request waits for an answer that never comes.
+    const rc = linux.socket(linux.AF.INET, linux.SOCK.STREAM | linux.SOCK.CLOEXEC, 0);
+    try testing.expect(linux.errno(rc) == .SUCCESS);
+    const fd: i32 = @intCast(rc);
+    defer _ = linux.close(fd);
+    const addr: linux.sockaddr.in = .{ .port = 0, .addr = std.mem.nativeToBig(u32, 0x7f000001) };
+    try testing.expect(linux.errno(linux.bind(fd, @ptrCast(&addr), @sizeOf(linux.sockaddr.in))) == .SUCCESS);
+    try testing.expect(linux.errno(linux.listen(fd, 8)) == .SUCCESS);
+    var got: linux.sockaddr.in = undefined;
+    var len: linux.socklen_t = @sizeOf(linux.sockaddr.in);
+    _ = linux.getsockname(fd, @ptrCast(&got), &len);
+
+    var client: std.http.Client = .{ .allocator = testing.allocator, .io = testing.io };
+    defer client.deinit();
+    var ch: ClientHttp = .{ .client = &client, .limit = .fromSeconds(1) };
+    var ub: [64]u8 = undefined;
+    const url = try std.fmt.bufPrint(&ub, "http://127.0.0.1:{d}/api/v0-1/auth", .{std.mem.bigToNative(u16, got.port)});
+    var out: [256]u8 = undefined;
+    var t0: linux.timespec = undefined;
+    _ = linux.clock_gettime(.MONOTONIC, &t0);
+    try testing.expectError(error.Timeout, ch.http().request(.GET, url, null, null, &out));
+    var t1: linux.timespec = undefined;
+    _ = linux.clock_gettime(.MONOTONIC, &t1);
+    try testing.expect(t1.sec - t0.sec < 4);
 }

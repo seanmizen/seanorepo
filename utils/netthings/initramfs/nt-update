@@ -84,13 +84,27 @@ own_version() { set -- $(cat "$R/etc/netthings-version" 2>/dev/null); echo "${2:
 tablet_id() { sed -n 's/^netthings-\([0-9a-f]\{4\}\)$/\1/p' "$R/etc/hostname" 2>/dev/null | head -n 1; }
 
 # checkin_query: "&id=<id>&version=<version>" for the manifest request, so
-# that the devices page lists each tablet (REQ-NETTHINGS-018). No other
-# data goes with it. "+" in the version is "%2B". Characters other than
-# [0-9A-Za-z.+] are not sent.
+# that the devices page lists each tablet (REQ-NETTHINGS-018), and the
+# health report (health_query). No other data goes with it. "+" in the
+# version is "%2B". Characters other than [0-9A-Za-z.+] are not sent.
 checkin_query() {
 	ci_id=$(tablet_id)
 	ci_v=$(own_version | tr -cd '0-9A-Za-z.+' | sed 's/+/%2B/g')
-	printf "%s" "${ci_id:+&id=$ci_id}${ci_v:+&version=$ci_v}"
+	printf "%s" "${ci_id:+&id=$ci_id}${ci_v:+&version=$ci_v}$(health_query)"
+}
+
+# health_query: "&up=<s>&pr=<n>&why=<reason>" (REQ-NETTHINGS-025). up: the
+# seconds since the start of the tablet. pr: the panel restarts since
+# then, and why: the reason of the last one (nt-panel writes them in
+# /tmp). No "why" when there was no restart. The reason has only
+# [a-z0-9_-], at most 40 characters. No uptime: no health report.
+health_query() {
+	hq_up=$(cut -d. -f1 "$R/proc/uptime" 2>/dev/null)
+	case $hq_up in '' | *[!0-9]*) return 0 ;; esac
+	hq_pr=$(cat "$R/tmp/panel-restarts" 2>/dev/null)
+	case $hq_pr in '' | *[!0-9]*) hq_pr=0 ;; esac
+	hq_why=$(head -n 1 "$R/tmp/panel-last-restart" 2>/dev/null | tr -cd 'a-z0-9_-' | cut -c 1-40)
+	printf "%s" "&up=$hq_up&pr=$hq_pr${hq_why:+&why=$hq_why}"
 }
 
 # nand_boot: 0 for a normal boot of kernel-a. Never in a trial boot.

@@ -48,6 +48,13 @@ type Tablet = {
   label: string;
   /** REQ-HOUSE-029. */
   flags: string[];
+  /** The health report of the last check-in (REQ-HOUSE-058). Null: the
+   * image sends none. */
+  health: {
+    uptimeS: number;
+    panelRestarts: number;
+    lastRestartReason: string | null;
+  } | null;
 };
 
 /** A flag that the panel knows, and what it does. */

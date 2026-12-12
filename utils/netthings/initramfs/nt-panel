@@ -1,0 +1,115 @@
+#!/bin/sh
+# nt-panel: keep house-panel on the screen (REQ-NETTHINGS-024,
+# REQ-NETTHINGS-026).
+#
+#   nt-panel run CMD...   run CMD, and start it again 2 s after each exit
+#   nt-panel watch NAME   the panel watchdog: stop the program NAME with
+#                         SIGKILL when its heartbeat stops
+#
+# init starts both in the background. The hardware watchdog (busybox
+# watchdog in init) stops a kernel lockup. This script stops a panel that
+# runs but does not draw.
+#
+# The heartbeat: house-panel writes "<pid> <counter> <step>" to
+# /tmp/panel-alive. The counter goes up each second on each screen. The
+# watchdog reads the line each 10 s. When the pid and the counter stay the
+# same for 6 reads in sequence (60 s), it sends SIGKILL, and "run" starts
+# the panel again. The watchdog counts its own reads, and never uses the
+# clock time: nt-clock can move the clock by hours.
+#
+# The restarts since the start of the tablet go to /tmp/panel-restarts,
+# and the reason of the last restart to /tmp/panel-last-restart: for
+# example "hang-fetch-dashboard", "exit-1" or "signal-11". These files are
+# in RAM, so a reboot clears them. nt-update sends them to the server
+# (REQ-NETTHINGS-025).
+#
+# The NT_PANEL_* variables change the files and the times. The PC test
+# (tools/test-nt-panel.sh) sets them.
+ALIVE=${NT_PANEL_ALIVE:-/tmp/panel-alive}
+RESTARTS=${NT_PANEL_RESTARTS:-/tmp/panel-restarts}
+WHY=${NT_PANEL_WHY:-/tmp/panel-last-restart}
+KILLED=${NT_PANEL_KILLED:-/tmp/panel-killed}
+LOG=${NT_PANEL_LOG:-/tmp/panel.log}
+EVERY_S=${NT_PANEL_EVERY_S:-10}
+READS=${NT_PANEL_READS:-6}
+PAUSE_S=${NT_PANEL_PAUSE_S:-2}
+
+say() {
+	echo "$(date '+%Y-%m-%d %H:%M:%S') nt-panel: $*" >> "$LOG"
+	echo "[nt-panel] $*" 2>/dev/null > /dev/kmsg
+}
+
+# A short reason, with only [a-z0-9_-]: the server accepts no other
+# characters.
+clean() { printf '%s' "$1" | tr -c 'a-z0-9_-' '-' | cut -c 1-40; }
+
+run() {
+	while true; do
+		"$@" >> "$LOG" 2>&1
+		rc=$?
+		if [ -s "$KILLED" ]; then
+			why=$(cat "$KILLED")
+			rm -f "$KILLED"
+		elif [ "$rc" -gt 128 ]; then
+			why=signal-$((rc - 128))
+		else
+			why=exit-$rc
+		fi
+		n=$(cat "$RESTARTS" 2>/dev/null)
+		case $n in '' | *[!0-9]*) n=0 ;; esac
+		n=$((n + 1))
+		echo "$n" > "$RESTARTS"
+		clean "$why" > "$WHY"
+		say "house-panel stopped ($why): start $n since boot"
+		sleep "$PAUSE_S"
+	done
+}
+
+watch() {
+	name=$1
+	last=
+	same=0
+	while true; do
+		sleep "$EVERY_S"
+		pids=$(pidof "$name")
+		if [ -z "$pids" ]; then
+			last=
+			same=0
+			continue
+		fi
+		line=$(head -n 1 "$ALIVE" 2>/dev/null)
+		# "<pid> <counter> <step>": the key is the pid and the counter.
+		key=${line% *}
+		if [ "$key" != "$last" ]; then
+			last=$key
+			same=0
+			continue
+		fi
+		same=$((same + 1))
+		[ "$same" -ge "$READS" ] || continue
+		# A line of an other pid: the panel stopped before its first
+		# heartbeat.
+		step=${line##* }
+		case " $pids " in *" ${line%% *} "*) ;; *) step=start ;; esac
+		[ -n "$line" ] || step=start
+		why=hang-$(clean "$step")
+		echo "$why" > "$KILLED"
+		say "no heartbeat in $same reads, each ${EVERY_S} s apart (last step: $step): SIGKILL $pids"
+		# shellcheck disable=SC2086
+		kill -9 $pids
+		last=
+		same=0
+	done
+}
+
+case $1 in
+run)
+	shift
+	run "$@"
+	;;
+watch) watch "${2:-house-panel}" ;;
+*)
+	echo "usage: nt-panel run CMD... | nt-panel watch [NAME]" >&2
+	exit 2
+	;;
+esac

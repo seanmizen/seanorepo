@@ -140,6 +140,8 @@ const phone = @import("phone.zig");
 const energy = @import("energy.zig");
 const energy_screen = @import("energy_screen.zig");
 const durable = @import("durable.zig");
+const netcall = @import("netcall.zig");
+const heartbeat = @import("heartbeat.zig");
 
 /// The view as WebAssembly, gzip (build.zig makes it from src/wasm.zig).
 const wasm_gz = @embedFile("house-panel.wasm.gz");
@@ -221,6 +223,8 @@ pub fn main(init: std.process.Init) !void {
     var year_file: [:0]const u8 = "/cfg/sensor-year.bin";
     // The Bright account (REQ-HOUSE-051) and the Glow API.
     var energy_file: [:0]const u8 = "/cfg/energy.json";
+    // The heartbeat for the panel watchdog (REQ-HOUSE-057).
+    var heartbeat_file: [:0]const u8 = "/tmp/panel-alive";
     var glow_base: []const u8 = energy.default_base;
     var login_test: ?[2][]const u8 = null;
     // A developer tool: give a JSON file of history to the running panel
@@ -280,6 +284,9 @@ pub fn main(init: std.process.Init) !void {
         } else if (i + 1 < args.len and std.mem.eql(u8, a, "--energy-file")) {
             i += 1;
             energy_file = args[i];
+        } else if (i + 1 < args.len and std.mem.eql(u8, a, "--heartbeat-file")) {
+            i += 1;
+            heartbeat_file = args[i];
         } else if (i + 1 < args.len and std.mem.eql(u8, a, "--glow-base")) {
             i += 1;
             glow_base = args[i];
@@ -451,6 +458,8 @@ pub fn main(init: std.process.Init) !void {
         return;
     }
 
+    heart.path = heartbeat_file;
+    heart.beat.pid = linux.getpid();
     try runPanel(gpa, io, &client, &src, fb_path, version, best_file, flags_file, brightness_file, sensors_file, history_file, year_file, energy_file, glow_base, http_port);
 }
 
@@ -635,7 +644,8 @@ fn fetch(gpa: std.mem.Allocator, client: *std.http.Client, src: *Source) !Data {
     const a = arena.allocator();
     var aw: std.Io.Writer.Allocating = .init(a);
     refreshTlsTime(client);
-    const res = try client.fetch(.{
+    heart.step("fetch-dashboard");
+    const res = try netcall.fetch(client, .{
         .location = .{ .url = src.url },
         .response_writer = &aw.writer,
         .headers = .{ .authorization = if (src.auth) |h| .{ .override = h } else .default },
@@ -676,7 +686,8 @@ fn sayHello(client: *std.http.Client, src: *Source) void {
     const u = std.fmt.bufPrint(&ub, "{s}/api/house/hello?ip={s}&version={s}", .{ b, ip, vw.buffered() }) catch return;
     var sink: [256]u8 = undefined;
     var w: std.Io.Writer = .fixed(&sink);
-    const res = client.fetch(.{ .location = .{ .url = u }, .response_writer = &w, .headers = .{ .authorization = .{ .override = auth } } }) catch return;
+    heart.step("hello");
+    const res = netcall.fetch(client, .{ .location = .{ .url = u }, .response_writer = &w, .headers = .{ .authorization = .{ .override = auth } } }) catch return;
     if (res.status != .ok) return;
     @memcpy(src.hello_ip[0..ip.len], ip);
     src.hello_len = ip.len;
@@ -723,7 +734,8 @@ const TabletConfig = struct {
         var body: [flags.max_json]u8 = undefined;
         var w: std.Io.Writer = .fixed(&body);
         refreshTlsTime(client);
-        const res = client.fetch(.{ .location = .{ .url = u }, .response_writer = &w }) catch |err| {
+        heart.step("fetch-flags");
+        const res = netcall.fetch(client, .{ .location = .{ .url = u }, .response_writer = &w }) catch |err| {
             std.debug.print("house-panel: flags: {s}\n", .{@errorName(err)});
             return;
         };
@@ -809,6 +821,36 @@ fn demoSetup(which: []const u8, scroll: i32) setup.Setup {
     }
     return su;
 }
+
+/// The heartbeat for the panel watchdog (heartbeat.zig, REQ-HOUSE-057).
+/// Only runPanel sets `path`: the other modes write no heartbeat.
+const Heart = struct {
+    path: ?[:0]const u8 = null,
+    beat: heartbeat.Beat = .{ .pid = 0 },
+
+    /// The main loop calls it on each pass, with the screen on show.
+    fn tick(h: *Heart, screen: []const u8) void {
+        if (h.path == null or !h.beat.tick(nowMs())) return;
+        h.write(screen);
+    }
+
+    /// Write the step now, with the same counter: before a call that can
+    /// wait, so that the watchdog log tells which call stopped the panel.
+    fn step(h: *Heart, name: []const u8) void {
+        if (h.path != null) h.write(name);
+    }
+
+    fn write(h: *Heart, name: []const u8) void {
+        const p = h.path orelse return;
+        var b: [64]u8 = undefined;
+        const ln = h.beat.line(&b, name);
+        // A temp file and a rename: the watchdog never reads half a line.
+        var tb: [128]u8 = undefined;
+        const tmp = std.fmt.bufPrintSentinel(&tb, "{s}.tmp", .{p}, 0) catch return;
+        if (writeSmall(tmp, ln)) _ = linux.rename(tmp, p);
+    }
+};
+var heart: Heart = .{};
 
 fn nowMs() i64 {
     var ts: linux.timespec = undefined;
@@ -2009,6 +2051,8 @@ fn writeAtomic(path: [:0]const u8, data: []const u8) bool {
 }
 
 fn runPanel(gpa: std.mem.Allocator, io: std.Io, client: *std.http.Client, src: *Source, fb_path: [:0]const u8, version: []const u8, best_file: [:0]const u8, flags_file: [:0]const u8, brightness_file: [:0]const u8, sensors_file: [:0]const u8, history_file: [:0]const u8, year_file: [:0]const u8, energy_file: [:0]const u8, glow_base: []const u8, http_port: u16) !void {
+    // The first heartbeat, before the slow start-up steps (REQ-HOUSE-057).
+    heart.step("start");
     const fb = try openFb(fb_path);
     // The screen brightness that this tablet keeps (REQ-HOUSE-033), and
     // full brightness for 30 s after a tap (REQ-HOUSE-039).
@@ -2106,6 +2150,9 @@ fn runPanel(gpa: std.mem.Allocator, io: std.Io, client: *std.http.Client, src: *
     var merged_rooms: [max_cards]model.Room = undefined;
 
     while (true) {
+        // The heartbeat goes up on each screen: each screen passes here
+        // (REQ-HOUSE-057).
+        heart.tick(if (game != null) "pong" else if (sn != null) "snake" else if (su != null) "setup" else if (sx != null) "sensors" else if (ex != null) "energy" else if (mn != null) "menu" else "draw");
         // Any tap gives full brightness for 30 s, and the tap still does
         // its normal action. On the Brightness screen the backlight shows
         // the chosen step, so that a person can judge it.

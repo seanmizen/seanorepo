@@ -17,6 +17,7 @@ import {
   isTabletId,
   KNOWN_FLAGS,
   MAX_LABEL,
+  parseHealth,
   type TabletStore,
   validateFlags,
 } from './tablets';
@@ -242,13 +243,20 @@ const buildApp = ({
   // with no token updates too, and the tablet checks the signature itself.
   // ?format=text gives "name value" lines for the tablet's shell.
   // ?id=&version= is the check-in of the tablet (REQ-HOUSE-028). The
-  // register keeps no IP address.
+  // register keeps no IP address. &up=&pr=&why= is the health report
+  // (REQ-HOUSE-058).
   app.get('/api/house/netthings/latest', async (request, reply) => {
-    const q = request.query as { id?: string; version?: string };
+    const q = request.query as {
+      id?: string;
+      version?: string;
+      up?: string;
+      pr?: string;
+      why?: string;
+    };
     if (isTabletId(q.id)) {
       const version =
         q.version && IMAGE_VERSION.test(q.version) ? q.version : null;
-      tablets.checkIn(q.id, version, now());
+      tablets.checkIn(q.id, version, now(), parseHealth(q));
     }
     if (!netthings) {
       return reply.code(503).send({ error: 'Tablet updates are not set.' });

@@ -1414,3 +1414,109 @@ the same for each house in the area, so they do not.
 - **Relations:**
   - depends-on REQ-HOUSE-054
   - amends REQ-HOUSE-053
+
+## REQ-HOUSE-056 — Each HTTP call of the panel stops after 20 s
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1387
+- **Type:** functional
+- **Priority:** P0
+- **Statement:** When an HTTP call of the tablet panel (the dashboard,
+  the flags, the hello, or a Glow API request of the Energy worker) has
+  not ended 20 s after its start, the panel shall stop the call with
+  the error `error.Timeout`, and close its connection. The limit is for
+  the DNS look-up, the connect, the TLS handshake, the send and the
+  receive together. The next call starts a new connection.
+- **Rationale:** `std.http.Client` has no time limit. A half-open TCP
+  connection on a Wi-Fi network with short drop-outs stopped the draw
+  loop of a tablet for a full night, and the screen still said "live".
+  With the limit, a stalled call stops the loop for at most about 20 s,
+  and the status shows "stale". The panel cannot set SO_RCVTIMEO before
+  the client connects and starts TLS, and the std.Io read treats EAGAIN
+  as a programmer bug. So `netcall.zig` runs each call as a std.Io task
+  with a timer task, and cancels the call when the timer ends first. The
+  cancel sends a signal that stops the blocked syscall. `netcall.zig`
+  has its own copy of `std.http.Client.fetch`: the std version uses
+  `bodyErr().?`, which is null after a connection error in the body.
+- **Verification:**
+  - Test — `apps/house/panel/src/netcall.zig` › "a server that accepts and never answers: a timeout in the limit, and the next try works (REQ-HOUSE-056)"
+  - Test — `apps/house/panel/src/netcall.zig` › "a server that sends half an answer, then stops: a timeout in the limit, and the next try works (REQ-HOUSE-056)"
+  - Test — `apps/house/panel/src/netcall.zig` › "a connect that never completes (a full accept queue): a timeout in the limit (REQ-HOUSE-056)"
+  - Test — `apps/house/panel/src/netcall.zig` › "a TLS server that accepts and never answers the handshake: a timeout in the limit (REQ-HOUSE-056)"
+  - Test — `apps/house/panel/src/energy.zig` › "a Glow server that accepts and never answers: the request fails after the time limit (REQ-HOUSE-056)"
+- **Relations:**
+  - refines REQ-HOUSE-027
+  - refines REQ-HOUSE-052
+
+## REQ-HOUSE-057 — The panel writes a heartbeat with a counter and its step
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1387
+- **Type:** functional
+- **Priority:** P0
+- **Statement:** While the tablet panel runs, it shall write the line
+  `<pid> <counter> <step>` to `/tmp/panel-alive`, with a counter that
+  goes up by 1 at most each second, on each pass of the main loop, on
+  each screen. Before each HTTP call on the main loop, the panel writes
+  the line again with the name of the call as the step
+  (`fetch-dashboard`, `fetch-flags`, `hello`).
+- **Rationale:** The panel watchdog (REQ-NETTHINGS-024) stops a panel
+  that runs but does not draw. The line has no clock time, because
+  `nt-clock` can move the clock by hours. Each screen (the panel, the
+  menu, Pong, Snake, Wi-Fi setup, Sensors, Energy, and the dimmed
+  screen) passes the top of the main loop, so the counter goes up on
+  each of them. The step tells which call stopped the panel. The panel
+  writes a temp file and renames it, so the watchdog never reads half a
+  line.
+- **Verification:**
+  - Test — `apps/house/panel/src/heartbeat.zig` › "the counter goes up at most once each second, and never goes down (REQ-HOUSE-057)"
+  - Test — `apps/house/panel/src/heartbeat.zig` › "the line has the pid, the counter and a safe step (REQ-HOUSE-057)"
+  - Inspection — `apps/house/panel/src/main.zig` (`heart.tick` at the top of the main loop)
+- **Relations:** none
+
+## REQ-HOUSE-058 — The tablet register keeps the newest health report
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1387
+- **Type:** functional
+- **Priority:** P2
+- **Statement:** When a check-in of a netthings tablet has `up` and `pr`
+  as whole numbers (`up` at most 10 years of seconds, `pr` at most
+  1000000), the register shall keep them as `uptime_s` and
+  `panel_restarts`, with `why` as `last_restart_reason` when it is 1 to
+  40 characters of `a-z`, `0-9`, space, `_` and `-` (else no reason). A
+  check-in with no good `up` and `pr` keeps the last report.
+- **Rationale:** A frozen or restarting screen must be visible to Sean
+  without a visit to the flat. The privacy text "software updates"
+  covers the report. The register keeps only the newest report, and no
+  IP address. house-be checks the values as strictly as the version. A
+  register of an older release gets the 3 columns at the start, with
+  null in the old rows.
+- **Verification:**
+  - Test — `apps/house/house-be/src/house.test.ts` › "the health report of a check-in is kept: uptime, panel restarts, last reason (REQ-HOUSE-058)"
+  - Test — `apps/house/house-be/src/house.test.ts` › "a bad health report is not kept, a bad reason is dropped (REQ-HOUSE-058)"
+  - Test — `apps/house/house-be/src/house.test.ts` › "a register of an older release gets the health columns, and its rows stay (REQ-HOUSE-058)"
+- **Relations:**
+  - refines REQ-HOUSE-028
+  - depends-on REQ-NETTHINGS-025
+
+## REQ-HOUSE-059 — The devices page shows the health of each tablet
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1387
+- **Type:** functional
+- **Priority:** P2
+- **Statement:** The tablets list of `/admin/devices` shall show the
+  uptime, the panel restarts and the last restart reason of the newest
+  health report of each tablet (REQ-HOUSE-058).
+- **Rationale:** Sean sees a tablet that restarts its screen, or that
+  started again, with no visit to the flat. A tablet with an older image
+  sends no report, and its cells are empty.
+- **Verification:**
+  - Inspection — `apps/house/src/Tablets.tsx` (the columns Up, Panel restarts, Last restart)
+  - Test — `apps/house/house-be/src/house.test.ts` › "the health report of a check-in is kept: uptime, panel restarts, last reason (REQ-HOUSE-058)"
+- **Relations:** depends-on REQ-HOUSE-058

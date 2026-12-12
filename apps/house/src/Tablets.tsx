@@ -23,6 +23,16 @@ import {
   when,
 } from './api';
 
+/** "3 d 4 h", "5 h 12 min" or "8 min": an uptime in seconds. */
+const uptime = (s: number) => {
+  const d = Math.floor(s / 86400);
+  const h = Math.floor((s % 86400) / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  if (d > 0) return `${d} d ${h} h`;
+  if (h > 0) return `${h} h ${m} min`;
+  return `${m} min`;
+};
+
 /**
  * The netthings tablets: each tablet that checked in with its update check,
  * with or without a token (REQ-HOUSE-028). Sean gives each one a label and
@@ -47,6 +57,28 @@ const Tablets = () => {
         headerName: 'Last check',
         width: 170,
         valueFormatter: (v: number) => when(v),
+      },
+      {
+        // The health report of the last check-in (REQ-HOUSE-059).
+        field: 'uptime',
+        headerName: 'Up',
+        width: 100,
+        valueGetter: (_v: unknown, row: Tablet) => row.health?.uptimeS ?? null,
+        valueFormatter: (v: number | null) => (v === null ? '' : uptime(v)),
+      },
+      {
+        field: 'panelRestarts',
+        headerName: 'Panel restarts',
+        width: 120,
+        valueGetter: (_v: unknown, row: Tablet) =>
+          row.health?.panelRestarts ?? null,
+      },
+      {
+        field: 'lastRestartReason',
+        headerName: 'Last restart',
+        width: 180,
+        valueGetter: (_v: unknown, row: Tablet) =>
+          row.health?.lastRestartReason ?? '',
       },
       {
         field: 'firstSeen',
@@ -92,7 +124,10 @@ const Tablets = () => {
       </Typography>
       <Typography variant="body2" color="text.secondary" gutterBottom>
         Each netthings tablet that checked for an update, with or without a
-        token. A tablet checks at the start and then each 6 to 7 hours.
+        token. A tablet checks at the start and then each 6 to 7 hours. "Up",
+        "Panel restarts" and "Last restart" are from the last check: the time
+        since the tablet started, the restarts of the screen program since then,
+        and the reason of the last one.
       </Typography>
       {error && (
         <Alert severity="error" sx={{ mb: 2 }}>

@@ -263,6 +263,35 @@ tools/test-nt-clock.sh
 
 It needs `busybox` and `python3`.
 
+## The panel watchdog
+
+init starts the panel with `nt-panel run`, and the panel watchdog with
+`nt-panel watch` (`initramfs/nt-panel`, REQ-NETTHINGS-024):
+
+- The panel writes `<pid> <counter> <step>` to `/tmp/panel-alive`. The
+  counter goes up each second on each screen (REQ-HOUSE-057).
+- The watchdog reads the line each 10 s. When the pid and the counter do
+  not change for 6 reads (60 s), it sends SIGKILL to the panel, and
+  writes one line to `/tmp/panel.log`, for example
+  `2026-12-12 21:15:40 nt-panel: no heartbeat in 6 reads, each 10 s apart (last step: fetch-dashboard): SIGKILL 812`.
+- `nt-panel run` starts the panel again 2 s after each exit. It counts
+  the restarts since the start in `/tmp/panel-restarts`, and writes the
+  reason of the last one to `/tmp/panel-last-restart`:
+  `hang-<step>`, `exit-<code>` or `signal-<number>` (REQ-NETTHINGS-026).
+  Both files are in RAM: a reboot clears them, and /cfg gets no write.
+
+The watchdog counts its reads, and never uses the clock: `nt-clock` can
+move the clock by hours. The hardware watchdog (busybox `watchdog` in
+init) is for a kernel lockup only. Each HTTP call of the panel stops
+after 20 s (REQ-HOUSE-056), so a bad network gives "stale" on the screen,
+and the watchdog is the last line of defence. Test it on the PC:
+
+```bash
+tools/test-nt-panel.sh
+```
+
+It needs `busybox`.
+
 ## Updates the tablet gets by itself
 
 A tablet in another house is behind that house's router, so Sean cannot
@@ -276,7 +305,10 @@ SSH to it. The tablet gets each new release by itself
 2. A check is one GET of `<panel-url>/api/house/netthings/latest?format=text`.
    house-be gives the newest `netthings-vX.Y.Z` GitHub Release
    (REQ-HOUSE-025). The check sends `&id=<id>&version=<version>`, so the
-   devices page lists each tablet (REQ-NETTHINGS-018, REQ-HOUSE-028). The tablet compares the version with its own (in RAM),
+   devices page lists each tablet (REQ-NETTHINGS-018, REQ-HOUSE-028).
+   It sends the health report too: `&up=<s>&pr=<n>&why=<reason>`, the
+   seconds since the start, the panel restarts since then, and the reason
+   of the last one (REQ-NETTHINGS-025, REQ-HOUSE-058). The tablet compares the version with its own (in RAM),
    and stops when the version is not newer, or is in
    `/cfg/update-failed`.
 3. `nt-sig` checks the ed25519 signature of the statement (version, size,
@@ -405,6 +437,8 @@ Each tablet has an id: the last 4 hex digits of its Wi-Fi MAC address
 (the name `netthings-<id>`). Each update check sends the id and the
 version (REQ-NETTHINGS-018). The devices page of the house dashboard lists
 each tablet that checked in, with or without a token (REQ-HOUSE-028).
+The list shows the newest health report of each tablet too: the uptime,
+the panel restarts and the last restart reason (REQ-HOUSE-059).
 
 On the devices page, Sean gives each tablet a label and flags
 (REQ-HOUSE-029). They are in the house-be database only, never in git: the
@@ -519,10 +553,10 @@ WSL in NAT mode gets no mDNS. From WSL, use the Windows side
 | `kernel/` | Linux 6.12.118: Debian's armmp config, the bootmap boot screen, the patches |
 | `uboot/` | U-Boot v2026.04 for the NAND boot, `boot.cmd`, `fel-install.cmd`, the boot0 tools |
 | `dts/` | The device tree: `netthings.dts` (the board) and `nand.dtsi` (the NAND) |
-| `initramfs/` | `init`, the installer (`nt-install`), `nt-promote`, `nt-bootscr`, `nt-update`, `wifi-apply`, `wifi-forget` |
+| `initramfs/` | `init`, the installer (`nt-install`), `nt-promote`, `nt-bootscr`, `nt-update`, `nt-panel`, `wifi-apply`, `wifi-forget` |
 | `bootmapd-nt/` | The boot screen's step boxes (uses `utils/bootmap`) |
 | `mdnsd-nt/` | The mDNS responder (REQ-NETTHINGS-005) |
-| `tools/` | The touch firmware, the WSL USB catcher, the udev rules, the PC test of `nt-update` |
+| `tools/` | The touch firmware, the WSL USB catcher, the udev rules, the PC tests of `nt-update`, `nt-clock` and `nt-panel` |
 | `requirements/` | REQ-NETTHINGS |
 
 For FEL tests, `uboot/fel-nandtest.cmd` reads each NAND part and checks it,
