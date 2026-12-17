@@ -1,7 +1,7 @@
 import type { FC } from 'react';
 import { Link } from 'react-router-dom';
 import { Entity, EntityList, HomeLi, SiteTitle, Spacer } from '@/components';
-import { Donate, Github, ThisPage } from '@/features';
+import { Donate, Github, Security, ThisPage } from '@/features';
 import { useKeySequence } from '@/hooks';
 
 const Home: FC = () => {
@@ -11,6 +11,7 @@ const Home: FC = () => {
 
   const subsections = [
     { component: <Github />, trigger: 'github' },
+    { component: <Security />, trigger: 'security' },
     { component: <Donate />, trigger: 'donate' },
     { component: <ThisPage />, trigger: 'this page' },
   ];
