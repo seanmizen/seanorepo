@@ -2,8 +2,8 @@ import type { FC } from 'react';
 import { Entity, EntityList, ExternalLink } from '@/components';
 import styles from './donate.module.css';
 
-const BITCOIN_ADDRESS = 'bc1qr8vjxmrxqkzd9hu3z22vuhwe8kj55q8nvenkry';
-const ETHEREUM_ADDRESS = '0x45c97B7D7c68efa8006471089066a746Ac117b71';
+const BITCOIN_ADDRESS = 'bc1qlt6wawhp33xnpsqu8xht99tkspvlr8n8ykw3sc';
+const ETHEREUM_ADDRESS = '0x72ca36d934f72a5e66a322455B77A7C25aBB1d5b';
 
 const Donate: FC = () => {
   return (
