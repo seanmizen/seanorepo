@@ -18,6 +18,7 @@
 #include <KIO/Paste>
 #include <KIO/PasteJob>
 #include <KIO/StatJob>
+#include <KIO/StoredTransferJob>
 #include <KJobUiDelegate>
 #include <KJobWidgets>
 #include <KPropertiesDialog>
@@ -26,12 +27,16 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QFileInfo>
+#include <QDir>
 #include <QMenu>
 #include <QMessageBox>
 #include <QMimeData>
 #include <QMimeDatabase>
+#include <QStandardPaths>
 #include <QTimeZone>
+#include <algorithm>
 #include <functional>
+#include <memory>
 #include <sys/stat.h>
 
 FileInfo infoOf(const KFileItem &item)
@@ -310,6 +315,57 @@ Task *KdeFiles::makeFolder(const QUrl &folder, const QString &name, QWidget *own
     auto *job = KIO::mkdir(url);
     KJobWidgets::setWindow(job, owner->window());
     KIO::FileUndoManager::self()->recordJob(KIO::FileUndoManager::Mkdir, {}, url, job);
+    return new JobTask(job, JobTask::Change, owner);
+}
+QList<FileInfo> KdeFiles::templates() const
+{
+    FileInfo text;
+    text.label = QStringLiteral("Text Document");
+    text.name = QStringLiteral("New Text Document.txt");
+    text.icon = QIcon::fromTheme(QStringLiteral("text-plain"));
+    return QList<FileInfo>{text} + m_templates;
+}
+void KdeFiles::refreshTemplates()
+{
+    // Each desktop of Linux uses this folder. Without a setting it is the home folder.
+    const QString path = QStandardPaths::writableLocation(QStandardPaths::TemplatesLocation);
+    if (m_templatesTask || path.isEmpty() || QDir::cleanPath(path) == QDir::homePath())
+        return;
+    m_templatesTask = list(QUrl::fromLocalFile(path), false, this);
+    auto all = std::make_shared<QList<FileInfo>>();
+    connect(m_templatesTask, &Task::found, this, [this, all](const QList<FileInfo> &files) {
+        for (FileInfo f : files) {
+            if (f.folder || f.link || !problemOf(f.url).isEmpty())
+                continue;
+            describe(f);
+            if (const qsizetype dot = f.label.lastIndexOf(QLatin1Char('.')); dot > 0)
+                f.label.truncate(dot);
+            all->append(f);
+        }
+    });
+    connect(m_templatesTask, &Task::done, this, [this, all] { // no such folder: no templates
+        std::sort(all->begin(), all->end(), [](const FileInfo &a, const FileInfo &b) { return Location::compareNames(a.name, b.name) < 0; });
+        m_templates = *all;
+        Q_EMIT templatesChanged();
+    });
+}
+Task *KdeFiles::makeFile(const QUrl &folder, const FileInfo &from, const QString &name, QWidget *owner)
+{
+    for (const QUrl &u : {folder, from.url})
+        if (const QString why = problemOf(u); !why.isEmpty())
+            return new RefusedTask(why, owner);
+    const QUrl to = childOf(folder, name);
+    auto *undo = KIO::FileUndoManager::self();
+    KIO::Job *job = nullptr;
+    if (from.url.isEmpty()) {
+        job = KIO::storedPut(QByteArray(), to, -1, KIO::HideProgressInfo);
+        undo->recordJob(KIO::FileUndoManager::Put, {}, to, job);
+    } else {
+        auto *copy = KIO::copyAs(from.url, to, KIO::HideProgressInfo);
+        undo->recordCopyJob(copy);
+        job = copy;
+    }
+    KJobWidgets::setWindow(job, owner->window());
     return new JobTask(job, JobTask::Change, owner);
 }
 Task *KdeFiles::rename(const FileInfo &file, const QString &name, QWidget *owner)

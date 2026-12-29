@@ -8,6 +8,7 @@
 #include "filelist.h"
 #include "files.h"
 #include "palette.h"
+#include <functional>
 #include <QPersistentModelIndex>
 #include <QPointer>
 #include <QWidget>
@@ -72,6 +73,7 @@ public:
     // File actions. The system does the work, shows the progress and allows Undo.
     void openSelected();
     void rename();
+    void newFile(const FileInfo &from); // one of Files::templates()
     void newFolder();
     void copy(bool cut);
     void paste();
@@ -127,6 +129,7 @@ private:
     QString m_pendingName;
     bool m_pendingEdit = false;
     void edit(int row);
+    void makeNew(const QString &name, const std::function<Task *(const QString &)> &make);
     void renameAll(const QString &typed);
     void editBeside(int step);
     QList<FileInfo> m_renaming; // the chosen files, when the editor is for more than one. The first has the editor

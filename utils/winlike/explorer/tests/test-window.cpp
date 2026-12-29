@@ -302,7 +302,7 @@ private Q_SLOTS:
             return out.join(QLatin1Char('|'));
         };
         w->view()->selectNone();
-        QVERIFY2(QRegularExpression("^View\\|Sort by\\|Refresh\\|-\\|Paste\\|(Undo[^|]*\\|)?Open in Terminal\\|-\\|New folder\\|-\\|Properties$").match(texts(false, false)).hasMatch(), qPrintable(texts(false, false)));
+        QVERIFY2(QRegularExpression("^View\\|Sort by\\|Refresh\\|-\\|Paste\\|(Undo[^|]*\\|)?Open in Terminal\\|-\\|New\\|-\\|Properties$").match(texts(false, false)).hasMatch(), qPrintable(texts(false, false)));
         w->view()->selectName("Sub 2");
         QString t = texts(true, false);
         QVERIFY2(t.startsWith("Open|Open in new window|"), qPrintable(t));

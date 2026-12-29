@@ -7,7 +7,7 @@ other programs. Nothing here is a decision: Sean chooses.
 ## 1. Summary
 
 - **Our largest gap is daily work with files, not hidden features.** You cannot
-  drag files to copy or move them. F2 renamed only one file. There is no "New"
+  drag files to copy or move them. F2 renamed only one file. There was no "New"
   menu, no thumbnail and no Recycle Bin.
 - **Few commands do most of the work.** Microsoft measured Windows 7: ten commands
   were 81.8% of the use. The context menu gave 54.5% of the commands and the
@@ -80,7 +80,7 @@ page, L is only an article, and M is our memory. Check M on Windows first.
 | Open a folder during a drag | Hold the files on it | No | Medium | S, after the drag | M |
 | Rename, then go to the next file | Tab, or Shift+Tab, in the name | Done | High | S | L [L2] |
 | One name for many files: "Trip (1)", "Trip (2)" | Select them, F2 | No | High | M | L [L3] [L4] |
-| New file from a type | New menu | No | High | M | M |
+| New file from a type | New menu | Done | High | M | M |
 | Paste shortcut, Create shortcut | Menus | No | Medium | S | M |
 | Send to | Context menu. The folder is `shell:sendto` | No | Medium | M | L [L5] |
 | Copy to, Move to | Home tab | No | Medium | S | O [W1] |
@@ -201,7 +201,7 @@ Article [L13] shows most of these. The others are from memory.
 | Two panes in one window | Dolphin, Nemo, Thunar, Files and others | No | Medium | M, after tabs | [F1] [F6] [F15] |
 | Rename tool: numbers, replace, upper case, preview of the result | Thunar, Double Commander | No | Medium | L | [F7] [F12] |
 | Large preview with the Space key | GNOME Files | No | Medium | S, after the preview pane | [F4] |
-| New file from your own templates | GNOME Files, Dolphin | No | High, with the New menu | S | [F5] |
+| New file from your own templates | GNOME Files, Dolphin | Done | High, with the New menu | S | [F5] |
 | Own entries in the context menu | Nemo, Thunar, Dolphin | Part: we show those of KDE | Low | M | [F6] [F8] |
 | Terminal panel in the window | Dolphin, Files | No | Low | L | [F3] [F15] |
 | Folder sizes in the list | Files | No | Medium | M | [F15] |

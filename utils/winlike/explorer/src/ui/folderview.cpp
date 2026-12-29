@@ -651,14 +651,24 @@ void FolderView::renameAll(const QString &typed)
 }
 void FolderView::newFolder()
 {
+    makeNew(QStringLiteral("New folder"), [this](const QString &name) { return m_files->makeFolder(m_url, name, this); });
+}
+void FolderView::newFile(const FileInfo &from)
+{
+    makeNew(from.name, [this, &from](const QString &name) { return m_files->makeFile(m_url, from, name, this); });
+}
+// Finds a free name, "New folder (2)", and opens the editor on the new file.
+void FolderView::makeNew(const QString &first, const std::function<Task *(const QString &)> &make)
+{
     if (Location::isVirtual(m_url) || isSearch())
         return;
     const QStringList used = m_table->names();
-    QString name = QStringLiteral("New folder");
+    const qsizetype dot = first.lastIndexOf(QLatin1Char('.')), end = dot > 0 ? first.size() - dot : 0;
+    QString name = first;
     for (int n = 2; used.contains(name, Qt::CaseInsensitive); ++n)
-        name = QStringLiteral("New folder (%1)").arg(n);
-    connect(m_files->makeFolder(m_url, name, this), &Task::done, this, [this](Task::End end, const QString &error) {
-        if (end == Task::End::Failed)
+        name = first.chopped(end) + QStringLiteral(" (%1)").arg(n) + first.right(end);
+    connect(make(name), &Task::done, this, [this](Task::End how, const QString &error) {
+        if (how == Task::End::Failed)
             Q_EMIT failed(error);
     });
     m_pendingEdit = true;

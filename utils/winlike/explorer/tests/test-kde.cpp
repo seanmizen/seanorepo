@@ -316,6 +316,43 @@ private Q_SLOTS:
         const auto *b = w.findChild<QMessageBox *>();
         QVERIFY(b && b->text().contains("not valid text"));
     }
+    void newFiles()
+    {
+        const QString top = m_home.path() + "/made", from = m_home.path() + "/Templates";
+        QDir().mkpath(top);
+        QDir().mkpath(from + "/folder");
+        auto write = [](const QString &path, const QByteArray &text) {
+            QFile f(path);
+            return f.open(QIODevice::WriteOnly) && f.write(text) == text.size();
+        };
+        QVERIFY(write(from + "/Letter.odt", "letter") && write(from + "/.hid.txt", "x") && write(top + "/taken.txt", "keep"));
+        QFile::link("/dev/zero", from + "/zero.txt");
+        QVERIFY(qputenv("XDG_CONFIG_HOME", (m_home.path() + "/config").toUtf8()));
+        QDir().mkpath(m_home.path() + "/config");
+        QVERIFY(write(m_home.path() + "/config/user-dirs.dirs", "XDG_TEMPLATES_DIR=\"" + from.toUtf8() + "\"\n"));
+        QCOMPARE(m_files->templates().size(), 1);
+        QSignalSpy known(m_files.get(), &Files::templatesChanged);
+        m_files->refreshTemplates();
+        QVERIFY(known.wait());
+        const QList<FileInfo> all = m_files->templates();
+        QCOMPARE(all.size(), 2); // no folder, no link, no hidden file
+        QCOMPARE(all[1].label, QString("Letter"));
+        QWidget owner;
+        auto go = [&](const FileInfo &t, const QString &name) {
+            QSignalSpy spy(m_files->makeFile(u(top), t, name, &owner), &Task::done);
+            return spy.wait() ? spy[0][0].value<Task::End>() : Task::End::Cancelled;
+        };
+        auto text = [&](const QString &name) {
+            QFile f(top + u'/' + name);
+            return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString("none");
+        };
+        QCOMPARE(go(all[0], "a.txt"), Task::End::Good);
+        QCOMPARE(text("a.txt"), QString());
+        QCOMPARE(go(all[0], "taken.txt"), Task::End::Failed); // never over a file
+        QCOMPARE(text("taken.txt"), QString("keep"));
+        QCOMPARE(go(all[1], "b.odt"), Task::End::Good);
+        QCOMPARE(text("b.odt"), QString("letter"));
+    }
     void renameAllIsOneStep()
     {
         const QString top = m_home.path() + "/many";

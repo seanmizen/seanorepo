@@ -69,6 +69,8 @@ public:
     QList<QAction *> otherEntries(const QList<FileInfo> &files, QWidget *window, QObject *owner) override;
     void showProperties(const QList<FileInfo> &files, QWidget *owner) override;
     Task *makeFolder(const QUrl &folder, const QString &name, QWidget *owner) override;
+    QList<FileInfo> templates() const override;
+    Task *makeFile(const QUrl &folder, const FileInfo &from, const QString &name, QWidget *owner) override;
     Task *rename(const FileInfo &file, const QString &name, QWidget *owner) override;
     Task *renameAll(const QList<FileInfo> &files, const QStringList &names, QWidget *owner) override;
     Task *askRename(const QList<FileInfo> &files, QWidget *owner) override;

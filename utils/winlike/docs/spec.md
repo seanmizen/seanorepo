@@ -395,6 +395,17 @@ Measured on Windows 10:
 Ours: the names of the chosen files are taken too. Thus files that are `x (1)` to
 `x (3)` become `x (4)` to `x (6)`. Windows leaves one of them as it is.
 
+## New
+
+Measured on Windows 10: the menu has Folder and Shortcut, a line, and then the
+types that the programs gave. "Text Document" makes `New Text Document.txt`, and
+the editor opens with the name selected, without the extension.
+
+Ours: the types are Text Document and the files in the templates folder of the
+user. A new file starts with the name of its template. Links, folders and hidden
+files in that folder do not show. Shortcut asks for a location, and makes the link
+only if something is there.
+
 ## Names and special files
 
 A disk or an archive can come from a different person. These rules are ours, not

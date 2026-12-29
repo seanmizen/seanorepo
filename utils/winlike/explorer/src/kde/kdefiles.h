@@ -2,6 +2,7 @@
 // network folders have the same code. Undo is one list for all programs.
 #pragma once
 #include "files.h"
+#include <QPointer>
 #include <QSet>
 class KFileItem;
 class Disks;
@@ -42,6 +43,9 @@ public:
     void showProperties(const QList<FileInfo> &files, QWidget *owner) override;
 
     Task *makeFolder(const QUrl &folder, const QString &name, QWidget *owner) override;
+    QList<FileInfo> templates() const override;
+    void refreshTemplates() override;
+    Task *makeFile(const QUrl &folder, const FileInfo &from, const QString &name, QWidget *owner) override;
     Task *rename(const FileInfo &file, const QString &name, QWidget *owner) override;
     Task *renameAll(const QList<FileInfo> &files, const QStringList &names, QWidget *owner) override;
     Task *askRename(const QList<FileInfo> &files, QWidget *owner) override;
@@ -74,6 +78,8 @@ private:
     // number is here, down to the first step of the same work.
     QSet<quint64> m_joined;
     bool m_undoing = false; // a step that is here runs now
+    QList<FileInfo> m_templates; // of the user
+    QPointer<Task> m_templatesTask;
     Places *m_places;
     Disks *m_disks;
 };
