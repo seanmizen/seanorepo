@@ -1,5 +1,5 @@
-// What is the same for each implementation of Files: the two places that are
-// not folders, and the order of names.
+// What is the same for each implementation of Files: the places that are not
+// folders, and the order of names.
 #pragma once
 #include <QList>
 #include <QString>
@@ -13,9 +13,10 @@ struct Crumb {
 };
 
 namespace Location {
+QUrl quickAccess();
 QUrl thisPc();
 QUrl network();
-bool isVirtual(const QUrl &url); // one of these two
+bool isVirtual(const QUrl &url); // one of these three
 // One place has one URL, without a separator at the end. All URLs that the
 // interface gives have this form, so the user interface can compare them.
 QUrl normal(const QUrl &url);

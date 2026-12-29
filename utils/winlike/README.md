@@ -60,7 +60,9 @@ install a real computer.
 ## Explorer
 
 `explorer/` is sean's explorer. The program is `sexplorer`, a C++ program with
-Qt Widgets. On Linux, KIO does the file work. The window, the address row, the Details view and the navigation pane work. The search box finds
+Qt Widgets. On Linux, KIO does the file work. The window, the address row, the
+Details view with its columns, and the navigation pane work. A drag of a folder
+from the address bar or the navigation pane makes a pin or a link. The search box finds
 names in the folder and its subfolders. At the same time, ripgrep finds text in
 local files, and a second pane shows it. The ribbon and the preview pane are not
 there yet. [`docs/explorer-checklist.md`](docs/explorer-checklist.md)

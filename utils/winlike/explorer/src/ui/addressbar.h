@@ -27,6 +27,7 @@ public:
     ~AddressBar() override;
 
     void setUrl(const QUrl &url);
+    void setSearching(bool on); // one step, "Search Results in Alpha"
     QUrl url() const { return m_url; }
     void setPalette10(const Palette &p);
 
@@ -37,6 +38,7 @@ public:
     void setBusy(bool on) { m_busy = on; update(); } // Refresh becomes Stop
     bool isBusy() const { return m_busy; }
     QRect refreshRect() const;
+    QRect iconRect() const; // the user can drag it
 
     // For the tests and for accessibility.
     const QList<Crumb> &crumbs() const { return m_crumbs; }
@@ -70,7 +72,7 @@ protected:
     bool eventFilter(QObject *, QEvent *) override;
 
 private:
-    enum Part { None, Root, Name, Chevron, Blank, History, Refresh };
+    enum Part { None, Icon, Root, Name, Chevron, Blank, History, Refresh };
     struct Hit {
         Part part = None;
         int i = -1;
@@ -84,7 +86,8 @@ private:
     void accept(const QString &text);
     void suggest(const QString &text);
     QRect historyRect() const;
-    bool m_busy = false;
+    bool m_busy = false, m_searching = false;
+    QPoint m_downAt;
 
     Files *m_files;
     QUrl m_url;

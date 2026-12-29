@@ -1,8 +1,10 @@
 #include "glyphs.h"
+#include "location.h"
 #include <QIcon>
 #include <QHash>
 #include <QPainter>
 #include <QPainterPath>
+#include <QUrl>
 
 static void stroke(QPainter &p, const QColor &col, double w, const QPainterPath &path)
 {
@@ -56,14 +58,14 @@ void Glyphs::arrowUp(QPainter &p, QPointF c, const QColor &col)
     path.addPath(lines({{0, -4.5}, {0, 6.5}}, c));
     stroke(p, col, 2, path);
 }
-void Glyphs::cross(QPainter &p, QPointF c, const QColor &col)
+void Glyphs::cross(QPainter &p, QPointF c, const QColor &col, double width)
 {
     QPainterPath path;
     path.moveTo(c + QPointF(-3.5, -3.5));
     path.lineTo(c + QPointF(3.5, 3.5));
     path.moveTo(c + QPointF(3.5, -3.5));
     path.lineTo(c + QPointF(-3.5, 3.5));
-    stroke(p, col, 1.6, path);
+    stroke(p, col, width, path);
 }
 void Glyphs::refresh(QPainter &p, QPointF c, const QColor &col)
 {
@@ -141,4 +143,63 @@ void Glyphs::command(QPainter &p, const QRect &r, const QString &id, const QColo
     }
     p.setPen(col); // no symbol yet: the first letter
     p.drawText(r, Qt::AlignCenter, id.left(1).toUpper());
+}
+
+void Glyphs::pin(QPainter &p, QPoint at)
+{
+    p.save();
+    p.setRenderHint(QPainter::Antialiasing);
+    p.translate(at);
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(0x95a0a6));
+    const QPointF head[] = {{7.2, 0}, {11, 3.8}, {7.6, 6.2}, {7.4, 8.4}, {6.2, 9.4}, {4.3, 7.4}, {0.8, 10}, {0, 9.2}, {3, 6}, {0.6, 4}, {2, 3}, {5, 2.9}};
+    p.drawPolygon(head, 12);
+    p.restore();
+}
+void Glyphs::results(QPainter &p, const QRect &r)
+{
+    const QColor edge(0x7ed3fc), low(0x39a0e7), fill(0x7dd5ff), light(0xb7e6f9);
+    p.save();
+    p.translate(r.topLeft());
+    for (const QPoint &o : {QPoint(4, 0), QPoint(2, 1), QPoint(0, 2)}) { // three pages, the first in front
+        const QRect page(o, QSize(10, 12));
+        QLinearGradient g(page.topLeft(), page.bottomRight());
+        g.setColorAt(0, QColor(0x94dfff));
+        g.setColorAt(1, QColor(0x6bcdff));
+        p.fillRect(page, low);
+        p.fillRect(page.adjusted(0, 0, -1, -1), edge);
+        p.fillRect(page.adjusted(1, 1, -1, -1), o.x() ? QBrush(fill) : QBrush(g));
+    }
+    p.fillRect(QRect(1, 3, 1, 10), light);
+    p.fillRect(QRect(1, 3, 8, 1), light);
+    p.restore();
+}
+void Glyphs::linkArrow(QPainter &p, QPoint at)
+{
+    const QColor col(0x1141cf);
+    QPainterPath hook;
+    hook.moveTo(5.4, 1.4);
+    hook.cubicTo(-0.4, 5, -0.6, 10.3, 3.4, 10);
+    hook.quadTo(5.4, 10, 6.4, 8.4);
+    stroke(p, col, 1.3, hook.translated(at));
+    stroke(p, col, 1.3, lines({{0.8, 0.6}, {5.4, 0.6}, {5.4, 5}}, at));
+}
+void Glyphs::details(QPainter &p, QPoint at)
+{
+    const uint dots[] = {0x5f8a7a, 0x6da5fe, 0xd32f2f};
+    for (int i = 0; i < 3; ++i) {
+        const QPoint o = at + QPoint(0, 4 * i);
+        p.fillRect(QRect(o, QSize(5, 5)), QColor(0xa5a5a5));
+        p.fillRect(QRect(o + QPoint(1, 1), QSize(3, 3)), Qt::white);
+        p.fillRect(QRect(o + QPoint(2, 2), QSize(1, 1)), QColor(dots[i]));
+        p.fillRect(QRect(o + QPoint(6, 2), QSize(4, 1)), QColor(0x767676));
+        p.fillRect(QRect(o + QPoint(12, 2), QSize(4, 1)), QColor(0x767676));
+    }
+}
+void Glyphs::ofPlace(QPainter &p, const QRect &r, const QUrl &url)
+{
+    if (!Location::isVirtual(url))
+        folder(p, r);
+    else
+        place(p, r, url == Location::quickAccess() ? 0 : url == Location::thisPc() ? 1 : 2);
 }

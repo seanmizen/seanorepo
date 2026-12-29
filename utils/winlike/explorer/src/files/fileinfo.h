@@ -15,10 +15,13 @@ struct FileInfo {
     bool folder = false, hidden = false, link = false;
     QUrl target; // where a link or a shortcut goes. Else it is the url
     quint64 size = 0;
-    QDateTime modified;
+    QDateTime modified, created, accessed; // invalid if the system does not know
     // Empty until Files::describe() fills them, because that can read the file.
     QString type; // "PNG image"
     QIcon icon;
+    QString attributes; // the letters of Windows: R read-only, H hidden, D folder, L link
+    QString owner;
+    QString linkTo; // the place of a link, as text
     // For the implementation that made this value. The user interface keeps it
     // and gives it back, and never reads it.
     QVariant own;

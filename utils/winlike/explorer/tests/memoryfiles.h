@@ -4,10 +4,12 @@
 #pragma once
 #include "files.h"
 #include <QMap>
+#include <QPixmap>
 #include <QPointer>
 #include <functional>
 
 class MemoryWatch;
+class QMimeData;
 
 class MemoryFiles : public Files
 {
@@ -18,6 +20,7 @@ public:
         bool folder = false, hidden = false;
         QString text;
         QDateTime modified;
+        QUrl target; // of a link
     };
     MemoryFiles();
     // For the tests. A change goes to each open folder, as a real one does.
@@ -32,9 +35,13 @@ public:
     int described = 0;
     bool textSearch = true;
     QString failNext; // the next task fails with this text
+    static QMimeData *dragData(const QList<QUrl> &places);
+    QPixmap dragPicture; // of the last drag
+    QPoint dragHotSpot;
 
     QList<Crumb> places() const override;
     QList<QUrl> defaultPins() const override;
+    QString shownPath(const QUrl &url) const override { return toText(url); }
     QUrl parentOf(const QUrl &url) const override;
     QString nameError(const QString &name) const override;
     Suggestions *suggestions(QObject *owner) override;
@@ -61,6 +68,9 @@ public:
     Task *paste(const QUrl &folder, QWidget *owner) override;
     bool canUndo() const override { return !m_undo.isEmpty(); }
     void undo() override;
+    Task *makeLinks(const QList<QUrl> &places, const QUrl &folder, QWidget *owner) override;
+    void drag(const QList<QUrl> &places, const QPixmap &picture, const QPoint &hotSpot, QWidget *source) override;
+    QList<QUrl> draggedPlaces(const QDropEvent &event) const override;
     void addShadow(QWidget *) override { calls << QStringLiteral("shadow"); }
 
     QList<FileInfo> children(const QUrl &folder) const;

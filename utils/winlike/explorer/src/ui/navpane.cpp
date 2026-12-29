@@ -1,19 +1,28 @@
 #include "navpane.h"
+#include "draglabel.h"
 #include "filelist.h"
 #include "glyphs.h"
+#include <QApplication>
+#include <QDropEvent>
+#include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QScrollBar>
+#include <algorithm>
+#include <functional>
 
 // Measured on Windows 10 at 100%: rows 24 high, 8 more between the groups.
 static constexpr int RowHeight = 24, GroupGap = 8, TopPad = 6, Indent = 8;
+// The insert line of a drag, from x and up to the right edge. The part of a row
+// that means "between two rows" is our choice.
+static constexpr int LineLeft = 32, LineRight = 6, LineZone = 6;
 
 NavPane::NavPane(Files *files, QWidget *parent)
     : QAbstractScrollArea(parent)
     , m_files(files)
 {
     m_root.depth = -1;
-    m_quick = addChild(&m_root, QStringLiteral("Quick access"), {});
+    m_quick = addChild(&m_root, m_files->toText(Location::quickAccess()), Location::quickAccess());
     m_quick->expanded = m_quick->loaded = true;
     m_pc = addChild(&m_root, m_files->toText(Location::thisPc()), Location::thisPc());
     for (const Crumb &c : m_files->places())
@@ -24,7 +33,9 @@ NavPane::NavPane(Files *files, QWidget *parent)
     setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     setMouseTracking(true);
     viewport()->setMouseTracking(true);
-    setFocusPolicy(Qt::NoFocus);
+    setFocusPolicy(Qt::ClickFocus);
+    setAcceptDrops(true);
+    setAccessibleName(QStringLiteral("Navigation pane"));
     usePlainStyle(this);
     layoutRows();
 }
@@ -40,18 +51,62 @@ NavNode *NavPane::addChild(NavNode *parent, const QString &name, const QUrl &url
     parent->children.push_back(std::move(n));
     return parent->children.back().get();
 }
+static bool holds(const NavNode *top, const NavNode *n)
+{
+    return top == n || std::any_of(top->children.begin(), top->children.end(), [n](const auto &c) { return holds(c.get(), n); });
+}
 void NavPane::setPinned(const QList<QUrl> &urls)
 {
-    m_hot = -1;
-    m_quick->children.clear();
-    for (const QUrl &u : urls)
-        addChild(m_quick, m_files->crumbs(u).last().name, u);
+    // A folder that stays keeps its open rows.
+    auto old = std::exchange(m_quick->children, {});
+    for (const QUrl &u : urls) {
+        const QUrl url = Location::normal(u);
+        const auto it = std::find_if(old.begin(), old.end(), [&](const auto &n) { return n && n->url == url; });
+        if (it != old.end())
+            m_quick->children.push_back(std::move(*it));
+        else
+            addChild(m_quick, m_files->crumbs(url).last().name, url)->leaf = Location::isVirtual(url);
+    }
+    if (m_clicked && !holds(&m_root, m_clicked))
+        m_clicked = nullptr;
+    m_down = -1;
     layoutRows();
+}
+QList<QUrl> NavPane::pinned() const
+{
+    QList<QUrl> out;
+    for (const auto &n : m_quick->children)
+        out.append(n->url);
+    return out;
+}
+QList<QUrl> NavPane::withPin(QList<QUrl> pins, const QUrl &url, int at)
+{
+    qsizetype to = at < 0 ? pins.size() : at;
+    if (const qsizetype old = pins.indexOf(Location::normal(url)); old >= 0) {
+        pins.removeAt(old);
+        to -= old < to;
+    }
+    pins.insert(to, Location::normal(url));
+    return pins;
 }
 void NavPane::setCurrent(const QUrl &url)
 {
     m_current = Location::normal(url);
     viewport()->update();
+}
+int NavPane::currentRow() const
+{
+    int first = -1, pin = -1;
+    for (int i = 0; i < m_rows.size(); ++i) {
+        const NavNode *n = m_rows[i].node;
+        if (n->url != m_current)
+            continue;
+        if (n == m_clicked)
+            return i;
+        int &found = n != m_quick && holds(m_quick, n) ? pin : first;
+        found = found < 0 ? i : found;
+    }
+    return first >= 0 ? first : pin;
 }
 void NavPane::setPalette10(const WindowPalette &p)
 {
@@ -101,26 +156,41 @@ void NavPane::paintEvent(QPaintEvent *)
 {
     QPainter p(viewport());
     p.fillRect(viewport()->rect(), m_pal->nav);
+    const int current = currentRow();
     for (int i = 0; i < m_rows.size(); ++i) {
         const NavNode *n = m_rows[i].node;
         const QRect r = rowRect(i);
         if (!r.intersects(viewport()->rect()))
             continue;
-        const bool on = !n->url.isEmpty() && n->parent != m_quick && Location::normal(n->url) == m_current;
-        if (on || m_hot == i)
-            p.fillRect(r, on ? m_pal->rowSelected : m_pal->rowHover);
+        const bool drop = m_dropRow == i, hot = m_hot == i;
+        if (drop || (i == current && hasFocus() && !hot)) {
+            p.fillRect(r, m_pal->navOnEdge);
+            p.fillRect(r.adjusted(1, 1, -1, -1), m_pal->navOn);
+        } else if (i == current) {
+            p.fillRect(r, hot ? m_pal->navHotEdge : m_pal->navOffEdge);
+            p.fillRect(r.adjusted(1, 1, -1, -1), hot ? m_pal->navHot : m_pal->navOff);
+        } else if (hot) {
+            p.fillRect(r, m_pal->rowHover);
+        }
         if (m_inside && !n->leaf) { // Windows shows the arrows only below the pointer
             const QPointF c = QPointF(arrowRect(i).center()) + QPointF(0.5, 0.5);
             n->expanded ? Glyphs::chevronDown(p, c, m_pal->detail) : Glyphs::chevronRight(p, c, m_pal->detail);
         }
         const int x = 24 + n->depth * Indent;
-        if (n->depth == 0)
-            Glyphs::place(p, QRect(x, r.y() + 4, 16, 16), i == 0 ? 0 : n == m_pc ? 1 : 2);
-        else
-            Glyphs::folder(p, QRect(x, r.y() + 4, 16, 16));
+        Glyphs::ofPlace(p, QRect(x, r.y() + 4, 16, 16), n->url);
+        if (isPin(n))
+            Glyphs::pin(p, {r.right() - 13, r.y() + 7});
         p.setPen(m_pal->name);
-        const QRect text(x + 21, r.y(), r.width() - x - 25, RowHeight);
+        const QRect text(x + 21, r.y(), r.width() - x - (isPin(n) ? 40 : 25), RowHeight);
         p.drawText(text, Qt::AlignVCenter, fontMetrics().elidedText(n->name, Qt::ElideRight, text.width()));
+    }
+    if (m_insertY >= 0) { // 2 px, and at each end two columns that are higher
+        const int y = m_insertY - verticalScrollBar()->value(), right = viewport()->width() - LineRight;
+        p.fillRect(QRect(LineLeft, y, right - LineLeft, 2), Qt::black);
+        for (int i : {0, 1}) {
+            p.fillRect(QRect(LineLeft + i, y - 2 + i, 1, 6 - 2 * i), Qt::black);
+            p.fillRect(QRect(right - 1 - i, y - 2 + i, 1, 6 - 2 * i), Qt::black);
+        }
     }
 }
 void NavPane::load(NavNode *n)
@@ -160,31 +230,222 @@ void NavPane::toggle(NavNode *n)
         load(n);
     layoutRows();
 }
+void NavPane::go(int i)
+{
+    m_clicked = m_rows[i].node;
+    viewport()->update();
+    Q_EMIT navigate(m_clicked->url);
+}
 void NavPane::mouseMoveEvent(QMouseEvent *e)
 {
-    const int i = rowAt(e->position().toPoint());
+    const QPoint p = e->position().toPoint();
+    if (m_down >= 0 && (e->buttons() & Qt::LeftButton)) {
+        const NavNode *n = m_rows[m_down].node;
+        if ((p - m_downAt).manhattanLength() < QApplication::startDragDistance() || (n->depth > 0 && !isPin(n)))
+            return;
+        m_down = -1;
+        DragLabel::drag(m_files, n->url, viewport()); // can take long. This can be deleted
+        return;
+    }
+    const int i = rowAt(p);
     if (i != m_hot) {
         m_hot = i;
         viewport()->update();
     }
 }
+// The arrow works at the press, and the row at the release, because the press
+// can start a drag.
 void NavPane::mousePressEvent(QMouseEvent *e)
 {
-    const QPoint p = e->position().toPoint();
-    const int i = rowAt(p);
+    m_downAt = e->position().toPoint();
+    const int i = rowAt(m_downAt);
+    m_down = -1;
     if (e->button() != Qt::LeftButton || i < 0)
         return;
-    NavNode *n = m_rows[i].node;
-    if (arrowRect(i).contains(p) || n->url.isEmpty())
-        toggle(n);
+    if (arrowRect(i).contains(m_downAt) && !m_rows[i].node->leaf)
+        toggle(m_rows[i].node);
     else
-        Q_EMIT navigate(n->url);
+        m_down = i;
+}
+void NavPane::mouseReleaseEvent(QMouseEvent *e)
+{
+    const int down = std::exchange(m_down, -1);
+    if (e->button() == Qt::LeftButton && down >= 0 && down == rowAt(e->position().toPoint()))
+        go(down);
 }
 void NavPane::mouseDoubleClickEvent(QMouseEvent *e)
 {
     const int i = rowAt(e->position().toPoint());
     if (e->button() == Qt::LeftButton && i >= 0)
         toggle(m_rows[i].node);
+}
+void NavPane::keyPressEvent(QKeyEvent *e)
+{
+    const int i = currentRow(), last = int(m_rows.size()) - 1;
+    NavNode *n = i < 0 ? nullptr : m_rows[i].node;
+    int to = -1;
+    switch (e->key()) {
+    case Qt::Key_Up: to = qMax(0, i - 1); break;
+    case Qt::Key_Down: to = qMin(last, i + 1); break;
+    case Qt::Key_Home: to = 0; break;
+    case Qt::Key_End: to = last; break;
+    case Qt::Key_Right:
+        if (n && !n->expanded)
+            toggle(n);
+        else if (n && !n->children.empty())
+            to = i + 1;
+        break;
+    case Qt::Key_Left:
+        if (n && n->expanded)
+            toggle(n);
+        else
+            for (int r = 0; n && r < i; ++r)
+                if (m_rows[r].node == n->parent)
+                    to = r;
+        break;
+    default: QAbstractScrollArea::keyPressEvent(e); return;
+    }
+    if (to < 0 || to == i)
+        return;
+    const QRect r = rowRect(to);
+    if (r.top() < 0 || r.bottom() >= viewport()->height())
+        verticalScrollBar()->setValue(verticalScrollBar()->value() + (r.top() < 0 ? r.top() : r.bottom() - viewport()->height() + 1));
+    go(to);
+}
+
+// The order of Windows, without the entries that have no use here (Pin to
+// Start, Options).
+void NavPane::fillMenu(QMenu *menu, int row)
+{
+    const NavNode *n = m_rows[row].node;
+    const QUrl url = n->url;
+    const QList<QUrl> pins = pinned();
+    QAction *open = menu->addAction(n->expanded ? QStringLiteral("Collapse") : QStringLiteral("Expand"), this, [this, row, url] {
+        if (row < m_rows.size() && m_rows[row].node->url == url) // the tree can change below an open menu
+            toggle(m_rows[row].node);
+    });
+    open->setEnabled(!n->leaf);
+    menu->setDefaultAction(open);
+    menu->addSeparator();
+    if (n == m_quick) {
+        QAction *pin = menu->addAction(QStringLiteral("Pin current folder to Quick access"), this, [this] { Q_EMIT pinsChanged(withPin(pinned(), m_current)); });
+        pin->setEnabled(!m_current.isEmpty() && !Location::isVirtual(m_current) && !pins.contains(m_current));
+    }
+    menu->addAction(QStringLiteral("Open in new window"), this, [this, url] { Q_EMIT openInNewWindow(url); });
+    if (pins.contains(url))
+        menu->addAction(QStringLiteral("Unpin from Quick access"), this, [this, url] {
+            QList<QUrl> now = pinned();
+            now.removeAll(url);
+            Q_EMIT pinsChanged(now);
+        });
+    else if (!Location::isVirtual(url))
+        menu->addAction(QStringLiteral("Pin to Quick access"), this, [this, url] { Q_EMIT pinsChanged(withPin(pinned(), url)); });
+    if (Location::isVirtual(url))
+        return;
+    // The tree knows only the name of a folder, so these two look first.
+    auto put = [&](const QString &text, std::function<void(const QList<FileInfo> &)> use) {
+        menu->addSeparator();
+        menu->addAction(text, this, [this, url, use] { connect(m_files->look(url, this), &Task::found, this, use); });
+    };
+    put(QStringLiteral("Copy"), [this](const QList<FileInfo> &f) { m_files->putInClipboard(f, false); });
+    put(QStringLiteral("Properties"), [this](const QList<FileInfo> &f) { m_files->showProperties(f, this); });
+}
+void NavPane::contextMenuEvent(QContextMenuEvent *e)
+{
+    const bool keys = e->reason() == QContextMenuEvent::Keyboard;
+    const int i = keys ? currentRow() : rowAt(e->pos());
+    if (i < 0)
+        return;
+    QMenu m(this);
+    fillMenu(&m, i);
+    m.exec(keys ? viewport()->mapToGlobal(rowRect(i).center()) : e->globalPos());
+}
+
+// The edge of a pinned row means "between two rows". Its middle means "in this
+// folder". The row "Quick access" itself takes a pin at the end.
+NavPane::Drop NavPane::dropAt(QPoint p, const QList<QUrl> &places) const
+{
+    Drop d;
+    if (places.isEmpty())
+        return d;
+    const bool canPin = !places.contains(Location::quickAccess());
+    const int y = p.y() + verticalScrollBar()->value();
+    int pin = 0, end = -1;
+    auto between = [&](int at) {
+        if (!canPin || d.insertY >= 0 || y < at - LineZone || y >= at + LineZone)
+            return;
+        d.insertY = at;
+        d.pinAt = pin;
+    };
+    for (const Row &r : m_rows) {
+        if (r.node == m_quick || !holds(m_quick, r.node))
+            continue;
+        end = r.y + RowHeight;
+        if (isPin(r.node)) {
+            between(r.y);
+            ++pin;
+        }
+    }
+    if (end >= 0)
+        between(end);
+    if (d.insertY >= 0)
+        return d;
+    const int i = rowAt(p);
+    if (i < 0)
+        return d;
+    const NavNode *n = m_rows[i].node;
+    if (n == m_quick && canPin) {
+        d.row = i;
+        d.pinAt = int(m_quick->children.size());
+    } else if (!Location::isVirtual(n->url)) {
+        d.row = i;
+        d.folder = n->url;
+    }
+    return d;
+}
+void NavPane::dragEnterEvent(QDragEnterEvent *e) { dragMoveEvent(e); }
+void NavPane::dragMoveEvent(QDragMoveEvent *e)
+{
+    const QPoint p = e->position().toPoint();
+    const QList<QUrl> places = m_files->draggedPlaces(*e);
+    const Drop d = dropAt(p, places);
+    m_dropRow = d.row;
+    m_insertY = d.insertY;
+    m_hot = -1;
+    viewport()->update();
+    if (d.pinAt < 0 && d.folder.isEmpty()) {
+        DragLabel::end(this);
+        // Qt sends no moves after a refused enter.
+        e->setAccepted(e->type() == QEvent::DragEnter && !places.isEmpty());
+        return;
+    }
+    e->setDropAction(Qt::CopyAction);
+    e->accept();
+    if (d.pinAt >= 0)
+        DragLabel::put(viewport(), p, QStringLiteral("Pin to Quick access"));
+    else
+        DragLabel::put(viewport(), p, QStringLiteral("Create link in "), m_rows[d.row].node->name);
+}
+void NavPane::endDrop()
+{
+    m_dropRow = m_insertY = -1;
+    DragLabel::end(this);
+    viewport()->update();
+}
+void NavPane::dragLeaveEvent(QDragLeaveEvent *) { endDrop(); }
+void NavPane::dropEvent(QDropEvent *e)
+{
+    const QList<QUrl> places = m_files->draggedPlaces(*e);
+    const Drop d = dropAt(e->position().toPoint(), places);
+    endDrop();
+    if (d.pinAt < 0 && d.folder.isEmpty())
+        return;
+    e->setDropAction(Qt::CopyAction);
+    e->accept();
+    if (d.pinAt >= 0)
+        Q_EMIT pinsChanged(withPin(pinned(), places.first(), d.pinAt));
+    else
+        Q_EMIT linksWanted(places, d.folder);
 }
 bool NavPane::viewportEvent(QEvent *e)
 {

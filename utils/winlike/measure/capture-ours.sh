@@ -7,7 +7,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 VM="$HERE/../scripts/test-vm/vm.sh"
 OUT="${1:?folder for the pictures}"
-PROGRAM="${2:-winlike-explorer}"
+PROGRAM="${2:-sexplorer}"
 tar -C "$HERE/backdrop" --exclude=build -cf - . | "$VM" ssh 'mkdir -p winlike-backdrop && tar -C winlike-backdrop -xmf - && cd winlike-backdrop &&
     cmake -S . -B build -G Ninja > /dev/null && cmake --build build > /dev/null && mkdir -p ~/parity/Alpha'
 trap '"$VM" ssh "bash winlike-backdrop/place.sh end; bash winlike-backdrop/place.sh off" > /dev/null 2>&1 || true' EXIT

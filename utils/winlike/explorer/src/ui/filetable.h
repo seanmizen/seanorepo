@@ -10,12 +10,13 @@ class FileTable : public QAbstractTableModel
 {
     Q_OBJECT
 public:
-    enum Column { Name, Size, Modified, Type, Folder };
+    // The first four are the standard ones. columns.h has the names and the order.
+    enum Column { Name, Size, Modified, Type, Folder, FolderPath, Created, Accessed, Attributes, Extension, LinkTarget, Owner, ColumnCount };
     enum Role { FileRole = Qt::UserRole + 100 }; // a FileInfo, without the type and the icon
-    // Only the results of a search have the last column.
-    FileTable(const Files *files, bool withFolder, QObject *parent);
+    // The results of a search can hold a folder and the files in it.
+    FileTable(const Files *files, bool isSearch, QObject *parent);
     int rowCount(const QModelIndex &p = {}) const override { return p.isValid() ? 0 : int(m_files.size()); }
-    int columnCount(const QModelIndex & = {}) const override { return m_withFolder ? Folder + 1 : Folder; }
+    int columnCount(const QModelIndex & = {}) const override { return ColumnCount; }
     QVariant data(const QModelIndex &i, int role) const override; // reads the type and the icon at the first use
     QVariant headerData(int s, Qt::Orientation o, int role) const override;
     Qt::ItemFlags flags(const QModelIndex &i) const override;
@@ -30,7 +31,7 @@ public:
 
 private:
     const Files *m_source;
-    bool m_withFolder;
+    bool m_isSearch;
     mutable QList<FileInfo> m_files;
 };
 
@@ -52,6 +53,10 @@ private:
     FileTable *m_table;
     bool m_hidden = false;
 };
+
+// Windows shows three digits: "3 bytes", "1.00 KB", "12.3 KB", "123 KB".
+QString sizeText(quint64 bytes);
+QString dateText(const QDateTime &t);
 
 // True for these places, and for all that is in them.
 bool isWithin(const Files *files, const QUrl &url, const QSet<QUrl> &places);

@@ -14,6 +14,9 @@
 #include <QObject>
 #include <QStringList>
 class QAction;
+class QDropEvent;
+class QPixmap;
+class QPoint;
 class QWidget;
 
 // One open folder, always up to date. It ends when it is deleted.
@@ -66,6 +69,8 @@ public:
     virtual QList<QUrl> defaultPins() const = 0; // Quick access, before the user changes it
     QList<Crumb> crumbs(const QUrl &url) const; // from This PC or Network, down to the place. Never empty
     QString toText(const QUrl &url) const; // the path, as the user writes it
+    // The same, only to read. It never has the user name of a server.
+    virtual QString shownPath(const QUrl &url) const = 0;
     // Accepts all that toText() gives, and a path relative to `current`. Gives
     // an invalid URL if it does not understand.
     QUrl fromText(const QString &text, const QUrl &current) const;
@@ -77,14 +82,16 @@ public:
     virtual Task *look(const QUrl &url, QWidget *owner) = 0; // found() has one file: this one
     virtual Task *list(const QUrl &folder, bool hidden, QObject *owner) = 0; // one time. No questions to the user
     virtual Watch *watch(const QUrl &folder, QWidget *owner) = 0;
-    virtual void describe(FileInfo &file) const = 0; // fills the type and the icon
+    virtual void describe(FileInfo &file) const = 0; // fills the type, the icon, the attributes, the owner and the place of a link
     virtual bool isRemote(const QUrl &url) const = 0; // be easy on the network
     virtual bool canSearchIn(const FileInfo &folder) const = 0; // no: it holds no files of the user
     virtual bool canSearchText(const QUrl &folder) const = 0;
     virtual Task *searchText(const TextQuery &query, QObject *owner) = 0; // all lines of one file together
 
     // Open.
-    virtual Task *open(const FileInfo &file, QWidget *owner) = 0; // with its program. Only the URL is necessary
+    // With its program. Only the URL is necessary. If the file is a link to a
+    // place, found() has that place, and no program starts.
+    virtual Task *open(const FileInfo &file, QWidget *owner) = 0;
     virtual bool canOpenTerminal(const QUrl &folder) const = 0;
     virtual Task *openTerminal(const QUrl &folder, QWidget *owner) = 0;
     // The entries of other programs for a menu. The owner keeps them, so it
@@ -105,6 +112,15 @@ public:
     virtual bool canUndo() const = 0;
     virtual void undo() = 0;
 
+    // Links, and drags of places. A place is a folder or one of location.h. The
+    // drag of files is a different thing, and is not here yet.
+    // The system chooses the kind of link and a free name, "Downloads - Shortcut".
+    virtual Task *makeLinks(const QList<QUrl> &places, const QUrl &folder, QWidget *owner) = 0;
+    // Runs until the user drops the places or presses Esc. The source can be
+    // deleted during that time.
+    virtual void drag(const QList<QUrl> &places, const QPixmap &picture, const QPoint &hotSpot, QWidget *source) = 0;
+    virtual QList<QUrl> draggedPlaces(const QDropEvent &event) const = 0; // empty: this drag holds none
+
     // The desktop.
     virtual void addShadow(QWidget *window) = 0; // for a window without a frame, after it shows
 
@@ -113,7 +129,7 @@ Q_SIGNALS:
     void undoChanged();
 
 protected:
-    // The same, but never for This PC, for Network or for an empty text.
+    // The same, but never for the places of location.h or for an empty text.
     virtual QList<Crumb> pathCrumbs(const QUrl &url) const = 0;
     virtual QString pathText(const QUrl &url) const = 0;
     virtual QUrl parsePath(const QString &text, const QUrl &current) const = 0; // current is empty if there is no folder

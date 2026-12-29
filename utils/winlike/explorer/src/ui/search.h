@@ -21,6 +21,8 @@ public:
     bool isRunning() const { return m_names || m_text; }
     bool isFull() const { return m_full; } // it stopped at a limit
 
+    // The parts of the name that match. None for a text with "*" or "?".
+    static QList<std::pair<int, int>> marks(const QString &name, const QString &text);
     // All the words must be in the name. With * or ?, the pattern must match
     // the full name, as in Windows.
     static bool matches(const QString &name, const QString &text);

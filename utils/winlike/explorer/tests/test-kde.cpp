@@ -1,6 +1,11 @@
 // The rules of task.h, on the implementation for Linux.
 #include "kdefiles.h"
 #include <QApplication>
+#include <QDropEvent>
+#include <QKeyEvent>
+#include <QMimeData>
+#include <QPixmap>
+#include <QTimer>
 #include <QDir>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -136,6 +141,94 @@ private Q_SLOTS:
         m_files->makeFolder(u(m_home.path()), "made", owner);
         delete owner;
         QTRY_VERIFY(QFileInfo(m_home.path() + "/made").isDir());
+    }
+    void linksGetAFreeName()
+    {
+        const QString top = m_home.path() + "/links", from = m_home.path() + "/Source";
+        QVERIFY(QDir().mkpath(top) && QDir().mkpath(from));
+        QWidget owner;
+        auto make = [&](const QList<QUrl> &places) {
+            QSignalSpy spy(m_files->makeLinks(places, u(top), &owner), &Task::done);
+            return spy.wait() ? spy[0][0].value<Task::End>() : Task::End::Failed;
+        };
+        QCOMPARE(make({u(from)}), Task::End::Good);
+        QCOMPARE(make({u(from), Location::quickAccess()}), Task::End::Good);
+        QCOMPARE(QFileInfo(top + "/Source - Shortcut").symLinkTarget(), from);
+        QCOMPARE(QFileInfo(top + "/Source - Shortcut (2)").symLinkTarget(), from);
+        const QString quick = top + "/Quick access - Shortcut.desktop";
+        QVERIFY(QFileInfo::exists(quick));
+        // Undo takes the last link away. KDE can ask first, because it deletes.
+        QTRY_VERIFY(m_files->canUndo());
+
+        // The table shows where a link goes, and when a file was made.
+        QList<FileInfo> all;
+        QEventLoop loop;
+        Task *t = m_files->list(u(top), false, &owner);
+        connect(t, &Task::found, this, [&](const QList<FileInfo> &f) { all += f; });
+        connect(t, &Task::done, &loop, &QEventLoop::quit);
+        loop.exec();
+        QCOMPARE(all.size(), 3);
+        for (FileInfo &f : all) {
+            m_files->describe(f);
+            QCOMPARE(f.link, !f.name.endsWith(".desktop"));
+            QCOMPARE(f.linkTo, f.link ? from : QString());
+            QVERIFY(f.created.isValid() && f.accessed.isValid());
+            QVERIFY(!f.owner.isEmpty());
+            QCOMPARE(f.attributes, f.link ? QString("DL") : QString());
+        }
+        // To open the link to a place gives the place, and starts no program.
+        FileInfo link;
+        link.url = u(quick);
+        QSignalSpy found(m_files->open(link, &owner), &Task::found);
+        QVERIFY(found.wait());
+        const auto place = found[0][0].value<QList<FileInfo>>().first();
+        QCOMPARE(place.url, Location::quickAccess());
+        QVERIFY(place.folder);
+        // No link in a folder that does not exist, and the error is data.
+        QSignalSpy bad(m_files->makeLinks({u(from)}, u("/none"), &owner), &Task::done);
+        QVERIFY(bad.wait());
+        QCOMPARE(bad[0][0].value<Task::End>(), Task::End::Failed);
+        QVERIFY(!bad[0][1].toString().isEmpty());
+    }
+    void linkOutlivesItsOwner()
+    {
+        auto *owner = new QWidget;
+        m_files->makeLinks({u(m_big)}, u(m_home.path()), owner);
+        delete owner;
+        QTRY_VERIFY(QFileInfo(m_home.path() + "/big - Shortcut").isSymLink());
+    }
+    void dragHasThePlaces()
+    {
+        const QList<QUrl> places{u(m_home.path() + "/a b\n%41"), Location::quickAccess()};
+        const std::unique_ptr<QMimeData> data(KdeFiles::dragData(places));
+        QCOMPARE(m_files->draggedPlaces(QDropEvent({}, Qt::CopyAction, data.get(), Qt::LeftButton, {})), places);
+        QCOMPARE(data->urls(), places.mid(0, 1)); // other programs get only the folder
+        QMimeData files; // a drag of files from another program
+        files.setUrls({u(m_big)});
+        QCOMPARE(m_files->draggedPlaces(QDropEvent({}, Qt::CopyAction, &files, Qt::LeftButton, {})), QList<QUrl>());
+        const std::unique_ptr<QMimeData> quick(KdeFiles::dragData({Location::quickAccess()}));
+        QVERIFY(!quick->hasUrls());
+    }
+    void escEndsTheDrag()
+    {
+        QWidget w;
+        w.resize(200, 200);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        bool ended = false;
+        QTimer::singleShot(200, &w, [&] { QTest::keyClick(w.windowHandle(), Qt::Key_Escape); });
+        QTimer::singleShot(4000, &w, [&] { if (!ended) qFatal("The drag did not end."); });
+        QPixmap p(4, 4);
+        p.fill(Qt::red);
+        m_files->drag({u(m_big)}, p, {1, 1}, &w);
+        ended = true;
+    }
+    void pathsHaveNoUser()
+    {
+        QCOMPARE(m_files->shownPath(QUrl("smb://admin@nas.local/share/a%20b")), QString("\\\\nas.local\\share\\a b"));
+        QCOMPARE(m_files->shownPath(QUrl("sftp://ann:secret@host/x")), QString("sftp://host/x"));
+        QCOMPARE(m_files->shownPath(u("/tmp/a b")), QString("/tmp/a b"));
+        QCOMPARE(m_files->fromText(m_files->shownPath(QUrl("smb://nas.local/share/x")), {}), QUrl("smb://nas.local/share/x"));
     }
     void failuresAreData()
     {

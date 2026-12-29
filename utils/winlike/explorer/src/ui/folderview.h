@@ -26,12 +26,20 @@ public:
     explicit FolderView(Files *files, QWidget *parent = nullptr);
     ~FolderView() override;
 
+    // How the files show. A normal folder has only Details now. The results of a
+    // search have their own choice.
+    enum class View { Details, Content };
+    View view() const { return isSearch() ? m_resultsView : View::Details; }
+    View resultsView() const { return m_resultsView; }
+    void setResultsView(View v);
+
     QUrl url() const { return m_url; }
     QString title() const;
     // While a search is open it is one more step, so Back closes it.
     QList<QUrl> steps() const;
     int stepIndex() const { return isSearch() ? m_at + 1 : m_at; }
     bool canGoUp() const;
+    void setPinned(const QList<QUrl> &urls); // the contents of Quick access
 
     void open(const QUrl &url); // checks the folder, then adds a history step
     void goToStep(int index);
@@ -71,6 +79,8 @@ public:
     bool showsExtensions() const { return m_extensions; }
     void setShowsExtensions(bool on);
     void setPalette10(const WindowPalette &p);
+    FileList *folderList() const { return m_list; }
+    FileList *resultsList() const { return m_found; }
     FileList *list() const { return isSearch() ? m_found : m_list; }
 
 Q_SIGNALS:
@@ -81,12 +91,15 @@ Q_SIGNALS:
     void textPaneResized(int height);
     void failed(const QString &message);
     void menuRequested(QPoint global, bool onFile);
+    void linksWanted(const QList<QUrl> &places, const QUrl &folder);
 
 protected:
     bool eventFilter(QObject *o, QEvent *e) override;
 
 private:
     void setUpList(FileList *list);
+    void showPlaces();
+    bool dragEvent(FileList *list, QEvent *e);
     void removeResults(const QList<QUrl> &urls);
     void showSearchState();
     void rememberSearch();
@@ -100,6 +113,8 @@ private:
     QPointer<Watch> m_watch; // null in This PC and in Network
     QPointer<Task> m_look;
     QUrl m_url;
+    QList<QUrl> m_pins;
+    View m_resultsView = View::Content;
     QList<QUrl> m_steps;
     QStringList m_stepSearch; // the search that was open in each step
     int m_at = -1;

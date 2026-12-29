@@ -1,4 +1,6 @@
-// The navigation pane: Quick access, This PC and Network, as a tree.
+// The navigation pane: Quick access, This PC and Network, as a tree. The user
+// can drag Quick access and the folders in it, and drop a place on a folder (a
+// link) or in Quick access (a pin).
 #pragma once
 #include "files.h"
 #include "palette.h"
@@ -6,10 +8,12 @@
 #include <QUrl>
 #include <memory>
 #include <vector>
+class QDropEvent;
+class QMenu;
 
 struct NavNode {
     QString name;
-    QUrl url; // empty for Quick access
+    QUrl url;
     NavNode *parent = nullptr;
     int depth = 0;
     bool expanded = false, loaded = false, leaf = false;
@@ -22,37 +26,68 @@ class NavPane : public QAbstractScrollArea
 public:
     NavPane(Files *files, QWidget *parent);
     ~NavPane() override;
+    // One place can have two rows: in Quick access, and in This PC. The current
+    // row is the one that the user clicked.
     void setCurrent(const QUrl &url);
     void setPinned(const QList<QUrl> &urls);
+    QList<QUrl> pinned() const;
+    static QList<QUrl> withPin(QList<QUrl> pins, const QUrl &url, int at = -1); // moves it if it is there. -1: the end
     void setPalette10(const WindowPalette &p);
+    void fillMenu(QMenu *menu, int row);
     // For the tests.
     QStringList shownNames() const;
     QRect rowRect(int i) const;
     QRect arrowRect(int i) const;
+    int currentRow() const;
+    int insertLine() const { return m_insertY; } // -1: none
 
 Q_SIGNALS:
     void navigate(const QUrl &url);
+    void openInNewWindow(const QUrl &url);
+    void pinsChanged(const QList<QUrl> &urls); // by the user
+    void linksWanted(const QList<QUrl> &places, const QUrl &folder);
 
 protected:
     void paintEvent(QPaintEvent *) override;
     void resizeEvent(QResizeEvent *) override;
     void mouseMoveEvent(QMouseEvent *e) override;
     void mousePressEvent(QMouseEvent *e) override;
+    void mouseReleaseEvent(QMouseEvent *e) override;
     void mouseDoubleClickEvent(QMouseEvent *e) override;
+    void contextMenuEvent(QContextMenuEvent *e) override;
+    void keyPressEvent(QKeyEvent *e) override;
+    void focusInEvent(QFocusEvent *) override { viewport()->update(); }
+    void focusOutEvent(QFocusEvent *) override { viewport()->update(); }
+    void dragEnterEvent(QDragEnterEvent *e) override;
+    void dragMoveEvent(QDragMoveEvent *e) override;
+    void dragLeaveEvent(QDragLeaveEvent *e) override;
+    void dropEvent(QDropEvent *e) override;
     bool viewportEvent(QEvent *e) override;
 
 private:
     struct Row { NavNode *node; int y; };
+    struct Drop { // what a drop does at a point
+        int pinAt = -1;   // a pin before this one
+        int insertY = -1; // the line that shows it
+        int row = -1;     // the highlight
+        QUrl folder;      // a link in this folder
+    };
     NavNode *addChild(NavNode *parent, const QString &name, const QUrl &url);
     void toggle(NavNode *n);
     void load(NavNode *n);
     void layoutRows();
+    void go(int row);
+    void endDrop();
+    Drop dropAt(QPoint p, const QList<QUrl> &places) const;
+    bool isPin(const NavNode *n) const { return n->parent == m_quick; }
     int rowAt(QPoint p) const;
     Files *m_files;
     NavNode m_root;
     NavNode *m_quick, *m_pc;
+    NavNode *m_clicked = nullptr;
     QList<Row> m_rows;
-    int m_hot = -1;
+    int m_hot = -1, m_down = -1, m_dropRow = -1, m_insertY = -1;
+    QPoint m_downAt;
     bool m_inside = false;
     QUrl m_current;
     const WindowPalette *m_pal = &WindowPalette::dark();

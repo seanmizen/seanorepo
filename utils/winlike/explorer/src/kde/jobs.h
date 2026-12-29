@@ -38,6 +38,17 @@ private:
     QPointer<QWidget> m_dialog;
 };
 
+// The answer when a file is a link to a place of location.h.
+class PlaceTask : public Task
+{
+    Q_OBJECT
+public:
+    PlaceTask(const QUrl &place, QObject *owner);
+
+protected:
+    void stop() override {}
+};
+
 class KdeWatch : public Watch
 {
     Q_OBJECT

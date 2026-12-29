@@ -17,6 +17,24 @@ bool Search::matches(const QString &name, const QString &text)
     return !words.isEmpty() && std::all_of(words.begin(), words.end(), [&](const QString &w) { return name.contains(w, Qt::CaseInsensitive); });
 }
 
+QList<std::pair<int, int>> Search::marks(const QString &name, const QString &text)
+{
+    QList<std::pair<int, int>> all, out;
+    if (text.contains(QLatin1Char('*')) || text.contains(QLatin1Char('?')))
+        return out;
+    for (const QString &w : text.split(QLatin1Char(' '), Qt::SkipEmptyParts))
+        for (qsizetype at = 0; (at = name.indexOf(w, at, Qt::CaseInsensitive)) >= 0; at += w.size())
+            all.append({int(at), int(w.size())});
+    std::sort(all.begin(), all.end());
+    for (const auto &[at, n] : all) { // two words can cover each other
+        if (!out.isEmpty() && at <= out.last().first + out.last().second)
+            out.last().second = qMax(out.last().second, at + n - out.last().first);
+        else
+            out.append({at, n});
+    }
+    return out;
+}
+
 void Search::start(const QUrl &folder, const QString &text, bool hidden)
 {
     stop();

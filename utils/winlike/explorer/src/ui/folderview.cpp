@@ -1,9 +1,11 @@
 #include "folderview.h"
+#include "draglabel.h"
 #include "filelist.h"
 #include "filetable.h"
 #include "glyphs.h"
 #include "results.h"
 #include "search.h"
+#include <QDropEvent>
 #include <QItemSelectionModel>
 #include <QListWidget>
 #include <QPainter>
@@ -13,15 +15,15 @@
 #include <QTimer>
 #include <QVBoxLayout>
 
-// Only for a system without icon themes.
-static QIcon folderIcon()
+// A theme can have no icons, and only we have one for Quick access.
+static QIcon iconOf(const QUrl &place)
 {
     QPixmap own(16, 16);
     own.fill(Qt::transparent);
     QPainter p(&own);
-    Glyphs::folder(p, own.rect());
+    Glyphs::ofPlace(p, own.rect(), place);
     p.end();
-    return QIcon::fromTheme(QStringLiteral("folder"), QIcon(own));
+    return Location::isVirtual(place) ? QIcon(own) : QIcon::fromTheme(QStringLiteral("folder"), QIcon(own));
 }
 
 FolderView::FolderView(Files *files, QWidget *parent)
@@ -64,6 +66,7 @@ FolderView::FolderView(Files *files, QWidget *parent)
 
     setUpList(m_list);
     setUpList(m_found);
+    m_found->setContent(m_resultsView == View::Content);
     auto check = [this] {
         if (!m_pendingName.isEmpty())
             selectName(m_pendingName);
@@ -100,19 +103,11 @@ FolderView::FolderView(Files *files, QWidget *parent)
 }
 void FolderView::setUpList(FileList *list)
 {
-    auto *h = list->header();
-    // The order and the widths of Windows: Name, Date modified, Type, Size.
-    h->moveSection(h->visualIndex(FileTable::Modified), 1);
-    h->moveSection(h->visualIndex(FileTable::Type), 2);
-    h->moveSection(h->visualIndex(FileTable::Size), 3);
-    h->resizeSection(FileTable::Name, 273);
-    h->resizeSection(FileTable::Modified, 144);
-    h->resizeSection(FileTable::Type, 120);
-    h->resizeSection(FileTable::Size, 80);
-    if (h->count() > FileTable::Folder)
-        h->resizeSection(FileTable::Folder, 240);
+    list->setColumns(Columns::standard(list == m_found));
     list->sortByColumn(FileTable::Name, Qt::AscendingOrder);
     list->installEventFilter(this);
+    list->viewport()->setAcceptDrops(true);
+    list->viewport()->installEventFilter(this);
 
     connect(list, &QTreeView::activated, this, &FolderView::activate);
     connect(list->selectionModel(), &QItemSelectionModel::selectionChanged, this, &FolderView::selectionChanged);
@@ -191,6 +186,14 @@ void FolderView::setSearch(const QString &text)
     showSearchState();
     Q_EMIT locationChanged();
 }
+void FolderView::setResultsView(View v)
+{
+    if (v == m_resultsView)
+        return;
+    m_resultsView = v;
+    m_found->setContent(v == View::Content);
+    Q_EMIT searchStateChanged();
+}
 void FolderView::searchNow()
 {
     m_delay->stop();
@@ -200,6 +203,7 @@ void FolderView::searchNow()
     m_names->clear();
     m_text->results()->clear();
     m_text->setVisible(m_files->canSearchText(m_url));
+    m_found->setMarked(m_searchText);
     m_search->start(m_url, m_searchText, showsHidden());
 }
 void FolderView::stopSearch()
@@ -251,8 +255,51 @@ void FolderView::rememberSearch()
         m_stepSearch[m_at] = m_searchText;
     }
 }
+// A place that is dropped on a folder, or on the empty part, makes a link there.
+bool FolderView::dragEvent(FileList *list, QEvent *e)
+{
+    if (e->type() == QEvent::DragLeave) {
+        list->setDropRow({});
+        DragLabel::end(this);
+        return true;
+    }
+    auto *drop = static_cast<QDropEvent *>(e);
+    const QList<QUrl> places = m_files->draggedPlaces(*drop);
+    const QPoint p = drop->position().toPoint();
+    const QModelIndex i = list->indexAt(p);
+    const auto file = i.isValid() && list->rowRect(i).contains(p) ? i.data(FileTable::FileRole).value<FileInfo>() : FileInfo();
+    // The results of a search are no folder.
+    const QUrl folder = places.isEmpty() ? QUrl() : file.folder ? file.target : isSearch() ? QUrl() : m_url;
+    const bool dropped = e->type() == QEvent::Drop;
+    list->setDropRow(!folder.isEmpty() && file.folder && !dropped ? i : QModelIndex());
+    if (folder.isEmpty()) {
+        DragLabel::end(this);
+        drop->setAccepted(e->type() == QEvent::DragEnter && !places.isEmpty()); // Qt sends no moves after a refused enter
+        return true;
+    }
+    drop->setDropAction(Qt::CopyAction);
+    drop->accept();
+    if (dropped) {
+        DragLabel::end(this);
+        Q_EMIT linksWanted(places, folder);
+    } else {
+        DragLabel::put(list->viewport(), p, QStringLiteral("Create link in "), file.folder ? file.label : m_files->crumbs(m_url).last().name);
+    }
+    return true;
+}
 bool FolderView::eventFilter(QObject *o, QEvent *e)
 {
+    switch (e->type()) {
+    case QEvent::DragEnter:
+    case QEvent::DragMove:
+    case QEvent::DragLeave:
+    case QEvent::Drop:
+        for (FileList *l : {m_list, m_found})
+            if (o == l->viewport())
+                return dragEvent(l, e);
+        break;
+    default: break;
+    }
     if (e->type() == QEvent::FocusIn && (o == m_text->list() || o == m_found)) {
         m_textActive = o == m_text->list();
         Q_EMIT selectionChanged();
@@ -333,18 +380,17 @@ void FolderView::show(const QUrl &url)
     delete m_watch;
     m_table->clear();
     if (Location::isVirtual(url)) {
-        m_places->clear();
-        if (url == Location::thisPc())
-            for (const Crumb &c : m_files->places()) {
-                auto *i = new QListWidgetItem(folderIcon(), c.name, m_places);
-                i->setData(Qt::UserRole, c.url);
-            }
+        showPlaces();
         m_stack->setCurrentWidget(m_places);
         setFocusProxy(m_places);
     } else {
         m_stack->setCurrentWidget(m_list);
         setFocusProxy(m_list);
         m_watch = m_files->watch(url, this);
+        // Before the first files, an empty list does not mean an empty folder.
+        m_list->setMessage({});
+        connect(m_watch, &Watch::reset, this, [this] { m_list->setMessage({}); });
+        connect(m_watch, &Watch::done, this, [this] { m_list->setMessage(QStringLiteral("This folder is empty.")); });
         connect(m_watch, &Watch::reset, m_table, &FileTable::clear);
         connect(m_watch, &Watch::added, m_table, &FileTable::add);
         connect(m_watch, &Watch::changed, m_table, &FileTable::change);
@@ -354,6 +400,28 @@ void FolderView::show(const QUrl &url)
     m_list->scrollToTop();
     Q_EMIT locationChanged();
     Q_EMIT countChanged();
+}
+void FolderView::setPinned(const QList<QUrl> &urls)
+{
+    m_pins = urls;
+    if (m_url == Location::quickAccess()) {
+        showPlaces();
+        Q_EMIT countChanged();
+    }
+}
+void FolderView::showPlaces()
+{
+    m_places->clear();
+    QList<Crumb> all;
+    if (m_url == Location::thisPc())
+        all = m_files->places();
+    else if (m_url == Location::quickAccess())
+        for (const QUrl &u : m_pins)
+            all.append(m_files->crumbs(u).last());
+    for (const Crumb &c : all) {
+        auto *i = new QListWidgetItem(iconOf(c.url), c.name, m_places);
+        i->setData(Qt::UserRole, c.url);
+    }
 }
 bool FolderView::canGoUp() const { return !m_url.isEmpty() && m_files->crumbs(m_url).size() > 1; }
 void FolderView::up()
@@ -428,7 +496,9 @@ void FolderView::openItem(const FileInfo &file)
 }
 void FolderView::openFile(const FileInfo &file)
 {
-    connect(m_files->open(file, this), &Task::done, this, [this](Task::End end, const QString &error) {
+    Task *task = m_files->open(file, this);
+    connect(task, &Task::found, this, [this](const QList<FileInfo> &places) { open(places.first().url); }); // a link to a place
+    connect(task, &Task::done, this, [this](Task::End end, const QString &error) {
         if (end == Task::End::Failed)
             Q_EMIT failed(error);
     });

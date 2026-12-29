@@ -18,21 +18,29 @@ void Task::finish(End end, const QString &error)
     Q_EMIT done(end, error);
 }
 
-static QString thisPcName() { return QStringLiteral("This PC"); }
-static QString networkName() { return QStringLiteral("Network"); }
+// The places that are not folders, with their names.
+static const QList<Crumb> &virtualPlaces()
+{
+    static const QList<Crumb> all{{QStringLiteral("Quick access"), Location::quickAccess()},
+                                  {QStringLiteral("This PC"), Location::thisPc()},
+                                  {QStringLiteral("Network"), Location::network()}};
+    return all;
+}
 
 QList<Crumb> Files::crumbs(const QUrl &input) const
 {
     const QUrl url = Location::normal(input);
-    if (url == Location::thisPc())
-        return {{thisPcName(), url}};
-    if (url == Location::network())
-        return {{networkName(), url}};
+    for (const Crumb &c : virtualPlaces())
+        if (c.url == url)
+            return {c};
     return pathCrumbs(url);
 }
 QString Files::toText(const QUrl &url) const
 {
-    return url == Location::thisPc() ? thisPcName() : url == Location::network() ? networkName() : pathText(url);
+    for (const Crumb &c : virtualPlaces())
+        if (c.url == url)
+            return c.name;
+    return pathText(url);
 }
 QUrl Files::fromText(const QString &raw, const QUrl &current) const
 {
@@ -41,9 +49,9 @@ QUrl Files::fromText(const QString &raw, const QUrl &current) const
         t = t.mid(1, t.size() - 2);
     if (t.isEmpty())
         return {};
-    if (t.compare(thisPcName(), Qt::CaseInsensitive) == 0)
-        return Location::thisPc();
-    if (t.compare(networkName(), Qt::CaseInsensitive) == 0)
-        return Location::network();
+    // A link to one of these places holds its URL.
+    for (const Crumb &c : virtualPlaces())
+        if (t.compare(c.name, Qt::CaseInsensitive) == 0 || t == c.url.toString())
+            return c.url;
     return parsePath(t, Location::isVirtual(current) || !current.isValid() ? QUrl() : current);
 }

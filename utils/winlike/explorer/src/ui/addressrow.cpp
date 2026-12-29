@@ -27,6 +27,7 @@ AddressRow::AddressRow(Files *files, QWidget *parent)
     m_search->setAccessibleName(QStringLiteral("Search"));
     connect(m_bar, &AddressBar::navigate, this, &AddressRow::navigate);
     connect(m_search, &QLineEdit::textEdited, this, &AddressRow::searchChanged);
+    connect(m_search, &QLineEdit::textChanged, this, qOverload<>(&QWidget::update)); // the magnifier becomes a cross
     connect(m_search, &QLineEdit::returnPressed, this, &AddressRow::searchNow);
     m_search->installEventFilter(this);
 
@@ -42,15 +43,17 @@ void AddressRow::setPalette10(const Palette &p)
     update();
 }
 
-void AddressRow::setState(const QUrl &url, const QList<QUrl> &steps, int at)
+void AddressRow::setState(const QUrl &url, const QList<QUrl> &steps, int at, bool searching)
 {
     const bool other = Location::normal(url) != m_bar->url();
+    m_url = url;
     m_steps = steps;
     m_at = at;
     if (other) {
         m_bar->setUrl(url);
         m_search->setPlaceholderText(QStringLiteral("Search %1").arg(m_bar->crumbs().last().name));
     }
+    m_bar->setSearching(searching);
     update();
 }
 
@@ -72,6 +75,7 @@ bool AddressRow::eventFilter(QObject *o, QEvent *e)
     return QWidget::eventFilter(o, e);
 }
 QRect AddressRow::searchRect() const { return {width() - RightEdge - m_searchWidth, BarY, m_searchWidth, AddressBar::Height}; }
+QRect AddressRow::clearRect() const { return m_search->text().isEmpty() ? QRect() : QRect(searchRect().right() - 24, searchRect().top() + 1, 24, AddressBar::Height - 2); }
 QRect AddressRow::dividerRect() const { return {searchRect().left() - Gap, 0, Gap, Height}; }
 void AddressRow::resizeEvent(QResizeEvent *)
 {
@@ -90,7 +94,7 @@ int AddressRow::buttonAt(QPoint p) const
 }
 bool AddressRow::enabled(int b) const
 {
-    return b == 0 ? m_at > 0 : b == 1 ? m_at + 1 < m_steps.size() : b == 2 ? m_steps.size() > 1 : b == 3 && m_bar->crumbs().size() > 1;
+    return b == 0 ? m_at > 0 : b == 1 ? m_at + 1 < m_steps.size() : b == 2 ? m_steps.size() > 1 : b == 3 && !m_url.isEmpty() && m_files->crumbs(m_url).size() > 1;
 }
 void AddressRow::paintEvent(QPaintEvent *)
 {
@@ -106,7 +110,13 @@ void AddressRow::paintEvent(QPaintEvent *)
     const QRect s = searchRect();
     p.setPen(m_pal.border);
     p.drawRect(s.adjusted(0, 0, -1, -1));
-    Glyphs::magnifier(p, QPointF(s.right() - 14, s.top() + 12), m_pal.magnifier);
+    if (clearRect().isEmpty()) {
+        Glyphs::magnifier(p, QPointF(s.right() - 14, s.top() + 12), m_pal.magnifier);
+    } else {
+        if (m_overClear)
+            p.fillRect(clearRect(), m_pal.hover);
+        Glyphs::cross(p, QPointF(s.right() - 14, s.top() + 11), m_pal.clear, 2.2);
+    }
 }
 void AddressRow::mouseMoveEvent(QMouseEvent *e)
 {
@@ -119,6 +129,7 @@ void AddressRow::mouseMoveEvent(QMouseEvent *e)
     }
     setCursor(dividerRect().contains(p) ? Qt::SizeHorCursor : Qt::ArrowCursor);
     m_hot = buttonAt(p);
+    m_overClear = clearRect().contains(p);
     update();
 }
 void AddressRow::mousePressEvent(QMouseEvent *e)
@@ -146,6 +157,12 @@ void AddressRow::mouseReleaseEvent(QMouseEvent *e)
         m_drag = false;
         return;
     }
+    if (clearRect().contains(e->position().toPoint())) { // the user can type a new text at once
+        m_search->clear();
+        m_search->setFocus();
+        Q_EMIT searchChanged({});
+        return;
+    }
     const int b = buttonAt(e->position().toPoint());
     if (!enabled(b))
         return;
@@ -157,5 +174,6 @@ void AddressRow::mouseReleaseEvent(QMouseEvent *e)
 void AddressRow::leaveEvent(QEvent *)
 {
     m_hot = -1;
+    m_overClear = false;
     update();
 }

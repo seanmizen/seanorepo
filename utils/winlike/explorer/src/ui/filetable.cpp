@@ -1,4 +1,5 @@
 #include "filetable.h"
+#include "columns.h"
 #include <QLocale>
 
 bool isWithin(const Files *files, const QUrl &url, const QSet<QUrl> &places)
@@ -13,10 +14,24 @@ bool isWithin(const Files *files, const QUrl &url, const QSet<QUrl> &places)
     }
 }
 
-FileTable::FileTable(const Files *files, bool withFolder, QObject *parent)
+QString sizeText(quint64 bytes)
+{
+    if (bytes < 1024)
+        return bytes == 1 ? QStringLiteral("1 byte") : QStringLiteral("%1 bytes").arg(bytes);
+    double v = double(bytes);
+    int unit = -1;
+    for (; v >= 1000 && unit < 4; ++unit)
+        v /= 1024;
+    static const char *const units[] = {"KB", "MB", "GB", "TB", "PB"};
+    return QLocale().toString(v, 'f', v < 10 ? 2 : v < 100 ? 1 : 0) + QLatin1Char(' ') + QLatin1String(units[unit]);
+}
+
+QString dateText(const QDateTime &t) { return QLocale().toString(t, QStringLiteral("dd/MM/yyyy HH:mm")); }
+
+FileTable::FileTable(const Files *files, bool isSearch, QObject *parent)
     : QAbstractTableModel(parent)
     , m_source(files)
-    , m_withFolder(withFolder)
+    , m_isSearch(isSearch)
 {
 }
 const FileInfo &FileTable::described(int row) const
@@ -38,18 +53,33 @@ QVariant FileTable::data(const QModelIndex &i, int role) const
         return {};
     switch (i.column()) {
     case Name: return f.label;
-    case Modified: return QLocale().toString(f.modified, QStringLiteral("dd/MM/yyyy HH:mm"));
+    case Modified: return dateText(f.modified);
     case Type: return f.folder ? QStringLiteral("File folder") : described(i.row()).type;
     // Windows shows whole kilobytes, rounded up, and no size for a folder.
     case Size: return f.folder ? QString() : QStringLiteral("%L1 KB").arg((f.size + 1023) / 1024);
-    case Folder: return m_source->toText(m_source->parentOf(f.url));
+    case Folder: {
+        // "Beta (D:\Alpha)": the name, then the folder that has it.
+        const QUrl in = m_source->parentOf(f.url), above = m_source->parentOf(in);
+        // crumbs() is slow, so only the top of a disk or a server uses it.
+        const QString name = in.fileName();
+        return above == in || name.isEmpty() ? m_source->crumbs(in).last().name : QStringLiteral("%1 (%2)").arg(name, m_source->shownPath(above));
+    }
+    case FolderPath: return m_source->shownPath(m_source->parentOf(f.url));
+    case Created: return dateText(f.created);
+    case Accessed: return dateText(f.accessed);
+    case Attributes: return described(i.row()).attributes;
+    case Extension: {
+        const qsizetype dot = f.folder ? -1 : f.name.lastIndexOf(QLatin1Char('.'));
+        return dot > 0 ? f.name.mid(dot) : QString();
+    }
+    case LinkTarget: return described(i.row()).linkTo;
+    case Owner: return described(i.row()).owner;
     default: return {};
     }
 }
 QVariant FileTable::headerData(int s, Qt::Orientation o, int role) const
 {
-    static const QStringList names{QStringLiteral("Name"), QStringLiteral("Size"), QStringLiteral("Date modified"), QStringLiteral("Type"), QStringLiteral("Folder")};
-    return o == Qt::Horizontal && role == Qt::DisplayRole ? QVariant(names.value(s)) : QVariant();
+    return o == Qt::Horizontal && role == Qt::DisplayRole && s >= 0 && s < ColumnCount ? QVariant(Columns::name(s)) : QVariant();
 }
 Qt::ItemFlags FileTable::flags(const QModelIndex &i) const
 {
@@ -74,7 +104,7 @@ void FileTable::add(const QList<FileInfo> &files)
 void FileTable::remove(const QList<QUrl> &urls)
 {
     const QSet<QUrl> gone(urls.begin(), urls.end());
-    auto isGone = [&](int row) { return m_withFolder ? isWithin(m_source, m_files.at(row).url, gone) : gone.contains(m_files.at(row).url); };
+    auto isGone = [&](int row) { return m_isSearch ? isWithin(m_source, m_files.at(row).url, gone) : gone.contains(m_files.at(row).url); };
     // Rows that are together go together, because each removal costs time.
     for (int last = int(m_files.size()) - 1; last >= 0; --last) {
         if (!isGone(last))
@@ -121,13 +151,18 @@ bool SortedFiles::lessThan(const QModelIndex &l, const QModelIndex &r) const
     if (a.folder != b.folder)
         return a.folder == (column != FileTable::Type || sortOrder() == Qt::AscendingOrder);
     int c = 0;
+    auto date = [](const QDateTime &x, const QDateTime &y) { return x < y ? -1 : x > y; };
     if (column == FileTable::Modified)
-        c = a.modified < b.modified ? -1 : a.modified > b.modified;
-    else if (column == FileTable::Size && !a.folder)
-        c = a.size < b.size ? -1 : a.size > b.size;
-    else if (column == FileTable::Folder)
-        c = Location::compareNames(l.data().toString(), r.data().toString());
+        c = date(a.modified, b.modified);
+    else if (column == FileTable::Created)
+        c = date(a.created, b.created);
+    else if (column == FileTable::Accessed)
+        c = date(a.accessed, b.accessed);
+    else if (column == FileTable::Size)
+        c = a.folder || a.size == b.size ? 0 : a.size < b.size ? -1 : 1;
     else if (column == FileTable::Type)
         c = Location::compareNames(m_table->described(l.row()).type, m_table->described(r.row()).type);
+    else if (column != FileTable::Name)
+        c = Location::compareNames(l.data().toString(), r.data().toString());
     return (c ? c : Location::compareNames(a.name, b.name)) < 0;
 }
