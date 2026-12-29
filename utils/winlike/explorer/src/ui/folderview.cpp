@@ -7,6 +7,7 @@
 #include "search.h"
 #include <QDropEvent>
 #include <QItemSelectionModel>
+#include <QScrollBar>
 #include <QListWidget>
 #include <QPainter>
 #include <QKeyEvent>
@@ -77,6 +78,12 @@ FolderView::FolderView(Files *files, QWidget *parent)
         connect(m, &QAbstractItemModel::modelReset, this, check);
     }
 
+    connect(m_files, &Files::placesChanged, this, [this] {
+        if (Location::isVirtual(m_url)) {
+            showPlaces();
+            Q_EMIT countChanged();
+        }
+    });
     m_delay->setSingleShot(true);
     m_delay->setInterval(250);
     connect(m_delay, &QTimer::timeout, this, &FolderView::searchNow);
@@ -420,6 +427,7 @@ void FolderView::show(const QUrl &url)
     m_pendingEdit = false;
     delete m_watch;
     m_table->clear();
+    m_places->clear(); // a new page starts with no current row
     if (Location::isVirtual(url)) {
         showPlaces();
         m_stack->setCurrentWidget(m_places);
@@ -453,6 +461,11 @@ void FolderView::setPinned(const QList<QUrl> &urls)
 }
 void FolderView::showPlaces()
 {
+    // The same places can come again with one more. The user keeps the row.
+    const auto *now = m_places->currentItem();
+    const QUrl current = now ? now->data(Qt::UserRole).toUrl() : QUrl();
+    const bool selected = now && now->isSelected();
+    const int scroll = m_places->verticalScrollBar()->value();
     m_places->clear();
     QList<Crumb> all;
     if (m_url == Location::thisPc())
@@ -463,7 +476,10 @@ void FolderView::showPlaces()
     for (const Crumb &c : all) {
         auto *i = new QListWidgetItem(iconOf(c.url), Location::shownName(c.name), m_places);
         i->setData(Qt::UserRole, c.url);
+        if (c.url == current)
+            m_places->setCurrentItem(i, selected ? QItemSelectionModel::ClearAndSelect : QItemSelectionModel::NoUpdate);
     }
+    m_places->verticalScrollBar()->setValue(scroll);
 }
 bool FolderView::canGoUp() const { return !m_url.isEmpty() && m_files->crumbs(m_url).size() > 1; }
 void FolderView::up()

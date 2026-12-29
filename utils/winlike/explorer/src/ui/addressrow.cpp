@@ -43,6 +43,12 @@ void AddressRow::setPalette10(const Palette &p)
     update();
 }
 
+void AddressRow::placesChanged()
+{
+    m_bar->placesChanged();
+    if (!m_url.isEmpty())
+        m_search->setPlaceholderText(QStringLiteral("Search %1").arg(m_files->crumbs(m_url).last().name));
+}
 void AddressRow::setState(const QUrl &url, const QList<QUrl> &steps, int at, bool searching)
 {
     const bool other = Location::normal(url) != m_bar->url();

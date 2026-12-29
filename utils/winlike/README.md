@@ -91,6 +91,12 @@ no KDE, on files in memory that have the paths of Windows. To move the Explorer
 to a new system, write one more `Files`. The rules for work that ends later are
 in `task.h`.
 
+The main thread must never wait for a disk. The tests `freeze` and `freeze-memory`
+fail if an action stops the window for more than 100 ms. They also use a disk that
+is slow on purpose. The actions that are still too slow are expected failures
+there, with the reason. The test `places` has disks that never answer: the window
+opens, the other drives show, and the program ends at once.
+
 ## Menus
 
 Each program draws its own menus in Linux, but nearly all Qt and KDE programs

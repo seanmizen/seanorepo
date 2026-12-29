@@ -2,6 +2,7 @@
 #include "guard.h"
 #include "jobs.h"
 #include "links.h"
+#include "places.h"
 #include <KFileItem>
 #include <KFileItemActions>
 #include <KFileItemListProperties>
@@ -99,7 +100,9 @@ static void startSoon(KJob *job)
 
 KdeFiles::KdeFiles(QObject *parent)
     : Files(parent)
+    , m_places(new Places(this))
 {
+    connect(m_places, &Places::changed, this, &Files::placesChanged);
     connect(QApplication::clipboard(), &QClipboard::dataChanged, this, &Files::clipboardChanged);
     connect(KIO::FileUndoManager::self(), &KIO::FileUndoManager::undoAvailable, this, &Files::undoChanged);
 }
@@ -125,7 +128,12 @@ Task *KdeFiles::list(const QUrl &folder, bool hidden, QObject *owner)
     job->setUiDelegate(nullptr);
     return new JobTask(job, JobTask::Read, owner, {}, hidden);
 }
-Watch *KdeFiles::watch(const QUrl &folder, QWidget *owner) { return new KdeWatch(folder, owner); }
+Watch *KdeFiles::watch(const QUrl &folder, QWidget *owner)
+{
+    if (folder.isLocalFile())
+        m_places->learn(folder.toLocalFile());
+    return new KdeWatch(folder, owner);
+}
 
 namespace {
 struct Kind {

@@ -2,6 +2,7 @@
 #include <QAction>
 #include <QDropEvent>
 #include <QMimeData>
+#include <QThread>
 #include <QTimer>
 #include <QWidget>
 #include <algorithm>
@@ -35,6 +36,10 @@ QString MemoryFiles::parentPath(const QString &path) const { return pathOf(paren
 
 MemoryFiles::MemoryFiles()
 {
+    m_places = {{QStringLiteral("Desktop"), u(QStringLiteral("C:\\Users\\Ann\\Desktop"))},
+                {QStringLiteral("Documents"), u(QStringLiteral("C:\\Users\\Ann\\Documents"))},
+                {QStringLiteral("Local Disk (C:)"), u(QStringLiteral("C:\\"))},
+                {QStringLiteral("Data (D:)"), u(QStringLiteral("D:\\"))}};
     putFolder(QStringLiteral("C:\\Users\\Ann\\Desktop"));
     putFolder(QStringLiteral("C:\\Users\\Ann\\Documents"));
     putFolder(QStringLiteral("D:\\"));
@@ -173,14 +178,20 @@ void MemoryFiles::move(const QString &from, const QString &to)
     }
 }
 
-QList<Crumb> MemoryFiles::places() const
+void MemoryFiles::disk(const char *call) const
 {
-    return {{QStringLiteral("Desktop"), u(QStringLiteral("C:\\Users\\Ann\\Desktop"))},
-            {QStringLiteral("Documents"), u(QStringLiteral("C:\\Users\\Ann\\Documents"))},
-            {QStringLiteral("Local Disk (C:)"), u(QStringLiteral("C:\\"))},
-            {QStringLiteral("Data (D:)"), u(QStringLiteral("D:\\"))}};
+    if (slowDisk > 0) {
+        diskCalls << QString::fromLatin1(call);
+        QThread::msleep(slowDisk);
+    }
 }
-QList<QUrl> MemoryFiles::defaultPins() const { return {places()[0].url, places()[1].url}; }
+QList<Crumb> MemoryFiles::places() const { return m_places; }
+void MemoryFiles::setPlaces(const QList<Crumb> &places)
+{
+    m_places = places;
+    Q_EMIT placesChanged();
+}
+QList<QUrl> MemoryFiles::defaultPins() const { return {u(QStringLiteral("C:\\Users\\Ann\\Desktop")), u(QStringLiteral("C:\\Users\\Ann\\Documents"))}; }
 QUrl MemoryFiles::parentOf(const QUrl &url) const { return url.adjusted(QUrl::RemoveFilename | QUrl::StripTrailingSlash); }
 QString MemoryFiles::nameError(const QString &name) const
 {
@@ -344,6 +355,7 @@ Watch *MemoryFiles::watch(const QUrl &folder, QWidget *owner)
 void MemoryFiles::describe(FileInfo &file) const
 {
     ++const_cast<MemoryFiles *>(this)->described;
+    disk("describe");
     file.type = file.folder ? QStringLiteral("File folder") : file.name.section(u'.', -1).toUpper() + QStringLiteral(" File");
     file.owner = QStringLiteral("Ann");
     file.linkTo = file.link ? toText(file.target) : QString();
@@ -395,6 +407,7 @@ Task *MemoryFiles::openTerminal(const QUrl &folder, QWidget *owner)
 }
 QList<QAction *> MemoryFiles::openWithEntries(const QList<FileInfo> &, QWidget *, QObject *owner)
 {
+    disk("openWithEntries");
     return {new QAction(QStringLiteral("Open with Notepad"), owner)};
 }
 QList<QAction *> MemoryFiles::otherEntries(const QList<FileInfo> &files, QWidget *, QObject *owner)

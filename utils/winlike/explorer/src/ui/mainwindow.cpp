@@ -87,6 +87,11 @@ MainWindow::MainWindow(Files *files, Theme theme)
     connect(m_row->bar(), &AddressBar::refresh, this, [this] { view()->reload(); });
     connect(m_row->bar(), &AddressBar::invalidText, this,
             [this](const QString &t) { showError(QStringLiteral("Cannot find '%1'. Check the spelling and try again.").arg(t)); });
+    connect(files, &Files::placesChanged, this, [this] {
+        m_row->placesChanged();
+        if (view())
+            syncView(); // the title
+    });
     connect(files, &Files::clipboardChanged, m_commands, &Commands::changed);
     connect(files, &Files::undoChanged, m_commands, &Commands::changed);
     connect(QApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, &MainWindow::applyTheme);

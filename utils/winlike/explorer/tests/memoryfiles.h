@@ -33,7 +33,12 @@ public:
     int batch = 50, delay = 0; // the files in one part, and the time between two parts
     int running = 0;           // tasks that did not end
     int described = 0;
+    // The calls that can read a disk before they return, and how long each one
+    // then waits. A window that makes such a call stops for that time.
+    int slowDisk = 0; // ms
+    mutable QStringList diskCalls;
     bool textSearch = true;
+    void setPlaces(const QList<Crumb> &places); // a drive came or went
     QString failNext; // the next task fails with this text
     static QMimeData *dragData(const QList<QUrl> &places);
     QPixmap dragPicture; // of the last drag
@@ -84,12 +89,14 @@ protected:
     QUrl parsePath(const QString &text, const QUrl &current) const override;
 
 private:
+    void disk(const char *call) const;
     // `step` runs again after `delay` until it gives true. The task ends then.
     Task *start(QObject *owner, bool read, std::function<bool(Task *)> step);
     Task *change(QObject *owner, std::function<QList<FileInfo>()> work);
     FileInfo info(const Node &n) const;
     void move(const QString &from, const QString &to);
     void told(std::function<void(MemoryWatch *)> tell);
+    QList<Crumb> m_places;
     QMap<QString, Node> m_nodes; // by the path in small letters
     QStringList m_clipboard;
     bool m_cut = false;
