@@ -33,7 +33,10 @@ QList<Crumb> Files::crumbs(const QUrl &input) const
     for (const Crumb &c : virtualPlaces())
         if (c.url == url)
             return {c};
-    return pathCrumbs(url);
+    QList<Crumb> out = pathCrumbs(url);
+    for (Crumb &c : out)
+        c.name = Location::shownName(c.name);
+    return out;
 }
 QString Files::toText(const QUrl &url) const
 {

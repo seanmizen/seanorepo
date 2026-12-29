@@ -1,6 +1,7 @@
 // The user interface without KDE, on files in memory with the paths of Windows.
 #include "addressbar.h"
 #include "addressrow.h"
+#include "historylist.h"
 #include "columns.h"
 #include "crumbmenu.h"
 #include "draglabel.h"
@@ -17,8 +18,14 @@
 #include "statusbar.h"
 #include "titlebar.h"
 #include <QAccessible>
+#include <QActionGroup>
 #include <QApplication>
 #include <QClipboard>
+#include <QCompleter>
+#include <QHelpEvent>
+#include <QStyledItemDelegate>
+#include <QTextDocumentFragment>
+#include <QToolTip>
 #include <QDropEvent>
 #include <QElapsedTimer>
 #include <QHeaderView>
@@ -927,16 +934,17 @@ private Q_SLOTS:
         QTRY_VERIFY(box->hasFocus());
         QTest::keyClicks(box, "needle");
         QTRY_VERIFY(w->view()->count() == 3 && done(w->view()));
-        QVERIFY(w->view()->view() == FolderView::View::Content);
+        QVERIFY(w->view()->look() == Looks::Content);
         AddressBar *bar = w->addressRow()->bar();
         QCOMPARE(names(bar->crumbs()), QStringList({"Search Results in Alpha"}));
         QVERIFY(!bar->chevronRect(0).isEmpty());
         QVERIFY(w->commands()->isEnabled("up"));
 
         FileList *l = w->view()->list();
-        QCOMPARE(l->viewport()->y() - l->y(), 7);
-        QCOMPARE(l->visualRect(l->model()->index(1, 0)).y(), 48);
-        auto image = [&] { return l->viewport()->grab().toImage(); };
+        // The first row starts at 7. A highlight starts one line higher.
+        QCOMPARE(l->visualRect(l->model()->index(0, 0)), QRect(15, 6, l->viewport()->width() - 15, 49));
+        QCOMPARE(l->visualRect(l->model()->index(1, 0)).y(), 54);
+        auto image = [&] { return l->viewport()->grab(l->look() == Looks::Content ? QRect(0, 7, -1, -1) : QRect(0, 0, -1, -1)).toImage(); };
         auto is = [](const QImage &im, int x, int y, QRgb c) { near(im.pixelColor(x, y), QColor(c), 2); };
         const int right = l->viewport()->width();
         QImage im = image();
@@ -970,7 +978,7 @@ private Q_SLOTS:
         QVERIFY(!w->commands()->find("viewDetails")->checked());
         auto *status = w->childAt(w->detailsButton().center());
         QTest::mouseClick(status, Qt::LeftButton, {}, status->mapFrom(w.get(), w->detailsButton().center()));
-        QVERIFY(w->view()->view() == FolderView::View::Details);
+        QVERIFY(w->view()->look() == Looks::Details);
         QVERIFY(w->commands()->find("viewDetails")->checked());
         QCOMPARE(l->viewport()->y() - l->y(), 31);
         int x = 0;
@@ -993,19 +1001,19 @@ private Q_SLOTS:
         QVERIFY(!w->view()->isSearch());
         QVERIFY(box->hasFocus());
         QCOMPARE(names(bar->crumbs()), QStringList({"This PC", "Data (D:)", "Alpha"}));
-        QVERIFY(!w->commands()->isEnabled("viewContent"));
+        QVERIFY(w->commands()->isEnabled("viewContent")); // a folder has it too
         w->view()->setSearch("zzz");
         QTRY_VERIFY(done(w->view()));
-        QVERIFY(w->view()->view() == FolderView::View::Details);
+        QVERIFY(w->view()->look() == Looks::Details);
         QCOMPARE(w->view()->list()->message(), QString("No items match your search."));
         auto later = open("D:\\Alpha");
         QTRY_COMPARE(later->view()->count(), 3);
-        QVERIFY(later->view()->view() == FolderView::View::Details);
-        QVERIFY(later->view()->resultsView() == FolderView::View::Details);
+        QVERIFY(later->view()->look() == Looks::Details);
+        QVERIFY(later->view()->look(FolderView::Kind::Results) == Looks::Details);
         later->view()->setSearch("needle");
-        QVERIFY(later->view()->list()->isContent() == false);
+        QVERIFY(later->view()->list()->look() == Looks::Details);
         QVERIFY(run(later.get(), "viewContent"));
-        QVERIFY(later->view()->list()->isContent());
+        QVERIFY(later->view()->list()->look() == Looks::Content);
     }
     void searchStepIsNoFolder()
     {
@@ -1078,17 +1086,17 @@ private Q_SLOTS:
         QVERIFY(bar->details()->isChecked() && !bar->largeIcons()->isChecked());
         QTest::mouseClick(bar->largeIcons(), Qt::LeftButton);
         QVERIFY(!bar->details()->isChecked() && bar->largeIcons()->isChecked());
-        QVERIFY(w->view()->view() == FolderView::View::LargeIcons);
-        QVERIFY(w->view()->resultsView() == FolderView::View::Content); // the other choice stays
+        QVERIFY(w->view()->look() == Looks::LargeIcons);
+        QVERIFY(w->view()->look(FolderView::Kind::Results) == Looks::Content); // the other choice stays
         QAccessibleInterface *a = QAccessible::queryAccessibleInterface(bar->largeIcons());
         QCOMPARE(a->text(QAccessible::Name), QString("Large Icons"));
         QCOMPARE(a->role(), QAccessible::RadioButton);
         QVERIFY(a->state().checked && !bar->largeIcons()->toolTip().isEmpty());
 
-        // Seven cells of 120 in a row, the first one at 7. The keys follow them.
+        // Seven files in a row, 120 from one to the next. The keys follow them.
         QVERIFY(l->header()->isHidden());
-        QCOMPARE(l->visualRect(l->model()->index(8, 0)), QRect(l->viewport()->width() >= 847 ? 127 : 247, 142, 120, 142));
-        const int n = (l->viewport()->width() - 7) / 120;
+        QCOMPARE(l->visualRect(l->model()->index(8, 0)), QRect(135, 6 + 117, 105, 116));
+        const int n = 7;
         l->setFocus();
         l->setCurrentIndex(l->model()->index(0, 0));
         auto key = [&](Qt::Key k, Qt::KeyboardModifiers mods = {}) { QTest::keyClick(l, k, mods); return l->currentIndex().row(); };
@@ -1118,14 +1126,14 @@ private Q_SLOTS:
         QTest::mouseClick(l->viewport(), Qt::LeftButton, {}, sub);
         QTest::mouseDClick(l->viewport(), Qt::LeftButton, {}, sub);
         QTRY_COMPARE(w->view()->url(), u("D:\\Many\\Sub"));
-        QVERIFY(l->look() == FileList::Look::LargeIcons);
+        QVERIFY(l->look() == Looks::LargeIcons);
         run(w.get(), "up");
         QTRY_COMPARE(w->view()->count(), 31);
 
         // The results: the box of a match, at the place that Windows has it.
         w->view()->setSearch("needle");
         QTRY_VERIFY(done(w->view()) && w->view()->count() == 31);
-        QVERIFY(w->view()->list()->isContent());
+        QVERIFY(w->view()->list()->look() == Looks::Content);
         QVERIFY(run(w.get(), "viewLargeIcons"));
         l = w->view()->list();
         QTRY_VERIFY(l->names()->markAge >= FileDelegate::MarkHold + FileDelegate::MarkFade);
@@ -1140,16 +1148,262 @@ private Q_SLOTS:
         QVERIFY(run(w.get(), "rename"));
         QLineEdit *edit = nullptr;
         QTRY_VERIFY((edit = l->viewport()->findChild<QLineEdit *>()));
-        QTRY_COMPARE(edit->geometry(), QRect(128, 101, 118, 21));
+        QTRY_COMPARE(edit->geometry(), QRect(135, 101, 105, 21));
         QTest::keyClick(edit, Qt::Key_Escape);
         // Both choices stay.
         auto later = open("D:\\Many");
-        QVERIFY(later->view()->view() == FolderView::View::LargeIcons);
-        QVERIFY(later->view()->resultsView() == FolderView::View::LargeIcons);
+        QVERIFY(later->view()->look() == Looks::LargeIcons);
+        QVERIFY(later->view()->look(FolderView::Kind::Results) == Looks::LargeIcons);
         QTRY_COMPARE(later->view()->count(), 31);
         QVERIFY(run(later.get(), "viewDetails"));
         QVERIFY(!later->view()->list()->header()->isHidden());
         QCOMPARE(later->view()->list()->visualRect(later->view()->list()->model()->index(2, 0)).y(), 42);
+    }
+    void eachView_data()
+    {
+        QTest::addColumn<int>("at");
+        QTest::addColumn<bool>("results");
+        for (int at = 0; at < int(NamedLooks.size()); ++at)
+            for (bool results : {false, true})
+                QTest::addRow("%s, %s", NamedLooks[at].title, results ? "results" : "folder") << at << results;
+    }
+    // The same work in each view: the key, the menu, the pointer, the keyboard, a
+    // screen reader, the selection box and a rename.
+    void eachView()
+    {
+        QFETCH(int, at);
+        QFETCH(bool, results);
+        const NamedLook &named = NamedLooks[at];
+        for (int i = 0; i < 200; ++i)
+            m->put(QString("D:\\Many\\needle %1.txt").arg(i, 3, 10, QChar(u'0')));
+        m->put("D:\\Many\\Sub\\needle with a name that is much too long for its place in most of the views of Windows.txt");
+        auto w = open("D:\\Many", at % 2);
+        w->resize(1086, named.look == Looks::ExtraLargeIcons ? 900 : 633); // two rows, also above the text pane
+        QTRY_COMPARE(w->view()->count(), 201);
+        if (results) {
+            w->view()->setSearch("needle");
+            QTRY_VERIFY(done(w->view()) && w->view()->count() == 201);
+        }
+        FileList *l = w->view()->list();
+        w->activateWindow();
+        l->setFocus();
+        // Shift and the digit give a quote or another character. The key counts.
+        const Look other = w->view()->look(results ? FolderView::Kind::Folder : FolderView::Kind::Results);
+        QKeyEvent press(QEvent::KeyPress, Qt::Key_QuoteDbl, Qt::ControlModifier | Qt::ShiftModifier, 10 + at, 0, 0, "\"");
+        QApplication::sendEvent(l, &press);
+        QCOMPARE(w->view()->look(), named.look);
+        QCOMPARE(w->view()->look(results ? FolderView::Kind::Folder : FolderView::Kind::Results), other);
+        QCOMPARE(w->statusBar()->details()->isChecked(), named.look == Looks::Details);
+        QCOMPARE(w->statusBar()->largeIcons()->isChecked(), named.look == Looks::LargeIcons);
+        shot(w.get(), qPrintable(QString("view-%1-%2").arg(QLatin1String(named.id), results ? "results" : "folder")));
+
+        auto rect = [&](int row) { return l->visualRect(l->model()->index(row, 0)); };
+        const QRect space = l->viewport()->rect();
+        const bool down = named.look == Looks::List, row = named.look == Looks::Details || named.look == Looks::Content;
+        QVERIFY(space.contains(rect(0)) || row);
+        QCOMPARE((down ? l->horizontalScrollBar() : l->verticalScrollBar())->maximum() > 0, true);
+        QCOMPARE((down ? l->verticalScrollBar() : l->horizontalScrollBar())->maximum(), 0);
+        auto hit = [&](int r) { return QPoint(rect(r).x() + 20, rect(r).center().y()); };
+        for (int r : {0, 1, 2, 5})
+            QCOMPARE(l->indexAt(hit(r)).row(), r);
+        // The pointer.
+        QTest::mouseClick(l->viewport(), Qt::LeftButton, {}, hit(1));
+        QCOMPARE(chosen(l), QList<int>{1});
+        QTest::mouseClick(l->viewport(), Qt::LeftButton, Qt::ShiftModifier, hit(5));
+        QCOMPARE(chosen(l), QList<int>({1, 2, 3, 4, 5}));
+        QTest::mouseClick(l->viewport(), Qt::LeftButton, Qt::ControlModifier, hit(2));
+        QCOMPARE(chosen(l), QList<int>({1, 3, 4, 5}));
+        shot(w.get(), qPrintable(QString("view-%1-%2-selected").arg(QLatin1String(named.id), results ? "results" : "folder")));
+        // The keyboard. The current file always shows.
+        int line = 1; // files in a row, or in a column
+        while (down ? rect(line).x() == rect(0).x() : rect(line).y() == rect(0).y())
+            ++line;
+        l->setCurrentIndex(l->model()->index(0, 0));
+        auto key = [&](Qt::Key k, Qt::KeyboardModifiers mods = {}) {
+            QTest::keyClick(l, k, mods);
+            const QRect r = l->visualRect(l->currentIndex());
+            const bool shows = down ? r.left() >= 0 && r.right() < l->viewport()->width() : r.top() >= -1 && r.bottom() <= l->viewport()->height();
+            if (!shows)
+                QTest::qFail("the current file does not show", __FILE__, __LINE__);
+            return l->currentIndex().row();
+        };
+        QCOMPARE(key(Qt::Key_Down), down ? 1 : line);
+        QCOMPARE(key(Qt::Key_Up), 0);
+        if (!row) {
+            QCOMPARE(key(Qt::Key_Right), down ? line : 1);
+            QCOMPARE(key(Qt::Key_Left), 0);
+        }
+        QCOMPARE(key(Qt::Key_End), 200);
+        QCOMPARE(chosen(l), QList<int>{200});
+        QCOMPARE(l->indexAt(hit(200)).row(), 200);
+        QVERIFY(key(Qt::Key_PageUp) < 200);
+        QCOMPARE(key(Qt::Key_Home), 0);
+        QVERIFY(key(Qt::Key_PageDown) > 0);
+        key(Qt::Key_Home);
+        QCOMPARE(key(Qt::Key_Down, Qt::ShiftModifier), down ? 1 : line);
+        QCOMPARE(chosen(l).size(), (down ? 1 : line) + 1);
+        QTest::keyClicks(l, "needle 150"); // the letters of a name
+        QCOMPARE(l->currentIndex().data().toString(), QString("needle 150.txt"));
+        QVERIFY(l->viewport()->rect().contains(l->visualRect(l->currentIndex()).center()));
+        // A screen reader gets the name, the place and the state.
+        QAccessibleInterface *a = QAccessible::queryAccessibleInterface(l);
+        QAccessibleInterface *focus = a->focusChild();
+        QVERIFY(focus);
+        QCOMPARE(focus->text(QAccessible::Name), QString("needle 150.txt"));
+        QVERIFY(focus->state().selected && focus->state().focused);
+        if (!row) {
+            QCOMPARE(focus->rect(), QRect(l->viewport()->mapToGlobal(l->visualRect(l->currentIndex()).topLeft()), l->visualRect(l->currentIndex()).size()));
+            QCOMPARE(a->childAt(focus->rect().center().x(), focus->rect().center().y())->text(QAccessible::Name), QString("needle 150.txt"));
+        }
+        // A rename, at the name.
+        QVERIFY(run(w.get(), "rename"));
+        QLineEdit *edit = nullptr;
+        QTRY_VERIFY((edit = l->viewport()->findChild<QLineEdit *>()));
+        QTRY_COMPARE(edit->text(), QString("needle 150.txt"));
+        QVERIFY2(l->visualRect(l->currentIndex()).adjusted(0, -3, 60, 3).contains(edit->geometry()), qPrintable(QString("%1 %2 %3 %4").arg(edit->x()).arg(edit->y()).arg(edit->width()).arg(edit->height())));
+        shot(w.get(), qPrintable(QString("view-%1-%2-rename").arg(QLatin1String(named.id), results ? "results" : "folder")));
+        QTest::keyClick(edit, Qt::Key_Escape);
+        // The selection box, from the space at the left of the first file.
+        key(Qt::Key_Home);
+        l->clearSelection();
+        dragTo(l, {3, 3}, {rect(0).x() + 30, rect(down ? 1 : line).center().y()});
+        QCOMPARE(chosen(l), QList<int>({0, down ? 1 : line}));
+        QTest::mouseRelease(l->viewport(), Qt::LeftButton, {}, {60, 60});
+        // The mark of the match shows in the results only.
+        const QImage im = l->viewport()->grab().toImage();
+        bool yellow = false;
+        for (int x = 0; x < im.width() / 2; ++x)
+            for (int y = 0; y < im.height(); ++y)
+                yellow = yellow || (im.pixelColor(x, y).red() > 240 && im.pixelColor(x, y).green() > 150 && im.pixelColor(x, y).blue() < 20);
+        QCOMPARE(yellow, results);
+
+        QMenu menu;
+        w->fillMenu(&menu, false, false);
+        QMenu *views = menu.actions().first()->menu();
+        QCOMPARE(menu.actions().first()->text(), QString("View"));
+        QCOMPARE(texts(*views), QString("Extra large icons|Large icons|Medium icons|Small icons|List|Details|Tiles|Content|-|File name extensions|Hidden items"));
+        for (int i = 0; i < 8; ++i) {
+            QCOMPARE(views->actions()[i]->isChecked(), i == at);
+            QVERIFY(views->actions()[i]->actionGroup()->isExclusive()); // the style draws the round mark for it
+        }
+        // It stays for this kind of place.
+        auto later = open("D:\\Many");
+        QCOMPARE(later->view()->look(results ? FolderView::Kind::Results : FolderView::Kind::Folder), named.look);
+    }
+    static void wheel(FileList *l, QPoint at, int by, Qt::KeyboardModifiers keys = {})
+    {
+        QWheelEvent e(at, l->viewport()->mapToGlobal(at), {}, {0, by}, Qt::NoButton, keys, Qt::NoScrollPhase, false);
+        QApplication::sendEvent(l->viewport(), &e);
+    }
+    // A folder as the one that we measured on Windows, in the real list. The
+    // rectangles are from Windows (docs/spec.md). The pictures are for the eye.
+    void sixFilesAsOnWindows()
+    {
+        const QFont font = QApplication::font();
+        QFont own(QStringList{"Segoe UI", "Selawik", "Open Sans"});
+        own.setPixelSize(12);
+        QApplication::setFont(own);
+        const auto back = qScopeGuard([&] { QApplication::setFont(font); });
+        for (const char *name : {"Beta", "Delta", "Gamma"})
+            m->putFolder(QString("D:\\Alpha\\") + name);
+        for (const char *name : {"data.csv", "needle one.txt", "notes.txt"})
+            m->put(QString("D:\\Alpha\\") + name, "123456789");
+        const QRect fourth[] = {{15, 283, 271, 276}, {375, 6, 105, 116}, {243, 6, 74, 68}, {324, 27, 308, 20}, {15, 69, 0, 20}, {}, {15, 62, 250, 52}, {15, 150, 844, 49}};
+        for (bool dark : {true, false}) {
+            auto w = open("D:\\Alpha", dark);
+            w->resize(1086, 633);
+            QTRY_COMPARE(w->view()->count(), 6);
+            FileList *l = w->view()->list();
+            for (int at = 0; at < int(NamedLooks.size()); ++at) {
+                QVERIFY(w->commands()->run(NamedLooks[at].command()));
+                QRect want = fourth[at];
+                if (NamedLooks[at].look == Looks::List) // the font of the test has another width
+                    want.setWidth(l->visualRect(l->model()->index(3, 0)).width());
+                if (!want.isNull())
+                    QCOMPARE(l->visualRect(l->model()->index(3, 0)), want);
+                shot(w.get(), qPrintable(QString("six-%1-%2").arg(dark ? "dark" : "light").arg(QLatin1String(NamedLooks[at].id))));
+            }
+        }
+    }
+    void wheelChangesTheView()
+    {
+        for (int i = 0; i < 400; ++i)
+            m->put(QString("D:\\Many\\file %1.txt").arg(i, 3, 10, QChar(u'0')));
+        auto w = open("D:\\Many");
+        w->resize(1086, 633);
+        QTRY_COMPARE(w->view()->count(), 400);
+        FileList *l = w->view()->list();
+        const QPoint at(100, 300);
+        l->verticalScrollBar()->setValue(3000);
+        const int row = l->indexAt(at).row();
+        QVERIFY(row > 100);
+        // From one notch to the next, the file under the pointer stays there.
+        for (int i = 0; i < 100 && l->look() != Looks::ExtraLargeIcons; ++i) {
+            wheel(l, at, 120, Qt::ControlModifier);
+            const QRect r = l->visualRect(l->model()->index(row, 0));
+            QVERIFY2(l->viewport()->rect().intersects(r), qPrintable(w->view()->look().toText()));
+            QCOMPARE(w->view()->look(), l->look());
+        }
+        QCOMPARE(l->look(), Looks::ExtraLargeIcons);
+        wheel(l, at, 120, Qt::ControlModifier); // the end
+        QCOMPARE(l->look(), Looks::ExtraLargeIcons);
+        wheel(l, at, -120, Qt::ControlModifier);
+        QCOMPARE(l->look().picture, 239);
+        for (const NamedLook &n : NamedLooks) // a size without a name
+            QVERIFY(!w->commands()->find(n.command())->checked());
+        QVERIFY(!w->statusBar()->largeIcons()->isChecked() && !w->statusBar()->details()->isChecked());
+        QCOMPARE(open("D:\\Many")->view()->look().picture, 239);
+        for (int i = 0; i < 4; ++i) // parts of a notch
+            wheel(l, at, -30, Qt::ControlModifier);
+        QCOMPARE(l->look().picture, 223);
+        // With the pointer on no file, the chosen file stays in view.
+        QVERIFY(run(w.get(), "viewDetails"));
+        w->view()->selectName("file 300.txt");
+        wheel(l, {l->viewport()->width() - 2, l->viewport()->height() - 2}, 120, Qt::ControlModifier);
+        QCOMPARE(l->look(), Looks::List);
+        QVERIFY(l->viewport()->rect().contains(l->visualRect(l->currentIndex())));
+        // The List view scrolls sideways. Details does not keep that.
+        l->horizontalScrollBar()->setValue(0);
+        wheel(l, at, -120);
+        QVERIFY(l->horizontalScrollBar()->value() > 0);
+        QCOMPARE(l->look(), Looks::List);
+        QVERIFY(run(w.get(), "viewDetails"));
+        QCOMPARE(l->horizontalScrollBar()->value(), 0);
+        QCOMPARE(l->header()->offset(), 0);
+        // At the top, the list stays at the top.
+        l->clearSelection();
+        l->verticalScrollBar()->setValue(0);
+        for (const NamedLook &n : NamedLooks) {
+            QVERIFY(w->commands()->run(n.command()));
+            QCOMPARE(l->verticalScrollBar()->value(), 0);
+            QCOMPARE(l->horizontalScrollBar()->value(), 0);
+        }
+    }
+    // Files that arrive before the first visible one do not move it, and a longer
+    // name gets a wider column.
+    void changesInTheListView()
+    {
+        for (int i = 0; i < 300; ++i)
+            m->put(QString("D:\\Many\\m%1.txt").arg(i, 3, 10, QChar(u'0')));
+        auto w = open("D:\\Many");
+        w->resize(1086, 633);
+        QTRY_COMPARE(w->view()->count(), 300);
+        QVERIFY(run(w.get(), "viewList"));
+        FileList *l = w->view()->list();
+        const int wide = l->visualRect(l->model()->index(0, 0)).width();
+        l->horizontalScrollBar()->setValue(l->horizontalScrollBar()->maximum() / 2);
+        const QPersistentModelIndex first = l->firstVisible();
+        const int x = l->visualRect(first).x();
+        for (int i = 0; i < 50; ++i)
+            m->put(QString("D:\\Many\\a%1 with a longer name.txt").arg(i));
+        QTRY_COMPARE(w->view()->count(), 350);
+        QCOMPARE(l->visualRect(first).x(), x);
+        l->horizontalScrollBar()->setValue(0);
+        QVERIFY(l->visualRect(l->model()->index(0, 0)).width() > wide + 50);
+        const int with = l->visualRect(l->model()->index(0, 0)).width();
+        QVERIFY(run(w.get(), "extensions"));
+        QVERIFY(l->visualRect(l->model()->index(0, 0)).width() < with);
+        QVERIFY(run(w.get(), "extensions"));
     }
     // The places and the pixels of docs/spec.md, for each width.
     void statusBar_data() { searchLooks_data(); }
@@ -1200,7 +1454,7 @@ private Q_SLOTS:
         bar->details()->setFocus(Qt::TabFocusReason);
         QTRY_VERIFY(bar->details()->hasFocus());
         QTest::keyClick(bar->details(), Qt::Key_Space);
-        QVERIFY(w->view()->view() == FolderView::View::Details);
+        QVERIFY(w->view()->look() == Looks::Details);
         for (auto [button, name] : {std::pair{bar->details(), "Details"}, {bar->largeIcons(), "Large Icons"}}) {
             QAccessibleInterface *a = QAccessible::queryAccessibleInterface(button);
             QCOMPARE(a->text(QAccessible::Name), QString(name));
@@ -1302,15 +1556,15 @@ private Q_SLOTS:
         QTRY_COMPARE(w->view()->count(), 40);
         QVERIFY(run(w.get(), "viewLargeIcons"));
         FileList *l = w->view()->list();
-        const int n = (l->viewport()->width() - 7) / 120;
+        const int n = 7;
         // It starts in the space at the left. It takes two columns of two rows.
-        dragTo(l, {3, 60}, {7 + 120 + 30, 142 + 50});
+        dragTo(l, {3, 60}, {15 + 120 + 30, 123 + 50});
         QCOMPARE(chosen(l), QList<int>({0, 1, n, n + 1}));
         shot(w.get(), "box-large");
-        moveTo(l, {7 + 120, 142 + 1}); // the space between the cells
+        moveTo(l, {15 + 110, 122}); // the space between the files
         QCOMPARE(chosen(l), QList<int>{0});
-        QTest::mouseRelease(l->viewport(), Qt::LeftButton, {}, {7 + 120, 143});
-        dragTo(l, {3, 60}, {7 + n * 120 - 5, 142 + 50}, Qt::ControlModifier);
+        QTest::mouseRelease(l->viewport(), Qt::LeftButton, {}, {15 + 110, 122});
+        dragTo(l, {3, 60}, {15 + n * 120 - 5, 123 + 50}, Qt::ControlModifier);
         QCOMPARE(chosen(l).size(), 2 * n - 1);
         QTest::mouseRelease(l->viewport(), Qt::LeftButton, Qt::ControlModifier, {500, 200});
         // A drag from a file draws no box.
@@ -1502,6 +1756,44 @@ private Q_SLOTS:
         QCOMPARE(w->view()->url(), u(Docs));
         QVERIFY(m->has(Docs + "\\b.txt"));
     }
+    // With the window around it, because the focus can go to other parts.
+    void arrowOpensTheHistoryFromTheText()
+    {
+        auto w = open(Docs);
+        QTRY_COMPARE(w->view()->count(), 4);
+        w->activateWindow();
+        AddressBar *bar = w->addressRow()->bar();
+        HistoryList *l = bar->historyList();
+        // The press goes to the window, as from a real mouse.
+        auto click = [&] {
+            const QPoint at = bar->mapTo(w.get(), bar->historyRect().center());
+            QTest::mouseClick(w->windowHandle(), Qt::LeftButton, {}, at);
+            QTest::qWait(50);
+        };
+        click();
+        QVERIFY(l->isVisible() && bar->isEditing());
+        QTest::keyClick(l, Qt::Key_Escape);
+        QTest::qWait(50);
+        QVERIFY(!l->isVisible() && bar->isEditing());
+        click();
+        QVERIFY(bar->isEditing());
+        QVERIFY(l->isVisible());
+        QCOMPARE(QApplication::focusWidget(), bar->lineEdit());
+        l->hide();
+        // Go, with the mouse.
+        bar->lineEdit()->selectAll();
+        QTest::keyClicks(bar->lineEdit(), "C:\\");
+        if (QWidget *p = QApplication::activePopupWidget())
+            p->hide();
+        QVERIFY(bar->isChanged());
+        QTest::mouseClick(w->windowHandle(), Qt::LeftButton, {}, bar->mapTo(w.get(), bar->refreshRect().center()));
+        QTRY_VERIFY(w->view()->url() != u(Docs));
+        QVERIFY(!bar->isEditing());
+        // A click in the files ends the text state.
+        bar->edit();
+        QTest::mouseClick(w->windowHandle(), Qt::LeftButton, {}, w->view()->mapTo(w.get(), QPoint(300, 300)));
+        QTRY_VERIFY(!bar->isEditing());
+    }
     void addressTextKeepsTheFocus()
     {
         auto w = open(Docs);
@@ -1606,6 +1898,97 @@ private Q_SLOTS:
         QTest::qWait(50);
         QCOMPARE(parts, 3);
         QCOMPARE(ends, 0);
+    }
+    void shownNames()
+    {
+        auto same = [](const QString &t) { QCOMPARE(Location::shownName(t), t); };
+        same("a b.txt");
+        same(QString::fromUtf8("é 日本 العربية می‌خواهم 👨‍👩‍👧 ❤️.jpg")); // the joiners are a part of these
+        QCOMPARE(Location::shownName(QString::fromUtf8("a\u202eb\u200fc\u200dd\u00ade")), QString("a[U+202E]b[U+200F]c[U+200D]d[U+00AD]e"));
+        QCOMPARE(Location::shownName("a\nb\tc\x7f"), QString("a[U+000A]b[U+0009]c[U+007F]"));
+        QCOMPARE(Location::shownText("a\nb\x1b"), QString("a\nb[U+001B]"));
+        QCOMPARE(Location::shownName(Location::shownName("a\nb")), Location::shownName("a\nb"));
+        QCOMPARE(Location::shownName(QString::fromUcs4(U"\U000e0041x")), QString("[U+E0041]x"));
+    }
+    void namesAreNeverHtml()
+    {
+        const QString html = "<b>bill<i>x and a very long name after it, so that it does not fit.pdf", turned = QString("a") + QChar(0x202e) + "fdp.exe",
+                      folder = QString("n & <u>") + QChar(0x202e) + "x";
+        m->put("D:\\t\\" + html, "needle");
+        m->put("D:\\t\\" + turned);
+        m->put("D:\\t\\" + folder + "\\in.txt", "needle");
+        auto w = open("D:\\t");
+        FolderView *v = w->view();
+        QTRY_COMPARE(v->count(), 3);
+        QVERIFY(names(v).contains("a[U+202E]fdp.exe"));
+        QVERIFY(names(v).contains("n & <u>[U+202E]x"));
+        const int row = int(names(v).indexOf(html));
+        v->list()->header()->resizeSection(0, 80);
+        for (const auto look : {Looks::Details, Looks::LargeIcons, Looks::MediumIcons, Looks::Tiles}) {
+            v->list()->setLook(look);
+            QToolTip::hideText();
+            const QModelIndex i = v->list()->model()->index(row, 0);
+            const QPoint at = v->list()->visualRect(i).center();
+            QHelpEvent help(QEvent::ToolTip, at, v->list()->viewport()->mapToGlobal(at));
+            QApplication::sendEvent(v->list()->viewport(), &help);
+            const QString tip = QToolTip::text();
+            QVERIFY(!tip.isEmpty());
+            QCOMPARE(QTextDocumentFragment::fromHtml(tip).toPlainText().simplified(), html);
+        }
+        v->list()->setLook(Looks::Details);
+        // A rename starts with the real name.
+        v->selectName(turned);
+        QVERIFY(run(w.get(), "rename"));
+        QLineEdit *e = nullptr;
+        QTRY_VERIFY((e = v->list()->viewport()->findChild<QLineEdit *>()));
+        QCOMPARE(e->text(), turned);
+        QTest::keyClick(e, Qt::Key_Escape);
+
+        v->open(u("D:\\t\\" + folder));
+        QTRY_COMPARE(v->count(), 1);
+        QCOMPARE(v->title(), QString("n & <u>[U+202E]x"));
+        QCOMPARE(w->windowTitle(), v->title());
+        QCOMPARE(names(w->addressRow()->bar()->crumbs()).last(), v->title());
+        run(w.get(), "copyPath");
+        // The message about a path.
+        v->open(u("D:\\none <img> " + QString(QChar(0x202e))));
+        QMessageBox *b = nullptr;
+        QTRY_VERIFY((b = w->findChild<QMessageBox *>()));
+        QCOMPARE(b->textFormat(), Qt::PlainText);
+        QVERIFY2(b->text().contains("none <img> [U+202E]"), qPrintable(b->text()));
+        delete b;
+        // The text pane, and the paths below the address field.
+        v->open(u("D:\\t"));
+        QTRY_COMPARE(v->count(), 3);
+        v->setSearch("needle");
+        QTRY_VERIFY(done(v));
+        const auto *r = v->textPane()->results();
+        QStringList shown;
+        for (int i = 0; i < r->rowCount(); ++i)
+            shown << r->index(i, 0).data().toString();
+        QVERIFY2(shown.contains("n & <u>[U+202E]x"), qPrintable(shown.join('|')));
+        v->textPane()->results()->setFlat(true);
+        shown.clear();
+        for (int i = 0; i < r->rowCount(); ++i)
+            shown << r->index(i, 0).data(TextResults::WhereRole).toString();
+        QVERIFY2(shown.contains("n & <u>[U+202E]x"), qPrintable(shown.join('|')));
+        auto *popup = w->addressRow()->bar()->lineEdit()->window()->findChild<AddressBar *>()->findChild<QCompleter *>()->popup();
+        QCOMPARE(static_cast<QStyledItemDelegate *>(popup->itemDelegate())->displayText(turned, {}), QString("a[U+202E]fdp.exe"));
+    }
+    void searchHasALimitOfFolders()
+    {
+        for (int i = 0; i < 40; ++i)
+            m->putFolder(QStringLiteral("D:\\many\\f%1").arg(i));
+        m->put("D:\\many\\needle.txt");
+        const int was = std::exchange(Search::maxWaiting, 10);
+        const auto back = qScopeGuard([was] { Search::maxWaiting = was; });
+        Search s(m.get());
+        int found = 0;
+        connect(&s, &Search::namesFound, this, [&](const QList<FileInfo> &f) { found += int(f.size()); });
+        s.start(u("D:\\many"), "needle", false);
+        QTRY_VERIFY(!s.isRunning());
+        QCOMPARE(found, 1);
+        QVERIFY(s.isFull());
     }
     void aChangeOutlivesItsWindow()
     {

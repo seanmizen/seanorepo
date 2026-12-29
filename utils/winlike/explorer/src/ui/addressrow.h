@@ -21,6 +21,7 @@ public:
     QRect dividerRect() const;
     QRect clearRect() const; // empty if the search box has no text
     // The row holds no history. Each folder view has its own, so that tabs work.
+    void placesChanged(); // the same folder can have other crumbs now
     void setState(const QUrl &url, const QList<QUrl> &steps, int at, bool searching = false);
     void setSearch(const QString &text); // the text of the view that is shown now
     void setPalette10(const Palette &p);

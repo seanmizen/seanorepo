@@ -7,6 +7,7 @@
 #include "search.h"
 #include <QDropEvent>
 #include <QItemSelectionModel>
+#include <QScrollBar>
 #include <QListWidget>
 #include <QPainter>
 #include <QKeyEvent>
@@ -65,7 +66,7 @@ FolderView::FolderView(Files *files, QWidget *parent)
 
     setUpList(m_list);
     setUpList(m_found);
-    showViews();
+    m_found->setLook(Looks::Content);
     auto check = [this] {
         if (!m_pendingName.isEmpty())
             selectName(m_pendingName);
@@ -77,6 +78,12 @@ FolderView::FolderView(Files *files, QWidget *parent)
         connect(m, &QAbstractItemModel::modelReset, this, check);
     }
 
+    connect(m_files, &Files::placesChanged, this, [this] {
+        if (Location::isVirtual(m_url)) {
+            showPlaces();
+            Q_EMIT countChanged();
+        }
+    });
     m_delay->setSingleShot(true);
     m_delay->setInterval(250);
     connect(m_delay, &QTimer::timeout, this, &FolderView::searchNow);
@@ -115,12 +122,12 @@ void FolderView::setUpList(FileList *list)
     // Files that arrive above the first visible row do not move it.
     auto *table = static_cast<FileTable *>(list->model());
     connect(table, &FileTable::aboutToGrow, list, [this, list] {
-        m_top = list->verticalScrollBar()->value() > 0 ? list->indexAt({1, 1}) : QModelIndex();
-        m_topAt = m_top.isValid() ? list->visualRect(m_top).y() : 0;
+        m_top = list->verticalScrollBar()->value() > 0 || list->horizontalScrollBar()->value() > 0 ? list->firstVisible() : QModelIndex();
+        m_topAt = list->visualRect(m_top).topLeft();
     });
     connect(table, &FileTable::grown, list, [this, list] {
         if (m_top.isValid())
-            list->verticalScrollBar()->setValue(list->verticalScrollBar()->value() + list->visualRect(m_top).y() - m_topAt);
+            list->scrollSoThat(m_top, m_topAt);
         m_top = QModelIndex();
     });
     list->setColumns(Columns::standard(list == m_found));
@@ -208,25 +215,6 @@ void FolderView::setSearch(const QString &text)
     showSearchState();
     Q_EMIT locationChanged();
 }
-void FolderView::setResultsView(View v)
-{
-    if (v == m_resultsView)
-        return;
-    m_resultsView = v;
-    showViews();
-    Q_EMIT searchStateChanged();
-}
-void FolderView::setFolderView(View v)
-{
-    m_folderView = v;
-    showViews();
-}
-void FolderView::showViews()
-{
-    auto look = [](View v) { return v == View::Content ? FileList::Look::Content : v == View::LargeIcons ? FileList::Look::LargeIcons : FileList::Look::Details; };
-    m_list->setLook(look(m_folderView));
-    m_found->setLook(look(m_resultsView));
-}
 void FolderView::searchNow()
 {
     m_delay->stop();
@@ -258,7 +246,12 @@ void FolderView::showSearchState()
         title += QStringLiteral(" in %L1 files").arg(t->files());
     if (t->matches() >= Search::MaxMatches)
         title = QStringLiteral("Text in files: the first %L1 lines").arg(t->matches());
-    m_text->setTitle(on && !t->matches() ? QStringLiteral("Text in files: working on it...") : title);
+    // The pane draws the dots. The names can take longer than the text.
+    const bool reading = isSearch() && (m_delay->isActive() || m_search->isReadingText());
+    if (reading)
+        title = t->matches() ? title + QStringLiteral(", still searching") : QStringLiteral("Text in files: searching");
+    m_text->setTitle(title);
+    m_text->setBusy(reading);
     m_found->setMessage(!isSearch() ? QString() : on ? QStringLiteral("Working on it...") : QStringLiteral("No items match your search."));
     Q_EMIT searchStateChanged();
 }
@@ -380,10 +373,11 @@ void FolderView::arriveAt(const QUrl &input, const QString &select)
         }
     });
     connect(m_look, &Task::done, this, [this, url](Task::End end) {
-        if (end != Task::End::Good)
-            Q_EMIT stayed();
-        if (end != Task::End::Good)
-            Q_EMIT failed(QStringLiteral("Cannot find '%1'. Check the spelling and try again.").arg(m_files->toText(url)));
+        if (end == Task::End::Good)
+            return;
+        Q_EMIT stayed();
+        const QString why = m_files->problemOf(url);
+        Q_EMIT failed(why.isEmpty() ? QStringLiteral("Cannot find '%1'. Check the spelling and try again.").arg(m_files->toText(url)) : why);
     });
 }
 void FolderView::goToStep(int index)
@@ -414,6 +408,7 @@ void FolderView::show(const QUrl &url)
     m_pendingEdit = false;
     delete m_watch;
     m_table->clear();
+    m_places->clear(); // a new page starts with no current row
     if (Location::isVirtual(url)) {
         showPlaces();
         m_stack->setCurrentWidget(m_places);
@@ -447,6 +442,11 @@ void FolderView::setPinned(const QList<QUrl> &urls)
 }
 void FolderView::showPlaces()
 {
+    // The same places can come again with one more. The user keeps the row.
+    const auto *now = m_places->currentItem();
+    const QUrl current = now ? now->data(Qt::UserRole).toUrl() : QUrl();
+    const bool selected = now && now->isSelected();
+    const int scroll = m_places->verticalScrollBar()->value();
     m_places->clear();
     QList<Crumb> all;
     if (m_url == Location::thisPc())
@@ -455,9 +455,12 @@ void FolderView::showPlaces()
         for (const QUrl &u : m_pins)
             all.append(m_files->crumbs(u).last());
     for (const Crumb &c : all) {
-        auto *i = new QListWidgetItem(iconOf(c.url), c.name, m_places);
+        auto *i = new QListWidgetItem(iconOf(c.url), Location::shownName(c.name), m_places);
         i->setData(Qt::UserRole, c.url);
+        if (c.url == current)
+            m_places->setCurrentItem(i, selected ? QItemSelectionModel::ClearAndSelect : QItemSelectionModel::NoUpdate);
     }
+    m_places->verticalScrollBar()->setValue(scroll);
 }
 bool FolderView::canGoUp() const { return !m_url.isEmpty() && m_files->crumbs(m_url).size() > 1; }
 void FolderView::up()
@@ -627,10 +630,8 @@ void FolderView::setShowsHidden(bool on)
 void FolderView::setShowsExtensions(bool on)
 {
     m_extensions = on;
-    for (FileList *l : {m_list, m_found}) {
-        l->names()->extensions = on;
-        l->viewport()->update();
-    }
+    for (FileList *l : {m_list, m_found})
+        l->setExtensions(on);
 }
 void FolderView::setPalette10(const WindowPalette &p)
 {

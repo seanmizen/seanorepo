@@ -76,7 +76,7 @@ QString FileTable::text(const Row &r, int column) const
         const QUrl in = m_source->parentOf(f.url), above = m_source->parentOf(in);
         // crumbs() is slow, so only the top of a disk or a server uses it.
         const QString name = in.fileName();
-        return above == in || name.isEmpty() ? m_source->crumbs(in).last().name : QStringLiteral("%1 (%2)").arg(name, m_source->shownPath(above));
+        return above == in || name.isEmpty() ? m_source->crumbs(in).last().name : QStringLiteral("%1 (%2)").arg(Location::shownName(name), m_source->shownPath(above));
     }
     case FolderPath: return m_source->shownPath(m_source->parentOf(f.url));
     case Created: return dateText(f.created);
@@ -84,7 +84,7 @@ QString FileTable::text(const Row &r, int column) const
     case Attributes: return described(r).attributes;
     case Extension: {
         const qsizetype dot = f.folder ? -1 : f.name.lastIndexOf(QLatin1Char('.'));
-        return dot > 0 ? f.name.mid(dot) : QString();
+        return dot > 0 ? Location::shownName(f.name.mid(dot)) : QString();
     }
     case LinkTarget: return described(r).linkTo;
     case Owner: return described(r).owner;

@@ -27,4 +27,10 @@ int compareNames(const QString &a, const QString &b);
 // The same order, for many names: make each key one time, then compare the keys.
 // Two different names can have equal keys.
 QCollatorSortKey nameKey(const QString &name);
+// The name for the screen. A character that the user cannot see, or that turns
+// the text around, becomes a mark: "[U+202E]". A name without one stays as it
+// is. Never use the result as a name of a file.
+QString shownName(const QString &name);
+// The same for a message, which can have more than one line.
+QString shownText(const QString &text);
 }

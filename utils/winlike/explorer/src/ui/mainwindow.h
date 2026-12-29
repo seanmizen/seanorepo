@@ -18,6 +18,7 @@ class QMenu;
 class QSplitter;
 class QStackedWidget;
 class StatusBar;
+struct Look;
 class TitleBar;
 
 class MainWindow : public QWidget
@@ -62,6 +63,8 @@ private:
     void setPins(const QList<QUrl> &urls);
     void changeToolbar(const QStringList &ids); // of all windows
     void showOptions();
+    void chooseLook(Look look);
+    bool digitKey(QObject *o, QKeyEvent *e);
     void saveSort();
     void sortBy(int column, Qt::SortOrder order);
     void showMenu(QPoint global, bool onFile);

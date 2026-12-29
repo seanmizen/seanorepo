@@ -43,6 +43,12 @@ void AddressRow::setPalette10(const Palette &p)
     update();
 }
 
+void AddressRow::placesChanged()
+{
+    m_bar->placesChanged();
+    if (!m_url.isEmpty())
+        m_search->setPlaceholderText(QStringLiteral("Search %1").arg(m_files->crumbs(m_url).last().name));
+}
 void AddressRow::setState(const QUrl &url, const QList<QUrl> &steps, int at, bool searching)
 {
     const bool other = Location::normal(url) != m_bar->url();
@@ -144,7 +150,7 @@ void AddressRow::mousePressEvent(QMouseEvent *e)
     else if (e->button() == Qt::LeftButton && buttonAt(p) == 2 && enabled(2)) {
         QMenu m(this);
         for (int i = int(m_steps.size()) - 1; i >= 0; --i) {
-            QAction *a = m.addAction(m_files->crumbs(m_steps[i]).last().name, this, [this, i] { Q_EMIT step(i); });
+            QAction *a = m.addAction(m_files->crumbs(m_steps[i]).last().name.replace(QLatin1Char('&'), QStringLiteral("&&")), this, [this, i] { Q_EMIT step(i); });
             a->setCheckable(true);
             a->setChecked(i == m_at);
         }

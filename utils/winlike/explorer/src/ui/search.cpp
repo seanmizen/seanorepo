@@ -99,7 +99,7 @@ void Search::endText()
     if (m_textTask)
         m_textTask->cancel();
     m_textTask = nullptr;
-    if (std::exchange(m_text, false) && !m_names)
+    if (std::exchange(m_text, false))
         Q_EMIT stateChanged();
 }
 
@@ -114,8 +114,12 @@ void Search::listMore()
             QList<FileInfo> out;
             for (const FileInfo &f : files) {
                 // A link to a folder can make a loop, so we do not go in.
-                if (f.folder && !f.link && m_files->canSearchIn(f))
-                    m_todo.enqueue(f.url);
+                if (f.folder && !f.link && m_files->canSearchIn(f)) {
+                    if (m_todo.size() < maxWaiting)
+                        m_todo.enqueue(f.url);
+                    else
+                        m_full = true;
+                }
                 if (m_nameCount < MaxNames && matches(f.name, m_what)) {
                     out.append(f);
                     ++m_nameCount;

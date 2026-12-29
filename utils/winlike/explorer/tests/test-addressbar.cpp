@@ -4,6 +4,7 @@
 #include "addressrow.h"
 #include "kdefiles.h"
 #include "crumbmenu.h"
+#include "historylist.h"
 #include <QApplication>
 #include <QDir>
 #include <QLineEdit>
@@ -11,6 +12,7 @@
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QWheelEvent>
 
 class TestAddressBar : public QObject
 {
@@ -218,10 +220,147 @@ private Q_SLOTS:
     {
         auto r = row(m_docs);
         go(r.get(), u("/etc"));
+        AddressBar *b = r->bar();
+        b->openHistory();
+        QVERIFY(b->isEditing());
+        QVERIFY(!b->lineEdit()->hasSelectedText());
+        HistoryList *l = b->historyList();
+        QVERIFY(l->isVisible());
+        QCOMPARE(l->model()->rowCount(), 2);
+        QCOMPARE(l->place(0).name, QString("/etc"));
+        QCOMPARE(l->place(1).name, m_docs);
+        QCOMPARE(l->row(), 0); // the open place
+        QTest::keyClick(l, Qt::Key_F4);
+        QVERIFY(!l->isVisible() && b->isEditing());
+    }
+    void historyShowsMarksAndKeepsThePath()
+    {
+        const QString path = m_docs + "/a" + QChar(0x202e) + "gpj.exe";
+        auto r = row(m_docs);
+        go(r.get(), u(path));
+        AddressBar *b = r->bar();
+        b->openHistory();
+        HistoryList *l = b->historyList();
+        QCOMPARE(l->model()->index(0, 0).data().toString(), m_docs + "/a[U+202E]gpj.exe");
+        QCOMPARE(l->place(0).name, path);
+        QTest::keyClick(l, Qt::Key_Down);
+        QTest::keyClick(l, Qt::Key_Up);
+        QCOMPARE(b->lineEdit()->text(), path);
+        l->hide();
+    }
+    // Each step of this test comes from a run on Windows 10.
+    void historyListAsInWindows()
+    {
+        auto r = row(m_docs);
+        for (int i = 0; i < 19; ++i)
+            go(r.get(), u(QStringLiteral("/p%1").arg(i)));
+        go(r.get(), u("/etc"));
+        AddressBar *b = r->bar();
+        HistoryList *l = b->historyList();
+        QLineEdit *e = b->lineEdit();
+        QSignalSpy to(b, &AddressBar::navigate);
+        const QPoint arrow = b->historyRect().center();
+        auto open = [&] {
+            b->cancelEdit();
+            QTest::mouseClick(b, Qt::LeftButton, {}, arrow);
+            QVERIFY(l->isVisible());
+        };
+        // It opens when the button goes up.
+        QTest::mousePress(b, Qt::LeftButton, {}, arrow);
+        QVERIFY(!l->isVisible() && !b->isEditing());
+        QTest::mouseRelease(b, Qt::LeftButton, {}, arrow);
+        QVERIFY(l->isVisible());
+        QCOMPARE(e->selectedText(), QString("/etc"));
+        QCOMPARE(l->row(), 0);
+        QCOMPARE(l->size(), QSize(b->historyRect().right(), 14 * 16 + 4));
+        if (const QString d = qEnvironmentVariable("WINLIKE_SHOTS"); !d.isEmpty()) {
+            l->grab().save(d + "/history.png");
+            b->grab().save(d + "/history-bar.png");
+        }
+        // The highlight follows the pointer, and the text does not. A list that
+        // opens below the pointer keeps its row.
+        auto point = [&](int y) { QTest::mouseMove(l->viewport(), {200, y}); };
+        point(3 * 16 + 5);
+        point(3 * 16 + 6);
+        QCOMPARE(l->row(), 3);
+        point(5 * 16 + 5);
+        QCOMPARE(l->row(), 5);
+        QCOMPARE(e->text(), QString("/etc"));
+        QTest::mouseMove(l->viewport(), {200, 400});
+        QCOMPARE(l->row(), 5);
+        // The keys go on from there, and they change the text.
+        QTest::keyClick(l, Qt::Key_Down);
+        QCOMPARE(l->row(), 6);
+        QCOMPARE(e->text(), l->place(6).name);
+        QCOMPARE(e->selectedText(), e->text());
+        QVERIFY(b->isChanged());
+        QTest::keyClick(l, Qt::Key_End);
+        QCOMPARE(l->row(), 20);
+        QCOMPARE(e->text(), m_docs);
+        QTest::keyClick(l, Qt::Key_Down);
+        QCOMPARE(l->row(), 20);
+        QTest::keyClick(l, Qt::Key_Home);
+        QTest::keyClick(l, Qt::Key_PageDown);
+        QCOMPARE(l->row(), 13);
+        QTest::keyClick(l, Qt::Key_Up);
+        QCOMPARE(l->row(), 12);
+        // Esc closes the list and puts the text back. The next one ends the text state.
+        QTest::keyClick(l, Qt::Key_Escape);
+        QVERIFY(!l->isVisible() && b->isEditing());
+        QCOMPARE(e->selectedText(), QString("/etc"));
+        QTest::keyClick(e, Qt::Key_Escape);
+        QVERIFY(!b->isEditing());
+        // Tab, Alt+Up and a click outside close only the list.
+        open();
+        QTest::keyClick(l, Qt::Key_Tab);
+        QVERIFY(!l->isVisible() && b->isEditing());
+        QTest::keyClick(e, Qt::Key_Down, Qt::AltModifier);
+        QVERIFY(l->isVisible());
+        QTest::keyClick(l, Qt::Key_Up, Qt::AltModifier);
+        QVERIFY(!l->isVisible() && b->isEditing());
+        open();
+        QTest::mouseClick(l, Qt::LeftButton, {}, {200, l->height() + 100});
+        QVERIFY(!l->isVisible() && b->isEditing());
+        // A letter goes to the text, and the list stays without a row.
+        open();
+        QTest::keyClick(l, Qt::Key_A);
+        QCOMPARE(e->text(), QString("a"));
+        QVERIFY(l->isVisible());
+        QCOMPARE(l->row(), -1);
+        QCOMPARE(to.count(), 0);
+        // Enter and a click go there.
+        open();
+        QTest::keyClick(l, Qt::Key_Down);
+        const QUrl second = l->place(1).url;
+        QTest::keyClick(l, Qt::Key_Return);
+        QCOMPARE(to.takeFirst().at(0).toUrl(), second);
+        QVERIFY(!b->isEditing());
+        open();
+        QTest::mouseClick(l->viewport(), Qt::LeftButton, {}, {200, 2 * 16 + 5});
+        QCOMPARE(to.takeFirst().at(0).toUrl(), u("/p17"));
+        QVERIFY(!l->isVisible() && !b->isEditing());
+        // Go is in place of Refresh.
+        QSignalSpy again(b, &AddressBar::refresh);
+        b->edit();
+        QVERIFY(!b->isChanged());
+        e->clear();
+        QTest::keyClicks(e, "/p3");
+        QTest::mouseClick(b, Qt::LeftButton, {}, b->refreshRect().center());
+        QCOMPARE(to.takeFirst().at(0).toUrl(), u("/p3"));
+        QCOMPARE(again.count(), 0);
+    }
+    void historyWheelMovesThreeRows()
+    {
+        auto r = row(m_docs);
+        for (int i = 0; i < 22; ++i)
+            go(r.get(), u(QStringLiteral("/p%1").arg(i)));
+        HistoryList *l = r->bar()->historyList();
         r->bar()->openHistory();
-        QVERIFY(r->bar()->isEditing());
-        QVERIFY(!r->bar()->lineEdit()->hasSelectedText());
-        QCOMPARE(r->bar()->suggestions(), QStringList({"/etc", m_docs}));
+        const QPoint at(200, 16 + 5);
+        QWheelEvent w(at, l->viewport()->mapToGlobal(at), {}, {0, -120}, {}, {}, Qt::NoScrollPhase, false);
+        QApplication::sendEvent(l->viewport(), &w);
+        QCOMPARE(l->indexAt({200, 2}).row(), 3);
+        QCOMPARE(l->row(), 4);
     }
 
     void longPathOverflows()
@@ -334,6 +473,43 @@ private Q_SLOTS:
         b->menu()->hide();
         b->edit();
         shot("edit");
+    }
+    void aBarMovesDuringASearch()
+    {
+        AddressBar bar(&m_files);
+        bar.resize(600, AddressBar::Height);
+        bar.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&bar));
+        auto colours = [&] {
+            QSet<QRgb> out;
+            const QImage i = bar.grab().toImage();
+            for (int x = 0; x < i.width(); ++x)
+                out.insert(i.pixel(x, 2));
+            return out;
+        };
+        const QRgb green = Palette::dark().busy.rgb(), back = Palette::dark().busyBack.rgb();
+        bar.setPalette10(Palette::dark());
+        bar.setBusy(true);
+        QVERIFY(!bar.showsBusy()); // a fast search shows nothing
+        QVERIFY(!colours().contains(back));
+        QTRY_VERIFY(bar.showsBusy());
+        QTRY_VERIFY(colours().contains(green) && colours().contains(back));
+        if (const QString d = qEnvironmentVariable("WINLIKE_SHOTS"); !d.isEmpty())
+            bar.grab().save(d + "/busy.png");
+        // It starts and ends outside, and is always in the bar.
+        QVERIFY(bar.busyRect(0).isEmpty());
+        for (int t = 0; t < 2 * AddressBar::BusyRound; t += 50)
+            QVERIFY(bar.rect().contains(bar.busyRect(t)) || bar.busyRect(t).isEmpty());
+        bar.edit(); // the text state has no bar
+        QVERIFY(!bar.showsBusy());
+        bar.cancelEdit();
+        bar.hide();
+        QVERIFY(!bar.isMoving());
+        bar.show();
+        QVERIFY(bar.isMoving());
+        bar.setBusy(false);
+        QVERIFY(!bar.isMoving() && !bar.showsBusy());
+        QVERIFY(!colours().contains(back));
     }
 };
 

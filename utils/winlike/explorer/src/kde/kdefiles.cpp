@@ -1,6 +1,8 @@
 #include "kdefiles.h"
+#include "guard.h"
 #include "jobs.h"
 #include "links.h"
+#include "places.h"
 #include <KFileItem>
 #include <KFileItemActions>
 #include <KFileItemListProperties>
@@ -22,7 +24,9 @@
 #include <KUrlMimeData>
 #include <QApplication>
 #include <QClipboard>
+#include <QFileInfo>
 #include <QMenu>
+#include <QMessageBox>
 #include <QMimeData>
 #include <QMimeDatabase>
 #include <QTimeZone>
@@ -33,7 +37,7 @@ FileInfo infoOf(const KFileItem &item)
     FileInfo f;
     f.url = item.url();
     f.name = item.name();
-    f.label = item.text();
+    f.label = Location::shownName(item.text());
     f.folder = item.isDir();
     f.hidden = item.isHidden();
     f.link = item.isLink();
@@ -63,6 +67,28 @@ static KFileItemList itemsOf(const QList<FileInfo> &files)
     return out;
 }
 
+QString KdeFiles::problemOf(const QUrl &url) const { return Guard::nameProblem(url); }
+static QString problemOf(const QList<FileInfo> &files)
+{
+    for (const FileInfo &f : files)
+        if (const QString why = Guard::nameProblem(f.url); !why.isEmpty())
+            return why;
+    return {};
+}
+// For the work whose errors the system shows (files.h).
+static void tell(const QString &why, QWidget *window)
+{
+    auto *b = new QMessageBox(QMessageBox::Warning, QStringLiteral("sean's explorer"), why, QMessageBox::Ok, window);
+    b->setTextFormat(Qt::PlainText);
+    b->setAttribute(Qt::WA_DeleteOnClose);
+    b->open();
+}
+static Task *refuse(const QString &why, QWidget *owner)
+{
+    tell(why, owner->window());
+    return new RefusedTask(why, owner);
+}
+
 // A job can fail during start(), which is before the owner has the task.
 static void startSoon(KJob *job)
 {
@@ -74,7 +100,9 @@ static void startSoon(KJob *job)
 
 KdeFiles::KdeFiles(QObject *parent)
     : Files(parent)
+    , m_places(new Places(this))
 {
+    connect(m_places, &Places::changed, this, &Files::placesChanged);
     connect(QApplication::clipboard(), &QClipboard::dataChanged, this, &Files::clipboardChanged);
     connect(KIO::FileUndoManager::self(), &KIO::FileUndoManager::undoAvailable, this, &Files::undoChanged);
 }
@@ -82,6 +110,8 @@ Suggestions *KdeFiles::suggestions(QObject *owner) { return new KdeSuggestions(o
 
 Task *KdeFiles::look(const QUrl &url, QWidget *owner)
 {
+    if (const QString why = problemOf(url); !why.isEmpty())
+        return new RefusedTask(why, owner);
     auto *job = KIO::stat(url, KIO::StatJob::SourceSide, KIO::StatDefaultDetails, KIO::HideProgressInfo);
     KJobWidgets::setWindow(job, owner->window());
     return new JobTask(job, JobTask::Read, owner, [job, url] {
@@ -92,11 +122,18 @@ Task *KdeFiles::look(const QUrl &url, QWidget *owner)
 }
 Task *KdeFiles::list(const QUrl &folder, bool hidden, QObject *owner)
 {
+    if (const QString why = problemOf(folder); !why.isEmpty())
+        return new RefusedTask(why, owner);
     auto *job = KIO::listDir(folder, KIO::HideProgressInfo, hidden ? KIO::ListJob::ListFlag::IncludeHidden : KIO::ListJob::ListFlags{});
     job->setUiDelegate(nullptr);
-    return new JobTask(job, JobTask::Read, owner);
+    return new JobTask(job, JobTask::Read, owner, {}, hidden);
 }
-Watch *KdeFiles::watch(const QUrl &folder, QWidget *owner) { return new KdeWatch(folder, owner); }
+Watch *KdeFiles::watch(const QUrl &folder, QWidget *owner)
+{
+    if (folder.isLocalFile())
+        m_places->learn(folder.toLocalFile());
+    return new KdeWatch(folder, owner);
+}
 
 namespace {
 struct Kind {
@@ -149,7 +186,7 @@ void KdeFiles::describe(FileInfo &file) const
     file.type = named ? kind.type : item.mimeComment();
     file.icon = named && !file.name.endsWith(QLatin1String(".desktop")) ? kind.icon : iconOf(item.iconName());
     file.owner = ownerOf(item);
-    file.linkTo = item.linkDest();
+    file.linkTo = Location::shownName(item.linkDest());
     file.attributes.clear();
     // R is a mark on the file, as in Windows, and not "you cannot write it". That
     // question goes to the disk each time.
@@ -160,6 +197,12 @@ void KdeFiles::describe(FileInfo &file) const
 
 Task *KdeFiles::open(const FileInfo &file, QWidget *owner)
 {
+    if (const QString why = problemOf(file.url); !why.isEmpty())
+        return new RefusedTask(why, owner);
+    // KDE and the programs would wait for a pipe, or read a device without an end.
+    const QString path = file.url.toLocalFile();
+    if (!path.isEmpty() && QFileInfo::exists(path) && !QFileInfo(path).isDir() && !Guard::isFile(path, std::numeric_limits<qint64>::max()))
+        return new RefusedTask(QStringLiteral("'%1' is not a normal file. It is a pipe, a socket or a device, so it cannot open.").arg(Location::shownName(file.url.fileName())), owner);
     if (const QUrl place = placeInLink(file.url); !place.isEmpty())
         return new PlaceTask(place, owner);
     auto *job = file.own.isValid() ? new KIO::OpenUrlJob(itemOf(file).targetUrl(), itemOf(file).mimetype()) : new KIO::OpenUrlJob(file.url);
@@ -171,6 +214,8 @@ Task *KdeFiles::open(const FileInfo &file, QWidget *owner)
 }
 Task *KdeFiles::openTerminal(const QUrl &folder, QWidget *owner)
 {
+    if (const QString why = problemOf(folder); !why.isEmpty())
+        return new RefusedTask(why, owner);
     auto *job = new KTerminalLauncherJob(QString());
     job->setWorkingDirectory(folder.toLocalFile());
     job->setUiDelegate(KIO::createDefaultJobUiDelegate(KJobUiDelegate::Flags{}, owner->window()));
@@ -197,12 +242,16 @@ public:
 }
 QList<QAction *> KdeFiles::openWithEntries(const QList<FileInfo> &files, QWidget *window, QObject *owner)
 {
+    if (!::problemOf(files).isEmpty())
+        return {};
     auto *e = new Entries(files, window, owner);
     e->actions.insertOpenWithActionsTo(nullptr, &e->menu, {});
     return e->menu.actions();
 }
 QList<QAction *> KdeFiles::otherEntries(const QList<FileInfo> &files, QWidget *window, QObject *owner)
 {
+    if (!::problemOf(files).isEmpty())
+        return {};
     // Compress, Extract and the others. The program that does the work gives
     // the entry, so it goes when the program goes.
     auto *e = new Entries(files, window, owner);
@@ -211,11 +260,17 @@ QList<QAction *> KdeFiles::otherEntries(const QList<FileInfo> &files, QWidget *w
 }
 void KdeFiles::showProperties(const QList<FileInfo> &files, QWidget *owner)
 {
+    if (const QString why = ::problemOf(files); !why.isEmpty()) {
+        tell(why, owner->window());
+        return;
+    }
     KPropertiesDialog::showDialog(itemsOf(files), owner->window(), false);
 }
 
 Task *KdeFiles::makeFolder(const QUrl &folder, const QString &name, QWidget *owner)
 {
+    if (const QString why = problemOf(folder); !why.isEmpty())
+        return new RefusedTask(why, owner);
     const QUrl url = childOf(folder, name);
     auto *job = KIO::mkdir(url);
     KJobWidgets::setWindow(job, owner->window());
@@ -224,6 +279,8 @@ Task *KdeFiles::makeFolder(const QUrl &folder, const QString &name, QWidget *own
 }
 Task *KdeFiles::rename(const FileInfo &file, const QString &name, QWidget *owner)
 {
+    if (const QString why = problemOf(file.url); !why.isEmpty())
+        return refuse(why, owner);
     const QUrl target = childOf(parentOf(file.url), name);
     auto *job = KIO::moveAs(file.url, target);
     KJobWidgets::setWindow(job, owner->window());
@@ -235,9 +292,16 @@ Task *KdeFiles::rename(const FileInfo &file, const QString &name, QWidget *owner
         return infoOf(item);
     });
 }
-Task *KdeFiles::askRename(const QList<FileInfo> &files, QWidget *owner) { return new RenameTask(files, owner); }
+Task *KdeFiles::askRename(const QList<FileInfo> &files, QWidget *owner)
+{
+    if (const QString why = ::problemOf(files); !why.isEmpty())
+        return refuse(why, owner);
+    return new RenameTask(files, owner);
+}
 Task *KdeFiles::remove(const QList<FileInfo> &files, bool permanently, QWidget *owner)
 {
+    if (const QString why = ::problemOf(files); !why.isEmpty())
+        return refuse(why, owner);
     QList<QUrl> urls;
     for (const FileInfo &f : files) {
         urls.append(f.url);
@@ -257,6 +321,10 @@ Task *KdeFiles::remove(const QList<FileInfo> &files, bool permanently, QWidget *
 
 void KdeFiles::putInClipboard(const QList<FileInfo> &files, bool cut)
 {
+    if (const QString why = ::problemOf(files); !why.isEmpty()) {
+        tell(why, QApplication::activeWindow());
+        return;
+    }
     QList<QUrl> urls, local;
     for (const FileInfo &f : files) {
         urls.append(f.url);
@@ -274,6 +342,8 @@ bool KdeFiles::clipboardHasFiles() const
 }
 Task *KdeFiles::paste(const QUrl &folder, QWidget *owner)
 {
+    if (const QString why = problemOf(folder); !why.isEmpty())
+        return refuse(why, owner);
     auto *job = KIO::paste(QApplication::clipboard()->mimeData(), folder);
     KJobWidgets::setWindow(job, owner->window());
     connect(job, &KIO::PasteJob::copyJobStarted, job, [](KIO::CopyJob *c) { KIO::FileUndoManager::self()->recordCopyJob(c); });

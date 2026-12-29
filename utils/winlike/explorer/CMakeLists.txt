@@ -25,13 +25,13 @@ target_link_libraries(explorer-files PUBLIC Qt6::Gui)
 
 add_library(explorer-ui STATIC
   src/ui/addressbar.cpp src/ui/addressrow.cpp src/ui/columns.cpp src/ui/crumbmenu.cpp src/ui/draglabel.cpp src/ui/filelist.cpp src/ui/filetable.cpp
-  src/ui/folderview.cpp src/ui/glyphs.cpp src/ui/mainwindow.cpp src/ui/navpane.cpp src/ui/options.cpp src/ui/results.cpp
-  src/ui/search.cpp src/ui/selectionbox.cpp src/ui/statusbar.cpp src/ui/titlebar.cpp src/ui/commands.h)
+  src/ui/folderview.cpp src/ui/glyphs.cpp src/ui/historylist.cpp src/ui/mainwindow.cpp src/ui/navpane.cpp src/ui/options.cpp src/ui/results.cpp
+  src/ui/search.cpp src/ui/selectionbox.cpp src/ui/statusbar.cpp src/ui/titlebar.cpp src/ui/viewlayout.cpp src/ui/commands.h)
 target_include_directories(explorer-ui PUBLIC src/ui)
 target_link_libraries(explorer-ui PUBLIC explorer-files Qt6::Widgets)
 
 add_library(explorer-kde STATIC
-  src/kde/jobs.cpp src/kde/kdefiles.cpp src/kde/links.cpp src/kde/paths.cpp src/kde/ripgrep.cpp src/kde/shadow.cpp)
+  src/kde/guard.cpp src/kde/jobs.cpp src/kde/kdefiles.cpp src/kde/links.cpp src/kde/paths.cpp src/kde/places.cpp src/kde/ripgrep.cpp src/kde/shadow.cpp)
 target_include_directories(explorer-kde PUBLIC src/kde)
 target_link_libraries(explorer-kde PUBLIC explorer-files
   PRIVATE Qt6::Widgets KF6::KIOCore KF6::KIOGui KF6::KIOWidgets KF6::KIOFileWidgets KF6::WindowSystem)
@@ -46,7 +46,7 @@ install(FILES data/sexplorer.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hico
 
 enable_testing()
 # The user interface with the real files of KDE, and KDE alone.
-foreach(t addressbar search window kde)
+foreach(t addressbar search window kde hostile)
   add_executable(test-${t} tests/test-${t}.cpp)
   target_link_libraries(test-${t} PRIVATE explorer-ui explorer-kde Qt6::Test)
 endforeach()
@@ -59,10 +59,20 @@ add_executable(bench-lists EXCLUDE_FROM_ALL tests/bench-lists.cpp)
 target_link_libraries(bench-lists PRIVATE explorer-ui explorer-kde)
 add_executable(test-lists tests/test-lists.cpp tests/memoryfiles.cpp tests/memoryfiles.h)
 target_link_libraries(test-lists PRIVATE explorer-ui Qt6::Test)
+# What stops the window. slowdisk.cpp replaces functions of the C library, so the
+# libraries must find them in the program.
+add_executable(test-freeze tests/test-freeze.cpp tests/freeze.h tests/slowdisk.cpp tests/slowdisk.h)
+target_link_libraries(test-freeze PRIVATE explorer-ui explorer-kde Qt6::Test ${CMAKE_DL_LIBS})
+set_target_properties(test-freeze PROPERTIES ENABLE_EXPORTS ON)
+add_executable(test-places tests/test-places.cpp tests/freeze.h tests/slowdisk.cpp tests/slowdisk.h)
+target_link_libraries(test-places PRIVATE explorer-ui explorer-kde Qt6::Test ${CMAKE_DL_LIBS})
+set_target_properties(test-places PROPERTIES ENABLE_EXPORTS ON)
+add_executable(test-freeze-memory tests/test-freeze-memory.cpp tests/freeze.h tests/memoryfiles.cpp tests/memoryfiles.h)
+target_link_libraries(test-freeze-memory PRIVATE explorer-ui Qt6::Test)
 add_executable(test-boundary tests/test-boundary.cpp)
 target_compile_definitions(test-boundary PRIVATE SOURCES="${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(test-boundary PRIVATE Qt6::Test)
-foreach(t addressbar search window kde memory lists boundary)
+foreach(t addressbar search window kde hostile memory lists boundary freeze freeze-memory places)
   add_test(NAME ${t} COMMAND test-${t})
   set_tests_properties(${t} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endforeach()

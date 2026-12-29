@@ -17,6 +17,7 @@ void arrowBack(QPainter &p, QPointF c, const QColor &col, bool forward);
 void arrowUp(QPainter &p, QPointF c, const QColor &col);
 void cross(QPainter &p, QPointF c, const QColor &col, double width = 1.6);
 void refresh(QPainter &p, QPointF c, const QColor &col);
+void go(QPainter &p, QPointF c, const QColor &col); // in place of Refresh, for a text that is not open
 // 16 x 16 at r. Icon themes draw this size in one dark colour, which a dark
 // bar hides. Thus we draw our own.
 void folder(QPainter &p, const QRect &r);

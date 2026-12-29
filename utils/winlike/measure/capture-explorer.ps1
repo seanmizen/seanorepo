@@ -25,12 +25,14 @@
 # -Part fade times the highlight of a match. -Part large times a folder with
 # 40,000 files. -Part quick captures the menu of the quick access toolbar, and the
 # current row of the navigation pane. -Part thispc captures This PC.
+# -Part layouts captures a folder in each view. -Part history follows the history
+# list of the address bar.
 #
 # Do not use the mouse or the keyboard while it runs. Before each key or click,
 # the script checks that its own Explorer window has the focus, and that a click
 # is on that window. If not, it stops.
 param([string]$Out = 'D:\winlike-ref\out', [string]$Tree = 'D:\winlike-ref\tree',
-      [ValidateSet('window', 'menus', 'search', 'keys', 'feel', 'parity', 'views', 'fade', 'large', 'quick', 'thispc')][string]$Part = 'window')
+      [ValidateSet('window', 'menus', 'search', 'keys', 'feel', 'parity', 'views', 'fade', 'large', 'quick', 'thispc', 'layouts', 'history')][string]$Part = 'window')
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
 Add-Type @'
@@ -387,6 +389,68 @@ function ThisPcPart {
   } finally { $v.CurrentViewMode = [int]$was[0]; $v.IconSize = [int]$was[1]; Start-Sleep -Milliseconds 500; Note "last: view $($v.CurrentViewMode) icon $($v.IconSize) sort $($v.SortColumns) group $($v.GroupBy)" }
 }
 
+# The test folder in each view, the View menu, and the steps of Ctrl and the
+# wheel. This folder is only for tests, but its view comes back too.
+function LayoutsPart {
+  $win = $shell.Windows() | Where-Object { [IntPtr]$_.HWND -eq $script:h } | Select-Object -First 1
+  $v = $win.Document; $view = [int]$v.CurrentViewMode; $icon = [int]$v.IconSize; Note "first: view $view icon $icon"
+  $views = @(@('extra', 1, 256), @('large', 1, 96), @('medium', 1, 48), @('small', 2, 16), @('list', 3, 16), @('details', 4, 16), @('tiles', 6, 48), @('content', 8, 32))
+  try {
+    foreach ($t in @(@('dark', 0), @('light', 1))) {
+      SetTheme $t[1]; Focus; $o = Bounds
+      foreach ($w in $views) {
+        $v.CurrentViewMode = $w[1]; $v.IconSize = $w[2]; Start-Sleep -Milliseconds 600; $n = "layout-$($t[0])-$($w[0])"
+        Point ($o.Rt - 40) ($o.B - 45); Shot "$n-rest"; if ($t[0] -eq 'light') { continue }
+        Dump "uia-$n"; $c = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::ClassNameProperty), 'UIItem'
+        $items = @((Root).FindAll('Descendants', $c)); if ($items.Count -gt 1) { $q = $items[1].Current.BoundingRectangle; Point ($q.X + 25) ($q.Y + 10); Shot "$n-hover"; Click ($q.X + 25) ($q.Y + 10); Point ($o.Rt - 40) ($o.B - 45); Shot "$n-selected" }
+      } }
+    SetTheme 0; Focus; $v.CurrentViewMode = 4; Start-Sleep -Milliseconds 500; $o = Bounds; $x = $o.Rt - 300; $y = $o.B - 200
+    RightClick $x $y; $m = Menus | Select-Object -First 1
+    if ($m) { $q = $m.Current.BoundingRectangle; Point ($q.X + 60) ($q.Y + 15); Start-Sleep -Milliseconds 900; ShotBox 'layout-menu-view' ($q.X - 260) ($q.Y - 10) 760 420 }; Esc; Esc; Esc
+    foreach ($d in 120, -120) {
+      Focus; Point $x $y; Guard; $all = @(); [W]::keybd_event(0x11, 0, 0, [IntPtr]::Zero)
+      try { for ($i = 0; $i -lt 26; $i++) { [W]::mouse_event(0x800, 0, 0, [BitConverter]::ToUInt32([BitConverter]::GetBytes([int]$d), 0), [IntPtr]::Zero); Start-Sleep -Milliseconds 220; $all += "$($v.CurrentViewMode)/$($v.IconSize)" } }
+      finally { [W]::keybd_event(0x11, 0, 2, [IntPtr]::Zero) }
+      Note "wheel $d`: $($all -join ' ')" }
+  } finally { $v.CurrentViewMode = $view; $v.IconSize = $icon; Start-Sleep -Milliseconds 500; Note "last: view $($v.CurrentViewMode) icon $($v.IconSize)" }
+}
+
+# The history list of the address bar: the pointer, the keys and the focus. It
+# never chooses an entry, because that would change the history of the user. The
+# notes have the length of a text and not the text.
+function HistoryPart {
+  $E = [System.Windows.Automation.AutomationElement]
+  function State($t) {
+    $f = $E::FocusedElement; $v = $null; $n = '-'; $sel = '-'
+    if ($f.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$v)) { $n = $v.Current.Value.Length }
+    try { $sel = (($f.GetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern).GetSelection() | ForEach-Object { $_.GetText(400) }) -join '').Length } catch {}
+    $c = New-Object System.Windows.Automation.PropertyCondition ($E::ClassNameProperty), 'ComboLBox'
+    $l = @($E::RootElement.FindAll('Children', $c)) + @((Root).FindAll('Descendants', $c)) | Where-Object { -not $_.Current.IsOffscreen } | Select-Object -First 1
+    $box = 'closed'; if ($l) { $q = $l.Current.BoundingRectangle; $box = "open $($q.X - $o.L),$($q.Y - $o.T) $($q.Width)x$($q.Height)"
+      $sp = $null; if ($l.TryGetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern, [ref]$sp)) { $all = $l.FindAll('Children', [System.Windows.Automation.Condition]::TrueCondition); $k = @($sp.Current.GetSelection()); $i = -1; for ($j = 0; $j -lt $all.Count; $j++) { if ($k.Count -and $all[$j].Equals($k[0])) { $i = $j } }; $box += " rows $($all.Count) current $i" } }
+    Note "$t`: $($f.Current.LocalizedControlType) [$($f.Current.ClassName)] text $n selected $sel, list $box" }
+  function Snap($n) { ShotBox "history-$n" ($o.L + 60) ($cy - 20) 760 300 }
+  function Down { [W]::mouse_event(2,0,0,0,[IntPtr]::Zero); Start-Sleep -Milliseconds 350 }
+  function Up { [W]::mouse_event(4,0,0,0,[IntPtr]::Zero); Start-Sleep -Milliseconds 350 }
+  function Open { Focus; Esc; Esc; Focus; Click $ax $cy; Point $ax $cy }
+  $o = Bounds; Focus; Keys '{F4}'; $q = $E::FocusedElement.Current.BoundingRectangle; $cy = [int]($q.Y + $q.Height / 2); $ax = $o.L + 766; State 'F4'; Snap 'f4'
+  Keys '{F4}'; State 'F4 again'; Esc; State 'then Esc'; Esc; State 'then Esc 2'
+  Focus; Point ($o.L + 600) ($o.B - 60); Snap 'rest'; Point $ax $cy; Snap 'hover'
+  if ([W]::RootAt($ax, $cy) -ne $script:h) { throw 'Not on the test window.' }
+  Guard; Down; State 'button down'; Snap 'down'; Up; State 'button up'; Snap 'open'
+  Point ($o.L + 300) ($cy + 60); Snap 'item-hover'; State 'pointer on row 3'
+  Point ($o.L + 300) ($cy + 92); State 'pointer on row 5'; Point ($o.L + 300) ($o.B - 60); State 'pointer outside'; Snap 'pointer-outside'
+  [void][W]::SetCursorPos(($o.L + 300), ($cy + 60)); Start-Sleep -Milliseconds 300; [W]::mouse_event(0x800,0,0,[BitConverter]::ToUInt32([BitConverter]::GetBytes([int]-120),0),[IntPtr]::Zero); Start-Sleep -Milliseconds 400; State 'one notch down'; Snap 'wheel'
+  Point $ax $cy; Down; Up; State 'click on the arrow again'; Snap 'closed-by-arrow'
+  Open; State 'opened again'; foreach ($k in 'DOWN', 'DOWN', 'UP', 'UP', 'UP', 'PGDN', 'END', 'HOME') { Keys "{$k}"; State $k; if ($k -in 'DOWN', 'END') { Snap "key-$k" } }
+  Keys '{ESC}'; State 'Esc after keys'; Snap 'esc'; Keys '{ESC}'; State 'Esc 2'
+  Open; Keys '{TAB}'; State 'Tab when open'; Snap 'tab'
+  Open; Keys '%{UP}'; State 'Alt+Up when open'
+  Focus; Esc; Esc; Focus; Keys '%d'; State 'Alt+D'; Keys '%{DOWN}'; State 'Alt+D, Alt+Down'; Esc; Keys '{DOWN}'; State 'Alt+D, Down'; Esc; Esc
+  Open; Keys 'a'; State 'a letter when open'; Snap 'letter'; Esc; Esc
+  Open; Click ($o.L + 800) ($o.B - 60); State 'click in the files'; Snap 'click-outside'
+}
+
 function ViewsPart {
   # Does Windows remember the view of the search results? Content is put back.
   SetTheme 0; Focus; $o = Bounds
@@ -416,7 +480,7 @@ try {
   [void][W]::SetWindowPos($script:h, [IntPtr](-1), 200, 120, 1100, 640, 0x40)
   Start-Sleep -Milliseconds 700
 
-  if ($Part -eq 'menus') { RibbonPart } elseif ($Part -eq 'search') { SearchPart } elseif ($Part -eq 'keys') { KeysPart } elseif ($Part -eq 'feel') { FeelPart } elseif ($Part -eq 'parity') { ParityPart } elseif ($Part -eq 'views') { ViewsPart } elseif ($Part -eq 'fade') { FadePart } elseif ($Part -eq 'large') { LargePart } elseif ($Part -eq 'quick') { QuickPart } elseif ($Part -eq 'thispc') { ThisPcPart }
+  if ($Part -eq 'menus') { RibbonPart } elseif ($Part -eq 'search') { SearchPart } elseif ($Part -eq 'keys') { KeysPart } elseif ($Part -eq 'feel') { FeelPart } elseif ($Part -eq 'parity') { ParityPart } elseif ($Part -eq 'views') { ViewsPart } elseif ($Part -eq 'fade') { FadePart } elseif ($Part -eq 'large') { LargePart } elseif ($Part -eq 'quick') { QuickPart } elseif ($Part -eq 'thispc') { ThisPcPart } elseif ($Part -eq 'layouts') { LayoutsPart } elseif ($Part -eq 'history') { HistoryPart }
   else { foreach ($t in @(@('dark', 0), @('light', 1))) {
     $n = $t[0]; SetTheme $t[1]; Focus; Guard
     $o = Bounds

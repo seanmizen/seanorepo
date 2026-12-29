@@ -3,6 +3,7 @@
 #pragma once
 #include "files.h"
 class KFileItem;
+class Places;
 class QMimeData;
 
 class KdeFiles : public Files
@@ -16,6 +17,7 @@ public:
     QString shownPath(const QUrl &url) const override;
     QUrl parentOf(const QUrl &url) const override;
     QString nameError(const QString &name) const override;
+    QString problemOf(const QUrl &url) const override;
     Suggestions *suggestions(QObject *owner) override;
 
     Task *look(const QUrl &url, QWidget *owner) override;
@@ -56,6 +58,9 @@ protected:
     QList<Crumb> pathCrumbs(const QUrl &url) const override;
     QString pathText(const QUrl &url) const override;
     QUrl parsePath(const QString &text, const QUrl &current) const override;
+
+private:
+    Places *m_places;
 };
 
 // The file of KDE, and our plain data. The data keeps the file of KDE, which

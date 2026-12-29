@@ -3,6 +3,8 @@
 #include "draglabel.h"
 #include "filelist.h"
 #include "glyphs.h"
+#include "historylist.h"
+#include "plaintext.h"
 #include <QAbstractItemView>
 #include <QApplication>
 #include <QClipboard>
@@ -13,6 +15,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QScreen>
+#include <QStyle>
 #include <algorithm>
 #include <memory>
 
@@ -28,6 +31,7 @@ AddressBar::AddressBar(Files *files, QWidget *parent)
     , m_edit(new QLineEdit(this))
     , m_completer(new QCompleter(&m_suggestions, this))
     , m_folders(files->suggestions(this))
+    , m_list(new HistoryList(m_edit, this))
 {
     setFixedHeight(Height);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
@@ -41,9 +45,26 @@ AddressBar::AddressBar(Files *files, QWidget *parent)
     m_edit->installEventFilter(this);
     m_edit->hide();
     m_completer->setCompletionMode(QCompleter::UnfilteredPopupCompletion);
+    m_completer->popup()->setItemDelegate(new PathDelegate(m_completer->popup()));
     m_completer->setMaxVisibleItems(14);
     m_completer->setWidget(m_edit);
-    connect(m_edit, &QLineEdit::textEdited, this, &AddressBar::suggest);
+    connect(m_edit, &QLineEdit::textEdited, this, [this](const QString &text) {
+        m_changed = true;
+        m_shown = QUrl();
+        update();
+        suggest(text);
+    });
+    connect(m_list, &HistoryList::moved, this, &AddressBar::showPlace);
+    connect(m_list, &HistoryList::chosen, this, [this](const Crumb &c) {
+        cancelEdit();
+        Q_EMIT navigate(c.url);
+    });
+    connect(m_list, &HistoryList::entered, this, [this] { accept(m_edit->text()); });
+    connect(m_list, &HistoryList::cancelled, this, [this] { showPlace({m_files->toText(m_url), m_url}); });
+    connect(m_list, &HistoryList::closed, this, [this] {
+        m_hot = hitTest(mapFromGlobal(QCursor::pos()));
+        update();
+    });
     connect(m_completer, qOverload<const QString &>(&QCompleter::activated), this, &AddressBar::accept);
     connect(m_completer, qOverload<const QString &>(&QCompleter::highlighted), m_edit, &QLineEdit::setText);
     // A slow place gives its names later.
@@ -79,11 +100,13 @@ AddressBar::AddressBar(Files *files, QWidget *parent)
 AddressBar::~AddressBar()
 {
     disconnect(m_menu, nullptr, this, nullptr);
+    disconnect(m_list, nullptr, this, nullptr);
 }
 
 void AddressBar::setPalette10(const Palette &p)
 {
     m_pal = p;
+    m_list->setPalette10(p);
     m_edit->setStyleSheet(QStringLiteral("QLineEdit{background:%1;color:%2;border:0;selection-background-color:%3;selection-color:#fff}")
                               .arg(p.band.name(), p.text.name(), p.selection.name()));
     m_completer->popup()->setStyleSheet(QStringLiteral("QAbstractItemView{background:%1;color:%2;border:1px solid #0078d7;selection-background-color:%3;selection-color:#fff}")
@@ -96,9 +119,8 @@ void AddressBar::setUrl(const QUrl &url)
     m_url = Location::normal(url);
     m_searching = false;
     m_crumbs = m_files->crumbs(m_url);
-    const QString text = m_files->toText(m_url);
-    m_history.removeAll(text);
-    m_history.prepend(text);
+    m_history.removeIf([this](const Crumb &c) { return c.url == m_url; });
+    m_history.prepend({m_files->toText(m_url), m_url});
     while (m_history.size() > 25)
         m_history.removeLast();
     m_menu->hide();
@@ -107,6 +129,14 @@ void AddressBar::setUrl(const QUrl &url)
     layoutCrumbs();
 }
 
+void AddressBar::placesChanged()
+{
+    if (m_url.isEmpty() || m_searching || m_files->crumbs(m_url) == m_crumbs)
+        return;
+    m_crumbs = m_files->crumbs(m_url);
+    m_hot = m_down = {};
+    layoutCrumbs();
+}
 void AddressBar::setSearching(bool on)
 {
     if (on == m_searching)
@@ -118,6 +148,53 @@ void AddressBar::setSearching(bool on)
     m_menu->hide();
     m_hot = m_down = {};
     layoutCrumbs();
+}
+
+void AddressBar::setBusy(bool on)
+{
+    if (on == m_busy)
+        return;
+    m_busy = on;
+    if (on)
+        m_busySince.start();
+    moveBusy();
+    update();
+}
+void AddressBar::moveBusy()
+{
+    m_busy && isVisible() ? m_busyTimer.start(BusyStep, this) : m_busyTimer.stop();
+}
+void AddressBar::timerEvent(QTimerEvent *e)
+{
+    if (e->timerId() != m_busyTimer.timerId())
+        return QWidget::timerEvent(e);
+    if (!showsBusy())
+        return;
+    // The user can turn animations off. Then the bar is there, but still.
+    if (!style()->styleHint(QStyle::SH_Widget_Animation_Duration, nullptr, this))
+        m_busyTimer.stop();
+    update();
+}
+void AddressBar::showEvent(QShowEvent *e)
+{
+    moveBusy();
+    QWidget::showEvent(e);
+}
+void AddressBar::hideEvent(QHideEvent *e)
+{
+    moveBusy();
+    QWidget::hideEvent(e);
+}
+bool AddressBar::showsBusy() const { return m_busy && !isEditing() && m_busySince.elapsed() >= BusyDelay; }
+// Windows fills the bar from the left. We do not know how much is left, so a
+// part of the bar moves from left to right, again and again.
+QRect AddressBar::busyRect(qint64 ms) const
+{
+    const QRect all = rect().adjusted(1, 1, -1, -1);
+    if (!style()->styleHint(QStyle::SH_Widget_Animation_Duration, nullptr, this))
+        return all;
+    const int w = all.width() / 3, way = all.width() + w;
+    return QRect(all.x() - w + int(ms % BusyRound * way / BusyRound), all.y(), w, all.height()) & all;
 }
 
 // The last folder has a chevron only if it has subfolders. The step of a search
@@ -218,6 +295,13 @@ void AddressBar::paintEvent(QPaintEvent *)
     QPainter p(this);
     p.fillRect(rect(), m_pal.border);
     p.fillRect(rect().adjusted(1, 1, -1, -1), m_pal.band);
+    const bool busy = showsBusy();
+    if (busy) {
+        p.fillRect(rect(), m_pal.busyEdge);
+        p.fillRect(rect().adjusted(1, 1, -1, -1), m_pal.busyBack);
+        p.fillRect(busyRect(m_busySince.elapsed() - BusyDelay), m_pal.busy);
+    }
+    const QColor glyph = busy ? m_pal.text : m_pal.glyph; // grey on grey is not visible
 
     auto button = [&](const QRect &r, bool pressed) { // one cell, with a 1 px edge
         p.fillRect(r, pressed ? m_pal.pressedEdge : m_pal.hoverEdge);
@@ -231,7 +315,7 @@ void AddressBar::paintEvent(QPaintEvent *)
         p.setPen(m_pal.editEdge);
         p.drawRect(r.adjusted(0, 0, -1, -1));
         p.fillRect(historyRect().adjusted(0, 0, -1, 0), m_pal.editButton);
-        Glyphs::ofPlace(p, iconRect().translated(1, 0), m_url);
+        Glyphs::ofPlace(p, iconRect().translated(1, 0), m_shown);
     } else {
         m_searching ? Glyphs::results(p, iconRect().translated(-1, -1)) : Glyphs::ofPlace(p, iconRect(), m_url);
         const Hit active = m_open.part != None ? m_open : m_down.part != None ? m_down : m_hot;
@@ -241,11 +325,11 @@ void AddressBar::paintEvent(QPaintEvent *)
         if (active.part == Root)
             button(rootRect(), pressed);
         if (m_first > 0)
-            Glyphs::overflow(p, centre(rootRect()), m_pal.glyph);
+            Glyphs::overflow(p, centre(rootRect()), glyph);
         else if (rootOpen)
-            Glyphs::chevronDown(p, centre(rootRect()) - QPointF(0, 1), m_pal.glyph);
+            Glyphs::chevronDown(p, centre(rootRect()) - QPointF(0, 1), glyph);
         else
-            Glyphs::chevronRight(p, centre(rootRect()), m_pal.glyph);
+            Glyphs::chevronRight(p, centre(rootRect()), glyph);
 
         for (int i = m_first; i < m_crumbs.size(); ++i) {
             // The name and its chevron light together, as in Windows.
@@ -265,18 +349,27 @@ void AddressBar::paintEvent(QPaintEvent *)
             if (m_chevrons[i].isEmpty())
                 continue;
             if (open)
-                Glyphs::chevronDown(p, centre(m_chevrons[i]) - QPointF(0, 1), m_pal.glyph);
+                Glyphs::chevronDown(p, centre(m_chevrons[i]) - QPointF(0, 1), glyph);
             else
-                Glyphs::chevronRight(p, centre(m_chevrons[i]), m_pal.glyph);
+                Glyphs::chevronRight(p, centre(m_chevrons[i]), glyph);
         }
-        if (m_hot.part == History)
-            p.fillRect(historyRect(), m_pal.hover);
     }
     if (m_hot.part == Refresh)
         p.fillRect(refreshRect(), m_pal.hover);
-    p.fillRect(QRect(refreshRect().left() - 1, 1, 1, Height - 2), m_pal.band.lightness() < 128 ? QColor(0x151515) : m_pal.border);
-    Glyphs::chevronDownLarge(p, centre(historyRect()) + QPointF(-1, 1), m_pal.glyph);
-    m_busy ? Glyphs::cross(p, centre(refreshRect()), m_pal.glyph) : Glyphs::refresh(p, centre(refreshRect()), m_pal.glyph);
+    if (!busy) { // Windows hides the arrow while the bar moves
+        p.fillRect(QRect(refreshRect().left() - 1, 1, 1, Height - 2), m_pal.band.lightness() < 128 ? QColor(0x151515) : m_pal.border);
+        const bool open = m_list->isVisible(), down = m_down.part == History;
+        if (open || down || m_hot.part == History) {
+            const QRect r = open ? historyRect().adjusted(0, -1, 0, 1) : historyRect().adjusted(-2, 0, 0, 0);
+            p.fillRect(r, open ? m_pal.arrowOpenEdge : down ? m_pal.arrowDownEdge : m_pal.arrowHotEdge);
+            p.fillRect(r.adjusted(1, 1, -1, -1), open ? m_pal.arrowOpen : down ? m_pal.arrowDown : m_pal.arrowHot);
+        }
+        Glyphs::chevronDownLarge(p, centre(historyRect()) + QPointF(-1, 1), m_pal.glyph);
+    }
+    if (isChanged())
+        Glyphs::go(p, centre(refreshRect()), m_pal.glyph);
+    else
+        m_busy ? Glyphs::cross(p, centre(refreshRect()), glyph) : Glyphs::refresh(p, centre(refreshRect()), m_pal.glyph);
 }
 
 void AddressBar::resizeEvent(QResizeEvent *)
@@ -322,7 +415,6 @@ void AddressBar::mousePressEvent(QMouseEvent *e)
     case Root:
     case Chevron: openMenu(h); break;
     case Blank: edit(); break;
-    case History: isEditing() && m_completer->popup()->isVisible() ? cancelEdit() : openHistory(); break;
     default: m_down = h; update();
     }
 }
@@ -340,6 +432,10 @@ void AddressBar::mouseReleaseEvent(QMouseEvent *e)
         Q_EMIT refresh();
     else if (down.part == Name)
         Q_EMIT navigate(m_crumbs[down.i].url);
+    else if (down.part == History)
+        openHistory(true);
+    else if (down.part == Refresh && isChanged())
+        accept(m_edit->text());
     else if (down.part == Refresh)
         m_busy ? Q_EMIT stop() : Q_EMIT refresh();
 }
@@ -413,25 +509,49 @@ void AddressBar::edit()
     m_menu->hide();
     m_hot = {};
     m_folders->setFolder(Location::isVirtual(m_url) ? QUrl() : m_url);
+    m_changed = false;
+    m_shown = m_url;
     m_edit->setText(m_files->toText(m_url));
     m_edit->show();
+    // A click on the arrow or on Go is no click outside, so the text keeps the focus.
+    setFocusProxy(m_edit);
+    setFocusPolicy(Qt::ClickFocus);
     m_edit->setFocus(Qt::ShortcutFocusReason);
     m_edit->selectAll();
     update();
 }
-void AddressBar::openHistory()
+void AddressBar::openHistory(bool select)
 {
-    edit();
-    m_edit->end(false);
-    m_suggestions.setStringList(m_history);
-    m_completer->complete(QRect(1 - EditTextX, 0, historyRect().right(), Height - 3));
+    if (m_list->isVisible()) {
+        m_list->hide();
+        return;
+    }
+    if (!isEditing())
+        edit();
+    m_completer->popup()->hide();
+    select ? m_edit->selectAll() : m_edit->end(false);
+    if (!m_history.isEmpty())
+        m_list->openAt(mapToGlobal(QPoint(1, Height)), Height, historyRect().right(), m_history, isChanged() ? QUrl() : m_url);
+    update();
+}
+void AddressBar::showPlace(const Crumb &place)
+{
+    m_edit->setText(place.name);
+    m_edit->selectAll();
+    m_shown = place.url;
+    m_changed = true;
+    update();
 }
 void AddressBar::cancelEdit()
 {
     if (!isEditing())
         return;
     m_completer->popup()->hide();
+    m_list->hide();
+    m_changed = false;
     const bool focus = m_edit->hasFocus();
+    setFocusPolicy(Qt::NoFocus);
+    setFocusProxy(nullptr);
     m_edit->hide();
     if (focus && parentWidget())
         parentWidget()->setFocus();
@@ -439,6 +559,10 @@ void AddressBar::cancelEdit()
 }
 void AddressBar::suggest(const QString &text)
 {
+    if (m_list->isVisible()) { // it stays, and there is one list at a time
+        m_list->clearRow();
+        return;
+    }
     if (text.isEmpty()) {
         m_completer->popup()->hide();
         return;
@@ -469,6 +593,10 @@ bool AddressBar::eventFilter(QObject *o, QEvent *e)
             cancelEdit();
             return true;
         }
+        if (key == Qt::Key_Down && static_cast<QKeyEvent *>(e)->modifiers() == Qt::AltModifier) {
+            openHistory(true);
+            return true;
+        }
         if (key == Qt::Key_Return || key == Qt::Key_Enter) {
             accept(m_edit->text());
             return true;
@@ -476,6 +604,8 @@ bool AddressBar::eventFilter(QObject *o, QEvent *e)
     }
     if (o == m_edit && e->type() == QEvent::FocusOut) {
         const auto reason = static_cast<QFocusEvent *>(e)->reason();
+        if (reason == Qt::PopupFocusReason && m_list->isVisible())
+            return true; // the list gives it the keys, so the cursor stays visible
         if (reason != Qt::PopupFocusReason && reason != Qt::ActiveWindowFocusReason && reason != Qt::MenuBarFocusReason)
             QMetaObject::invokeMethod(this, &AddressBar::cancelEdit, Qt::QueuedConnection);
     }

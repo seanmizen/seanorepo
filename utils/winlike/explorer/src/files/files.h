@@ -65,17 +65,21 @@ public:
     using QObject::QObject;
 
     // Places and paths.
-    virtual QList<Crumb> places() const = 0; // the contents of This PC
+    virtual QList<Crumb> places() const = 0; // the contents of This PC that are known now. It never waits for a disk
     virtual QList<QUrl> defaultPins() const = 0; // Quick access, before the user changes it
     QList<Crumb> crumbs(const QUrl &url) const; // from This PC or Network, down to the place. Never empty
     QString toText(const QUrl &url) const; // the path, as the user writes it
-    // The same, only to read. It never has the user name of a server.
+    // The same, only to read. It never has the user name of a server, and it has
+    // the marks of Location::shownName().
     virtual QString shownPath(const QUrl &url) const = 0;
     // Accepts all that toText() gives, and a path relative to `current`. Gives
     // an invalid URL if it does not understand.
     QUrl fromText(const QString &text, const QUrl &current) const;
     virtual QUrl parentOf(const QUrl &url) const = 0; // the folder on the disk. crumbs() can go another way
     virtual QString nameError(const QString &name) const = 0; // why a file cannot have this name. Empty: it can
+    // Why no command can use this file, for the user. Empty: it can. Each
+    // function below that opens or changes a file obeys this without a question.
+    virtual QString problemOf(const QUrl &) const { return {}; }
     virtual Suggestions *suggestions(QObject *owner) = 0;
 
     // Read.
@@ -88,7 +92,7 @@ public:
     virtual QString typeFromName(const FileInfo &file) const = 0;
     virtual bool isRemote(const QUrl &url) const = 0; // be easy on the network
     virtual bool canSearchIn(const FileInfo &folder) const = 0; // no: it holds no files of the user
-    virtual bool canSearchText(const QUrl &folder) const = 0;
+    virtual bool canSearchText(const QUrl &folder) const = 0; // never waits for a disk
     virtual Task *searchText(const TextQuery &query, QObject *owner) = 0; // all lines of one file together
 
     // Open.
@@ -128,6 +132,7 @@ public:
     virtual void addShadow(QWidget *window) = 0; // for a window without a frame, after it shows
 
 Q_SIGNALS:
+    void placesChanged(); // places() gives something different, thus crumbs() too
     void clipboardChanged();
     void undoChanged();
 

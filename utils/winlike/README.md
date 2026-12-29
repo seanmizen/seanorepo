@@ -61,7 +61,7 @@ install a real computer.
 
 `explorer/` is sean's explorer. The program is `sexplorer`, a C++ program with
 Qt Widgets. On Linux, KIO does the file work. The window, the address row, the
-Details view with its columns, and the navigation pane work. A drag of a folder
+eight views of Windows, and the navigation pane work. A drag of a folder
 from the address bar or the navigation pane makes a pin or a link. The search box finds
 names in the folder and its subfolders. At the same time, ripgrep finds text in
 local files, and a second pane shows it. The ribbon and the preview pane are not
@@ -90,6 +90,12 @@ explorer/build/sexplorer ~/Documents   # --light, --dark, or as the desktop
 no KDE, on files in memory that have the paths of Windows. To move the Explorer
 to a new system, write one more `Files`. The rules for work that ends later are
 in `task.h`.
+
+The main thread must never wait for a disk. The tests `freeze` and `freeze-memory`
+fail if an action stops the window for more than 100 ms. They also use a disk that
+is slow on purpose. The actions that are still too slow are expected failures
+there, with the reason. The test `places` has disks that never answer: the window
+opens, the other drives show, and the program ends at once.
 
 ## Menus
 

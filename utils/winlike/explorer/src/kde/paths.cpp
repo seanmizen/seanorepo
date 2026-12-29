@@ -5,45 +5,16 @@
 // mounted drives. Network places are below "Network". The text state always
 // shows the real path.
 #include "kdefiles.h"
+#include "guard.h"
+#include "places.h"
 #include "ripgrep.h"
-#include <KFileSystemType>
 #include <QDir>
-#include <QSet>
 #include <QStandardPaths>
-#include <QStorageInfo>
 
 using Location::normal;
 static QUrl local(const QString &path) { return QUrl::fromLocalFile(path); }
 
-QList<Crumb> KdeFiles::places() const
-{
-    using S = QStandardPaths;
-    QList<Crumb> out;
-    QSet<QString> seen;
-    const QString home = QDir::homePath();
-    auto add = [&](const QString &name, const QString &path) {
-        const QString clean = QDir::cleanPath(path);
-        if (path.isEmpty() || seen.contains(clean) || !QFileInfo(clean).isDir())
-            return;
-        seen.insert(clean);
-        out.append({name, normal(local(clean))});
-    };
-    seen.insert(QDir::cleanPath(home)); // A personal folder can be the home folder itself.
-    for (auto id : {S::DesktopLocation, S::DocumentsLocation, S::DownloadLocation, S::MusicLocation,
-                    S::PicturesLocation, S::MoviesLocation}) {
-        const QString path = S::writableLocation(id);
-        add(QFileInfo(path).fileName(), path);
-    }
-    seen.remove(QDir::cleanPath(home));
-    add(QFileInfo(home).fileName(), home);
-    add(QStringLiteral("File system"), QStringLiteral("/"));
-    for (const QStorageInfo &v : QStorageInfo::mountedVolumes()) {
-        const QString m = v.rootPath();
-        if (v.isValid() && v.isReady() && (m.startsWith(QLatin1String("/media/")) || m.startsWith(QLatin1String("/run/media/")) || m.startsWith(QLatin1String("/mnt/"))))
-            add(v.displayName() == m ? QFileInfo(m).fileName() : v.displayName(), m);
-    }
-    return out;
-}
+QList<Crumb> KdeFiles::places() const { return m_places->all(); }
 QList<QUrl> KdeFiles::defaultPins() const
 {
     QList<QUrl> pins;
@@ -96,10 +67,10 @@ QString KdeFiles::pathText(const QUrl &url) const { return url.isLocalFile() ? u
 QString KdeFiles::shownPath(const QUrl &url) const
 {
     if (Location::isVirtual(url) || url.isLocalFile())
-        return toText(url);
+        return Location::shownName(toText(url));
     if (url.scheme() == QLatin1String("smb")) // as Windows writes it. parsePath() reads it too
-        return QStringLiteral("\\\\") + (url.host() + url.path()).replace(QLatin1Char('/'), QLatin1Char('\\'));
-    return url.toDisplayString(QUrl::RemoveUserInfo);
+        return Location::shownName(QStringLiteral("\\\\") + (url.host() + url.path()).replace(QLatin1Char('/'), QLatin1Char('\\')));
+    return Location::shownName(url.toDisplayString(QUrl::RemoveUserInfo));
 }
 
 QUrl KdeFiles::parsePath(const QString &t, const QUrl &current) const
@@ -134,13 +105,14 @@ bool KdeFiles::isRemote(const QUrl &url) const { return !url.isLocalFile(); }
 bool KdeFiles::canOpenTerminal(const QUrl &folder) const { return folder.isLocalFile(); }
 bool KdeFiles::canSearchIn(const FileInfo &folder) const
 {
-    return !(folder.url.isLocalFile() && Ripgrep::systemFolders().contains(folder.url.path()));
+    // A share that is mounted as a folder is a different place. A search goes in
+    // only if it starts there, and then it does not ask for the first folder.
+    const QString path = folder.url.toLocalFile();
+    return path.isEmpty() || !(Ripgrep::systemFolders().contains(path) || Guard::networkMounts().contains(path));
 }
 bool KdeFiles::canSearchText(const QUrl &folder) const
 {
-    if (!folder.isLocalFile() || Ripgrep::program().isEmpty())
-        return false;
-    const auto fs = KFileSystemType::fileSystemType(folder.toLocalFile()); // a network share can be mounted as a folder
-    return fs != KFileSystemType::Nfs && fs != KFileSystemType::Smb;
+    // A network share can be mounted as a folder.
+    return folder.isLocalFile() && !m_places->isOnNetwork(folder.toLocalFile()) && !Ripgrep::program().isEmpty();
 }
 Task *KdeFiles::searchText(const TextQuery &query, QObject *owner) { return new Ripgrep(query, owner); }
