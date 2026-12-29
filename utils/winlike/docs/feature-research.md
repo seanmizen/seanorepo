@@ -99,7 +99,7 @@ page, L is only an article, and M is our memory. Check M on Windows first.
 | Feature | How you reach it | Have | Worth | Effort | Source |
 |---|---|---|---|---|---|
 | Eight views, and Ctrl with the wheel | View menu, Ctrl+Shift+1 to 8 | Work | High | - | O [W3] |
-| Thumbnails for pictures, video and PDF | Large views | No | High | M | L [L9] |
+| Thumbnails for pictures, video and PDF | Large views | Done | High | M | L [L9] |
 | Preview pane | Alt+P | Work | High | L | O [W3] |
 | Details pane | Alt+Shift+P | Planned | Medium | M | O [W3] |
 | Group by | View tab, context menu | No. Sections come with This PC | High | M | L [L10] |
@@ -157,7 +157,7 @@ Article [L13] shows most of these. The others are from memory.
 | Each folder in its own window | No | Never |
 | Hidden files, extensions | Yes | - |
 | Protected system files | No | Never: Linux has no such mark |
-| Always icons, never thumbnails | No thumbnails yet | Medium, with thumbnails |
+| Always icons, never thumbnails | Done | Medium, with thumbnails |
 | Full path in the title | No | Medium |
 | Hide empty drives | No | Medium, with This PC |
 | Check boxes | No | Medium |

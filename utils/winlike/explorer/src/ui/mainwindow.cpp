@@ -47,6 +47,7 @@ static KindKeys keysOf(Kind kind)
 }
 static QSettings settings() { return QSettings(QStringLiteral("sexplorer"), QStringLiteral("sexplorer")); }
 
+static const QString ThumbnailsKey = QStringLiteral("thumbnails"), FarThumbnailsKey = QStringLiteral("networkThumbnails");
 MainWindow::MainWindow(Files *files, Theme theme)
     : m_files(files)
     , m_theme(theme)
@@ -182,6 +183,7 @@ int MainWindow::addView(const QUrl &url)
     connect(v, &FolderView::menuRequested, this, &MainWindow::showMenu);
     v->setShowsHidden(settings().value(QStringLiteral("hidden"), false).toBool());
     v->setShowsExtensions(settings().value(QStringLiteral("extensions"), true).toBool());
+    v->setThumbnails(settings().value(ThumbnailsKey, true).toBool(), settings().value(FarThumbnailsKey, false).toBool());
     setCurrentView(viewCount() - 1);
     applyTheme();
     v->open(url);
@@ -458,6 +460,13 @@ void MainWindow::showOptions()
     d->setAttribute(Qt::WA_DeleteOnClose);
     auto *bar = new ToolbarPage(m_commands, m_title->buttons(), TitleBar::standardButtons());
     d->addPage(QStringLiteral("Quick Access Toolbar"), bar, [this, bar] { changeToolbar(bar->ids()); });
+    auto *look = new ViewPage(settings().value(ThumbnailsKey, true).toBool(), settings().value(FarThumbnailsKey, false).toBool());
+    d->addPage(QStringLiteral("View"), look, [this, look] {
+        settings().setValue(ThumbnailsKey, look->thumbnails());
+        settings().setValue(FarThumbnailsKey, look->network());
+        for (FolderView *v : m_views)
+            v->setThumbnails(look->thumbnails(), look->network());
+    });
     d->open();
 }
 // Of this kind of place, now and later.

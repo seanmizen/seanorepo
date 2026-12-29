@@ -76,6 +76,8 @@ public:
     Task *askRename(const QList<FileInfo> &files, QWidget *owner) override;
     Task *restore(const QList<FileInfo> &files, QWidget *owner) override;
     Task *emptyBin(QWidget *owner) override;
+    Task *thumbnails(const QList<FileInfo> &files, int pixels, bool network, QObject *owner) override; // a red picture for each .png
+    QList<QStringList> pictured; // the names of each call
     bool binOnDesktop() const override { return m_binOnDesktop; }
     void lookForBinOnDesktop() override;
     Task *putBinOnDesktop(bool on, QWidget *owner) override;

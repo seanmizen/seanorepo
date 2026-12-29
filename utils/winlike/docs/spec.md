@@ -644,6 +644,22 @@ The keys are Ctrl+Shift+1 to 8, in the order of the table. Shift changes a digit
 another character on most keyboards, so ours looks at the key and not at the
 character.
 
+## Thumbnails
+
+KDE makes them, in a program of its own, and keeps them for all programs. Dolphin
+does the same, and we use its list of file types. The rules below are ours.
+
+- The views with pictures of 32 px or more have them. The others keep the icon.
+- The list asks only for the files that the user sees. After a scroll it stops the
+  old work.
+- The picture is in the middle, whole, and never larger than the original.
+- An empty file, a folder and a disk keep their icon.
+- KDE does one file at a time, and can wait 20 s for a bad PDF file. So PDF and
+  PostScript files are last.
+- All the work with the disk is on a different thread. On the main thread, a slow
+  disk stopped the window for 7 s.
+- "Always show icons, never thumbnails" is in Options, View.
+
 ## Selection box
 
 From a screen capture of Windows Explorer in dark mode.

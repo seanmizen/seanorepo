@@ -144,7 +144,13 @@ void FileDelegate::paintPicture(QPainter *p, const QRect &r, const QModelIndex &
     p->save();
     if (file.hidden || !file.note.isEmpty())
         p->setOpacity(0.5);
-    if (const QIcon icon = file.place || !file.folder ? i.data(Qt::DecorationRole).value<QIcon>() : QIcon(); file.place && !icon.isNull()) {
+    if (const QPixmap *small = thumbnail ? thumbnail(file) : nullptr) {
+        // All of the picture, in the middle, and never larger than it is.
+        const QSizeF own = QSizeF(small->size()) / p->device()->devicePixelRatio();
+        const QSizeF size = own.width() > r.width() || own.height() > r.height() ? own.scaled(r.size(), Qt::KeepAspectRatio) : own;
+        p->setRenderHint(QPainter::SmoothPixmapTransform);
+        p->drawPixmap(QRectF(QPointF(r.x() + int((r.width() - size.width()) / 2), r.y() + int((r.height() - size.height()) / 2)), size), *small, QRectF(small->rect()));
+    } else if (const QIcon icon = file.place || !file.folder ? i.data(Qt::DecorationRole).value<QIcon>() : QIcon(); file.place && !icon.isNull()) {
         // The small icons of a theme have one dark colour, so a large one gets smaller.
         p->setRenderHint(QPainter::SmoothPixmapTransform);
         p->drawPixmap(r, icon.pixmap(QSize(64, 64).expandedTo(r.size()), p->device()->devicePixelRatio()));
@@ -369,6 +375,15 @@ FileList::FileList(QWidget *parent)
     setMouseTracking(true);
     setContextMenuPolicy(Qt::CustomContextMenu);
     usePlainStyle(this);
+    // A file that is on the screen without its picture: ask for all of them, soon.
+    m_delegate->thumbnail = [this](const FileInfo &file) -> const QPixmap * {
+        if (!m_thumbnails || look().picture < SmallestThumbnail || file.folder || file.place || !file.size)
+            return nullptr;
+        if (!thumbnailOf(file) && !m_wanted.contains(file.url) && !m_wantTimer.isActive())
+            m_wantTimer.start(50, this);
+        const Thumbnail *t = m_pictures.object(file.url); // the old one is better than none
+        return t && !t->picture.isNull() ? &t->picture : nullptr;
+    };
     // Windows starts with the newest or the largest file.
     m_header->setSectionsClickable(true);
     connect(m_header, &QHeaderView::sectionClicked, this, [this](int c) {
@@ -414,6 +429,11 @@ void FileList::rowsInserted(const QModelIndex &parent, int first, int last)
 }
 void FileList::timerEvent(QTimerEvent *e)
 {
+    if (e->timerId() == m_wantTimer.timerId()) {
+        m_wantTimer.stop();
+        wantThumbnails();
+        return;
+    }
     if (e->timerId() == m_boxTimer.timerId()) {
         // Faster, when the pointer is farther from the edge.
         auto step = [](int at, int size) { return at < 0 ? qMax(-60, at / 2 - 4) : at >= size ? qMin(60, (at - size) / 2 + 4) : 0; };
@@ -602,12 +622,67 @@ void FileList::setModel(QAbstractItemModel *model)
     connect(model, &QAbstractItemModel::rowsRemoved, this, &FileList::forgetPlaces);
     connect(model, &QAbstractItemModel::layoutChanged, this, &FileList::forgetPlaces);
     connect(model, &QAbstractItemModel::modelReset, this, &FileList::forgetPlaces);
+    connect(model, &QAbstractItemModel::modelReset, this, &FileList::forgetWanted);
     connect(model, &QAbstractItemModel::dataChanged, this, [this] {
         forgetPlaces();
         if (layout().down || layout().nameLines > 1) // a new name can need more space
             scheduleDelayedItemsLayout();
     });
     QTreeView::setModel(model);
+}
+int FileList::thumbnailPixels() const { return int(std::ceil(look().picture * devicePixelRatioF())); }
+const FileList::Thumbnail *FileList::thumbnailOf(const FileInfo &file) const
+{
+    const Thumbnail *t = m_pictures.object(file.url);
+    return t && t->modified == file.modified && t->size == file.size && t->pixels >= thumbnailPixels() ? t : nullptr;
+}
+bool FileList::hasThumbnail(const QUrl &file) const
+{
+    const Thumbnail *t = m_pictures.object(file);
+    return t && !t->picture.isNull();
+}
+void FileList::setThumbnails(bool on)
+{
+    m_thumbnails = on;
+    m_pictures.clear(); // a file that had none can have one now
+    forgetWanted();
+    viewport()->update();
+}
+void FileList::forgetWanted()
+{
+    m_wantTimer.stop();
+    if (!std::exchange(m_wanted, {}).isEmpty())
+        Q_EMIT thumbnailsWanted({}, 0);
+}
+// What the user sees now, and nothing that went out of the window.
+void FileList::wantThumbnails()
+{
+    if (!m_thumbnails || look().picture < SmallestThumbnail)
+        return;
+    QList<FileInfo> files;
+    m_wanted.clear();
+    for (auto [first, last] : cells().touched(viewport()->rect().translated(horizontalOffset(), verticalOffset())))
+        for (int row = first; row <= last; ++row)
+            if (const auto file = model()->index(row, FileTable::Name).data(FileTable::FileRole).value<FileInfo>(); !file.folder && !file.place && file.size && !thumbnailOf(file)) {
+                files.append(file);
+                m_wanted.insert(file.url, file);
+            }
+    Q_EMIT thumbnailsWanted(files, thumbnailPixels());
+}
+void FileList::addThumbnail(const QUrl &file, const QImage &picture)
+{
+    const auto it = m_wanted.constFind(file);
+    if (it == m_wanted.cend())
+        return;
+    m_pictures.insert(file, new Thumbnail{QPixmap::fromImage(picture), it->modified, it->size, thumbnailPixels()}, 1 + picture.sizeInBytes() / 1024);
+    m_wanted.erase(it);
+    viewport()->update();
+}
+void FileList::endThumbnails()
+{
+    for (const FileInfo &f : std::exchange(m_wanted, {}))
+        m_pictures.insert(f.url, new Thumbnail{{}, f.modified, f.size, thumbnailPixels()}, 1);
+    viewport()->update(); // a file that came while we waited
 }
 void FileList::changeEvent(QEvent *e)
 {

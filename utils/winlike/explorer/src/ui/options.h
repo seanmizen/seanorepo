@@ -4,6 +4,7 @@
 #include <QDialog>
 #include <QStringList>
 #include <functional>
+class QCheckBox;
 class Commands;
 class QListWidget;
 class QListWidgetItem;
@@ -21,6 +22,18 @@ public:
 private:
     QTabWidget *m_tabs;
     QList<std::function<void()>> m_keep;
+};
+
+// What the files show.
+class ViewPage : public QWidget
+{
+public:
+    ViewPage(bool thumbnails, bool network);
+    bool thumbnails() const;
+    bool network() const;
+
+private:
+    QCheckBox *m_never, *m_network;
 };
 
 // The commands of the quick access toolbar: which ones, and their order.
