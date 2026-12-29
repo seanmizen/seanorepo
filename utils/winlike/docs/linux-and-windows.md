@@ -1,0 +1,45 @@
+# Where Linux and Windows differ
+
+Parity with Windows is the first aim. This page lists the places where Linux works
+differently, and what we do there. Add a row when you find one. The measured
+details stay in `spec.md`.
+
+**Reason** is one of these:
+
+- **Linux**: the system works differently, so we cannot do the same.
+- **Choice**: we can do the same, and we chose not to.
+- **For now**: we want the same, and it is not built.
+
+## Disks
+
+| Subject | Windows | Ours | Reason |
+|---|---|---|---|
+| A disk that is not mounted | Rare. Windows gives most disks a letter at once | Pale, with "Not mounted". Open mounts it | Linux |
+| Names of disks | A label and a letter, `Data (D:)` | The label only. The system disk is "File system" | Linux |
+| Where a disk is | `D:\` | A folder, for example `/media/name/Films` | Linux |
+| Swap and start partitions | Hidden | Hidden | Same |
+| Raw devices | Not in Explorer | `/dev` opens from the address bar. This PC does not list it | Choice |
+| Disks mounted at other places, such as `/data` | Shown | Not in This PC. The folder opens as normal | For now |
+
+This PC does not list `/dev` because most entries there are not disks (terminals,
+random numbers, sound). A disk there is one long file of raw bytes, not a folder.
+The useful part of it is the disks that are not mounted, and This PC shows those.
+
+## Files
+
+| Subject | Windows | Ours | Reason |
+|---|---|---|---|
+| Hidden files | An attribute | A name that starts with a dot | Linux |
+
+## Mouse
+
+| Subject | Windows | Ours | Reason |
+|---|---|---|---|
+| Pointer when a drop does nothing | Arrow | KWin shows a forbidden sign | Linux |
+| Drop on the desktop | Moves or copies | KDE asks: move, copy or link | Linux |
+
+## Search
+
+| Subject | Windows | Ours | Reason |
+|---|---|---|---|
+| Text matches | No list of the lines | A pane below the names shows them | Choice |

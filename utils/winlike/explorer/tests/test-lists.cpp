@@ -116,6 +116,201 @@ private Q_SLOTS:
         const Cells c(ViewLayout::of(NamedLooks[look].look), 6, {859, 519}, 17, false, [](int, int) { return 60 + 17; });
         QTEST(c.item(row), "place");
     }
+    // This PC on Windows: 7 folders and 4 disks. The space is 858 x 519.
+    void sectionsOfWindows_data()
+    {
+        QTest::addColumn<int>("look");
+        QTest::addColumn<QRect>("first");  // the header of the folders
+        QTest::addColumn<QRect>("second"); // and of the disks
+        QTest::addColumn<QRect>("disk");   // the first one
+        QTest::addColumn<QPoint>("last");
+        QTest::newRow("large") << 1 << QRect(0, 6, 858, 27) << QRect(0, 153, 858, 27) << QRect(14, 181, 105, 116) << QPoint(374, 181);
+        QTest::newRow("medium") << 2 << QRect(0, 6, 858, 27) << QRect(0, 105, 858, 27) << QRect(14, 133, 74, 68) << QPoint(242, 133);
+        QTest::newRow("small") << 3 << QRect(0, 6, 858, 27) << QRect(0, 120, 858, 27) << QRect(14, 148, 308, 20) << QPoint(323, 169);
+        QTest::newRow("list") << 4 << QRect(14, 6, 96, 27) << QRect(111, 6, 171, 27) << QRect(111, 34, 122, 20) << QPoint(111, 97);
+        QTest::newRow("details") << 5 << QRect(0, 0, 612, 27) << QRect(0, 179, 612, 27) << QRect(14, 207, 598, 22) << QPoint(14, 270);
+        QTest::newRow("tiles") << 6 << QRect(0, 6, 858, 27) << QRect(0, 201, 858, 27) << QRect(14, 229, 250, 52) << QPoint(14, 285);
+        QTest::newRow("content") << 7 << QRect(0, 6, 841, 27) << QRect(0, 374, 841, 27) << QRect(14, 402, 827, 49) << QPoint(14, 546);
+    }
+    void sectionsOfWindows()
+    {
+        QFETCH(int, look);
+        const auto widths = [](int first, int) { return first < 7 ? 63 : 96; };
+        const ViewLayout layout = ViewLayout::of(NamedLooks[look].look);
+        const QSize space(NamedLooks[look].look == Looks::Details ? 612 : 858, 519);
+        const Cells c(layout, {{7, true, 69}, {4, true, 145}}, space, 17, false, widths);
+        QCOMPARE(c.count, 11);
+        QTEST(c.blocks[0].header, "first");
+        QTEST(c.blocks[1].header, "second");
+        QTEST(c.item(7), "disk");
+        QTEST(c.item(10).topLeft(), "last");
+        // A closed section has its header only, and its files have no place.
+        const Cells closed(layout, {{7, false, 69}, {4, true, 145}}, space, 17, false, widths);
+        QVERIFY(closed.item(3).isNull());
+        if (!layout.down)
+            QCOMPARE(closed.blocks[1].header.y() - closed.blocks[0].header.y(), 30);
+        // The files in a rectangle are those that a look at each one finds.
+        for (const Cells *t : {&c, &closed})
+            for (const QRect &r : {QRect(0, 0, 858, 2000), QRect(20, 40, 300, 170), QRect(300, 180, 40, 90), QRect(0, 0, 5, 5)}) {
+                QList<int> found, all;
+                for (const auto &[a, b] : t->touched(r))
+                    for (int i = a; i <= b; ++i)
+                        found << i;
+                for (int i = 0; i < 11; ++i)
+                    if (t->item(i).intersects(r))
+                        all << i;
+                QCOMPARE(found, all);
+            }
+    }
+    static QList<FileInfo> partsOfAComputer()
+    {
+        const auto folders = std::make_shared<const Section>(Section{"folders", "Folders", 1}), disks = std::make_shared<const Section>(Section{"disks", "Devices and drives", 2});
+        QList<FileInfo> out;
+        int n = 0;
+        for (const char *name : {"Data (D:)", "Videos", "System (C:)", "Desktop", "Music", "Pictures", "Backup (E:)", "Documents", "Downloads", "Home", "DVD (F:)"}) {
+            FileInfo f = file(QStringLiteral("X:\\") + QLatin1String(name), 0, true);
+            const bool disk = f.name.endsWith(u')');
+            f.section = disk ? disks : folders;
+            f.place = true;
+            f.type = disk ? "Local Disk" : "System Folder";
+            f.modified = {};
+            if (disk && !f.name.startsWith("DVD")) {
+                f.total = 1000ull << 30;
+                f.free = (n++ == 2 ? 50ull : 400ull) << 30;
+            }
+            out << f;
+        }
+        return out;
+    }
+    static QList<int> chosen(const FileList &l)
+    {
+        QList<int> out;
+        for (const QModelIndex &i : l.selectionModel()->selectedRows())
+            out << i.row();
+        std::sort(out.begin(), out.end());
+        return out;
+    }
+    void sectionsKeepTheirOrder()
+    {
+        FileTable t(&m, false, nullptr);
+        QAbstractItemModelTester tester(&t);
+        t.add(partsOfAComputer());
+        t.flush();
+        const QStringList folders{"Desktop", "Documents", "Downloads", "Home", "Music", "Pictures", "Videos"};
+        t.sort(FileTable::Name, Qt::AscendingOrder);
+        QCOMPARE(names(t), folders + QStringList({"Backup (E:)", "Data (D:)", "DVD (F:)", "System (C:)"}));
+        QCOMPARE(t.sections().size(), 2);
+        QCOMPARE(t.sections()[1].first, 7);
+        QCOMPARE(t.sections()[1].count, 4);
+        t.sort(FileTable::FreeSpace, Qt::DescendingOrder); // the folders are still first
+        QCOMPARE(names(t).mid(7), QStringList({"System (C:)", "Data (D:)", "Backup (E:)", "DVD (F:)"}));
+        t.remove({u("X:\\Data (D:)")});
+        QCOMPARE(t.sections()[1].count, 3);
+        FileTable plain(&m, false, nullptr);
+        plain.add({file("C:\\a.txt")});
+        plain.flush();
+        QVERIFY(plain.sections().isEmpty());
+    }
+    void sectionsInEachView_data()
+    {
+        QTest::addColumn<int>("look");
+        for (int i = 0; i < int(NamedLooks.size()); ++i)
+            QTest::newRow(NamedLooks[i].id) << i;
+    }
+    void sectionsInEachView()
+    {
+        QFETCH(int, look);
+        FileTable t(&m, false, nullptr);
+        FileList l(nullptr);
+        l.setModel(&t);
+        l.setColumns(Columns::standard(Columns::Set::ThisPc));
+        l.sortByColumn(FileTable::Name, Qt::AscendingOrder);
+        l.setLook(NamedLooks[look].look);
+        l.resize(858, 519);
+        l.show();
+        t.add(partsOfAComputer());
+        t.flush();
+        const QString d = qEnvironmentVariable("WINLIKE_SHOTS");
+        auto shot = [&](const char *name) {
+            const QImage i = l.grab().toImage();
+            if (!d.isEmpty())
+                i.save(QStringLiteral("%1/sections-%2-%3.png").arg(d, QLatin1String(NamedLooks[look].id), QLatin1String(name)));
+        };
+        for (int c = t.columnCount() - 1; c >= 0; --c) // only four columns
+            QCOMPARE(l.header()->isSectionHidden(c), !QList<int>({FileTable::Name, FileTable::Type, FileTable::TotalSize, FileTable::FreeSpace}).contains(c));
+        shot("open");
+        // Each file that shows is where the list finds it.
+        const QRect all = l.viewport()->rect();
+        for (int r = 0; r < t.rowCount(); ++r)
+            if (const QRect at = l.visualRect(t.index(r, 0)); all.contains(at.center()))
+                QCOMPARE(l.indexAt({at.x() + 25, at.center().y()}).row(), r);
+        // The title selects the files, and the arrow closes the section.
+        QTest::mouseClick(l.viewport(), Qt::LeftButton, {}, l.sectionRect(0).topLeft() + QPoint(40, 13));
+        QCOMPARE(chosen(l), QList<int>({0, 1, 2, 3, 4, 5, 6}));
+        QCOMPARE(l.chosenSection(), 0);
+        shot("chosen");
+        QTest::keyClick(&l, Qt::Key_Left);
+        QVERIFY(!l.isOpen(0));
+        QVERIFY(l.visualRect(t.index(3, 0)).isNull());
+        shot("closed");
+        QTest::keyClick(&l, Qt::Key_Right);
+        QVERIFY(l.isOpen(0));
+        QTest::keyClick(&l, Qt::Key_Down);
+        QCOMPARE(chosen(l), QList<int>{0});
+        QCOMPARE(l.chosenSection(), -1);
+        QTest::keyClick(&l, Qt::Key_Up);
+        QCOMPARE(l.chosenSection(), 0);
+        // Down goes through all of it: the files, and the other header.
+        for (int i = 0; i < 12 && l.chosenSection() != 1; ++i)
+            QTest::keyClick(&l, Qt::Key_Down);
+        QCOMPARE(l.chosenSection(), 1);
+        QTest::keyClick(&l, Qt::Key_Down);
+        QCOMPARE(chosen(l), QList<int>{7});
+        QTest::keyClick(&l, Qt::Key_Home);
+        QCOMPARE(chosen(l), QList<int>{0});
+        QTest::keyClick(&l, Qt::Key_End);
+        QCOMPARE(chosen(l), QList<int>{10});
+        QVERIFY(all.contains(l.visualRect(t.index(10, 0)).center()));
+        // What the user cannot see is never selected, but for a chosen header.
+        l.selectAll();
+        l.setOpen(0, false);
+        QCOMPARE(chosen(l), QList<int>({7, 8, 9, 10}));
+        l.selectAll();
+        QCOMPARE(chosen(l), QList<int>({7, 8, 9, 10}));
+        // It stays closed when a disk comes, and all is well when all go.
+        t.remove({u("X:\\DVD (F:)")});
+        QVERIFY(!l.isOpen(0));
+        l.grab();
+        t.clear();
+        l.grab();
+        QCOMPARE(l.sectionAt({40, 15}), -1);
+        QTest::keyClick(&l, Qt::Key_Down);
+        t.add({file("C:\\a.txt"), file("C:\\b.txt")}); // a normal folder again
+        t.flush();
+        l.grab();
+        l.selectNothing();
+        QTest::keyClick(&l, Qt::Key_Down); // Qt goes to the first row before it goes anywhere
+        QTest::keyClick(&l, Qt::Key_End);
+        QCOMPARE(chosen(l), QList<int>{1});
+    }
+    void arrowClosesASection()
+    {
+        FileTable t(&m, false, nullptr);
+        FileList l(nullptr);
+        l.setModel(&t);
+        l.setLook(Looks::Tiles);
+        l.resize(858, 300);
+        l.show();
+        t.add(partsOfAComputer());
+        t.flush();
+        l.grab();
+        QVERIFY(l.verticalScrollBar()->maximum() > 0);
+        QTest::mouseClick(l.viewport(), Qt::LeftButton, {}, l.sectionRect(0).topLeft() + QPoint(10, 13));
+        QVERIFY(!l.isOpen(0));
+        QVERIFY(chosen(l).isEmpty());
+        QTest::mouseDClick(l.viewport(), Qt::LeftButton, {}, l.sectionRect(0).topLeft() + QPoint(60, 13));
+        QVERIFY(l.isOpen(0));
+    }
     void nameLinesOfATile()
     {
         const QRect tile(15, 62, 250, 52);

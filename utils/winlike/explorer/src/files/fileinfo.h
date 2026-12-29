@@ -6,7 +6,16 @@
 #include <QString>
 #include <QUrl>
 #include <QVariant>
+#include <memory>
 #include <utility>
+
+// A part of a folder with its own header, "Devices and drives". The system
+// decides which ones there are, and the interface only shows them.
+struct Section {
+    QString id; // goes in settings, so it never changes
+    QString title;
+    int order = 0;
+};
 
 struct FileInfo {
     QUrl url;
@@ -18,6 +27,14 @@ struct FileInfo {
     // In UTC, because the local time costs time for each file. Invalid if the
     // system does not know.
     QDateTime modified, created, accessed;
+    std::shared_ptr<const Section> section; // null in a normal folder. All files of a folder have one, or none has
+    // An item of This PC or of Quick access. It belongs to the system, so no
+    // command moves, removes or renames it. A disk that is not mounted has no
+    // target, and Files::open() gives it.
+    bool place = false;
+    QString note; // why it does not open at once: "Not mounted". It shows below the name, and the icon is pale
+    bool ejects = false; // Files::eject() can take it out
+    quint64 total = 0, free = 0;            // the space of a disk. Total 0: this is no disk, or nobody knows yet
     // Empty until Files::describe() fills them, because that can read the file.
     QString type; // "PNG image"
     QIcon icon;

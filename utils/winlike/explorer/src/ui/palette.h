@@ -48,6 +48,9 @@ struct WindowPalette {
     QColor rowLine, rowLineHover, rowLineSelected, message;
     // The found text of a new search: first markNew, then markFade, which fades.
     QColor markNew, markFade;
+    // The header of a section: its title, the line after it, the arrow when it
+    // is open and closed, and the edge when it is chosen. The fill if it is closed too.
+    QColor sectionTitle, sectionLine, sectionArrow, sectionClosed, sectionEdge, sectionOn;
 
     static const WindowPalette &dark()
     {
@@ -58,7 +61,8 @@ struct WindowPalette {
                                      0x4d4d4d, 0x4d4d4d, 0x777777, 0x3c3c3c,
                                      0x191919, 0x171717, 0x4d4d4d, 0x333333, 0xffffff, 0x666666, 0x838383, 0x4d4d4d, 0x636363,
                                      0x626262, 0x383838, 0x777777, 0x383838, 0x333333, 0x1d1d1d,
-                                     0xdcdcdc, 0x4d4d4d, 0xadadad, 0xffffff, 0xa68c0d, 0xbca409};
+                                     0xdcdcdc, 0x4d4d4d, 0xadadad, 0xffffff, 0xa68c0d, 0xbca409,
+                                     0xffffff, 0x2b2b2b, 0x595959, 0x8f8f8f, 0x626262, 0x626262};
         return p;
     }
     static const WindowPalette &light()
@@ -70,7 +74,8 @@ struct WindowPalette {
                                      0xe5f3ff, 0xe5f3ff, 0xcce8ff, 0x99d1ff,
                                      0xffffff, 0xf0f0f0, 0xcdcdcd, 0xffffff, 0x1e395b, 0xcbe8f6, 0x26a0da, 0xe5f3ff, 0x99d1ff,
                                      0xcde8ff, 0xcde8ff, 0xcce8ff, 0x99d1ff, 0xd9d9d9, 0xd9d9d9,
-                                     0xdcdcdc, 0xc6d4e0, 0x84bcea, 0x6d6d6d, 0xffe566, 0xffe74c};
+                                     0xdcdcdc, 0xc6d4e0, 0x84bcea, 0x6d6d6d, 0xffe566, 0xffe74c,
+                                     0x1e3287, 0xe5e5e5, 0x828282, 0xa3a8ac, 0x99d1ff, 0xcce8ff};
         return p;
     }
 };

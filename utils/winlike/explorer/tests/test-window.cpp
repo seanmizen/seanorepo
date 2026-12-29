@@ -167,7 +167,7 @@ private Q_SLOTS:
         w->view()->selectAll();
         w->view()->open(Location::thisPc());
         QTRY_COMPARE(w->view()->url(), Location::thisPc());
-        QCOMPARE(w->view()->count(), m_files.places().size());
+        QCOMPARE(w->view()->count(), m_files.computer().size());
         for (const char *id : {"copy", "delete", "deletePermanently", "paste", "newFolder", "up"})
             QVERIFY2(!w->commands()->isEnabled(QString::fromLatin1(id)), id);
     }

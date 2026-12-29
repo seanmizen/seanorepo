@@ -144,7 +144,8 @@ and to be checked before we call the list complete.
 | Navigation pane: pin, unpin, change the order | Done |
 | Navigation pane: options | Planned |
 | This PC: folders | Done |
-| This PC: drives with a free space bar | Planned |
+| This PC: drives with a free space bar, sections, all eight views | Done |
+| This PC: disks that are not mounted, eject | Done |
 | Status bar: number of items, selection, size | Done |
 | Status bar: Details button | Done |
 | Status bar: Large icons button | Done |

@@ -44,7 +44,9 @@ public:
     QPixmap dragPicture; // of the last drag
     QPoint dragHotSpot;
 
-    QList<Crumb> places() const override;
+    QList<FileInfo> computer() const override;
+    void refreshComputer() override { calls << QStringLiteral("refresh the disks"); }
+    QHash<QUrl, std::pair<quint64, quint64>> space; // of a disk: all, and free
     QList<QUrl> defaultPins() const override;
     QString shownPath(const QUrl &url) const override { return Location::shownName(toText(url)); }
     QUrl parentOf(const QUrl &url) const override;
@@ -60,6 +62,7 @@ public:
     bool canSearchText(const QUrl &folder) const override { return textSearch && !isRemote(folder); }
     Task *searchText(const TextQuery &query, QObject *owner) override;
     Task *open(const FileInfo &file, QWidget *owner) override;
+    Task *eject(const FileInfo &disk, QWidget *owner) override;
     bool canOpenTerminal(const QUrl &) const override { return true; }
     Task *openTerminal(const QUrl &folder, QWidget *owner) override;
     QList<QAction *> openWithEntries(const QList<FileInfo> &files, QWidget *window, QObject *owner) override;

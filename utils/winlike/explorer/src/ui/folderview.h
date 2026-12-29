@@ -3,6 +3,7 @@
 // This class knows nothing about the window. The window holds a list of folder
 // views and shows one of them. A tab, when we add tabs, is one FolderView.
 #pragma once
+#include <array>
 #include "drop.h"
 #include "filelist.h"
 #include "files.h"
@@ -17,7 +18,6 @@ class QSplitter;
 class QTimer;
 class Search;
 class TextPane;
-class QListWidget;
 class QModelIndex;
 class QStackedWidget;
 
@@ -28,13 +28,14 @@ public:
     explicit FolderView(Files *files, QWidget *parent = nullptr);
     ~FolderView() override;
 
-    // How the files show. Each kind of place remembers its own view, and This PC
-    // gets one more line here.
-    enum class Kind { Folder, Results };
-    Kind kind() const { return isSearch() ? Kind::Results : Kind::Folder; }
+    // Each kind of place has its own list, with its own view, columns and order.
+    enum class Kind { Folder, Results, ThisPc, QuickAccess };
+    static constexpr std::array Kinds{Kind::Folder, Kind::Results, Kind::ThisPc, Kind::QuickAccess};
+    Kind kind() const;
+    FileList *list(Kind kind) const { return m_lists[size_t(kind)]; }
     Look look() const { return look(kind()); }
-    Look look(Kind kind) const { return (kind == Kind::Results ? m_found : m_list)->look(); }
-    void setLook(Kind kind, Look look) { (kind == Kind::Results ? m_found : m_list)->setLook(look); }
+    Look look(Kind kind) const { return list(kind)->look(); }
+    void setLook(Kind kind, Look look) { list(kind)->setLook(look); }
 
     QUrl url() const { return m_url; }
     QString title() const;
@@ -76,15 +77,15 @@ public:
     void paste();
     void remove(bool permanently);
     void properties();
+    void eject();
 
     bool showsHidden() const;
     void setShowsHidden(bool on);
     bool showsExtensions() const { return m_extensions; }
     void setShowsExtensions(bool on);
     void setPalette10(const WindowPalette &p);
-    FileList *folderList() const { return m_list; }
     FileList *resultsList() const { return m_found; }
-    FileList *list() const { return isSearch() ? m_found : m_list; }
+    FileList *list() const { return list(kind()); }
 
 Q_SIGNALS:
     void locationChanged();
@@ -113,7 +114,7 @@ private:
     void activate(const QModelIndex &index);
     void openItem(const FileInfo &file);
     void openFile(const FileInfo &file);
-    const FileTable *shown() const { return isSearch() ? m_names : m_table; }
+    FileTable *shown() const { return m_tables[size_t(kind())]; }
     Files *m_files;
     QPointer<Watch> m_watch; // null in This PC and in Network
     QPointer<Task> m_look;
@@ -130,7 +131,9 @@ private:
     QPoint m_topAt;
     QStackedWidget *m_stack;
     FileList *m_list;
-    QListWidget *m_places; // This PC
+    std::array<FileTable *, Kinds.size()> m_tables;
+    std::array<FileList *, Kinds.size()> m_lists;
+    void showList(); // of this kind
     QSplitter *m_split;
     QTimer *m_delay;
     Search *m_search;

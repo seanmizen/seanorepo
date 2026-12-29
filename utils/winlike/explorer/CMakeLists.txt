@@ -15,6 +15,7 @@ add_compile_options(-Wall -Wextra -Wpedantic)
 # Dolphin libraries, because they do not promise a stable interface.
 find_package(Qt6 6.8 REQUIRED COMPONENTS Widgets Test)
 find_package(KF6KIO 6.13 REQUIRED)
+find_package(KF6Solid 6.13 REQUIRED)
 find_package(KF6WindowSystem 6.13 REQUIRED)
 
 # Three parts (.claude/rules/winlike.md). The first two link Qt only, so a KDE
@@ -31,10 +32,10 @@ target_include_directories(explorer-ui PUBLIC src/ui)
 target_link_libraries(explorer-ui PUBLIC explorer-files Qt6::Widgets)
 
 add_library(explorer-kde STATIC
-  src/kde/guard.cpp src/kde/jobs.cpp src/kde/kdefiles.cpp src/kde/links.cpp src/kde/paths.cpp src/kde/places.cpp src/kde/ripgrep.cpp src/kde/shadow.cpp)
+  src/kde/disks.cpp src/kde/guard.cpp src/kde/jobs.cpp src/kde/kdefiles.cpp src/kde/links.cpp src/kde/paths.cpp src/kde/places.cpp src/kde/ripgrep.cpp src/kde/shadow.cpp)
 target_include_directories(explorer-kde PUBLIC src/kde)
 target_link_libraries(explorer-kde PUBLIC explorer-files
-  PRIVATE Qt6::Widgets KF6::KIOCore KF6::KIOGui KF6::KIOWidgets KF6::KIOFileWidgets KF6::WindowSystem)
+  PRIVATE Qt6::Widgets KF6::KIOCore KF6::KIOGui KF6::KIOWidgets KF6::KIOFileWidgets KF6::Solid KF6::WindowSystem)
 
 add_executable(sexplorer src/main.cpp)
 target_link_libraries(sexplorer PRIVATE explorer-ui explorer-kde)
@@ -46,7 +47,7 @@ install(FILES data/sexplorer.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hico
 
 enable_testing()
 # The user interface with the real files of KDE, and KDE alone.
-foreach(t addressbar search window kde hostile)
+foreach(t addressbar search window kde hostile disks)
   add_executable(test-${t} tests/test-${t}.cpp)
   target_link_libraries(test-${t} PRIVATE explorer-ui explorer-kde Qt6::Test)
 endforeach()
@@ -72,7 +73,7 @@ target_link_libraries(test-freeze-memory PRIVATE explorer-ui Qt6::Test)
 add_executable(test-boundary tests/test-boundary.cpp)
 target_compile_definitions(test-boundary PRIVATE SOURCES="${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(test-boundary PRIVATE Qt6::Test)
-foreach(t addressbar search window kde hostile memory lists boundary freeze freeze-memory places)
+foreach(t addressbar search window kde hostile disks memory lists boundary freeze freeze-memory places)
   add_test(NAME ${t} COMMAND test-${t})
   set_tests_properties(${t} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endforeach()

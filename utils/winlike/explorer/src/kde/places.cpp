@@ -37,10 +37,29 @@ Places::~Places()
     m_link->places = nullptr;
 }
 
-QList<Crumb> Places::all()
+static bool isNetwork(const QByteArray &type)
+{
+    static const QSet<QByteArray> all{"nfs", "nfs4", "cifs", "smb3", "smbfs"};
+    return all.contains(type);
+}
+QList<Places::Item> Places::items()
 {
     start();
     return known();
+}
+QList<Crumb> Places::all()
+{
+    QList<Crumb> out;
+    for (const Item &i : items())
+        out.append(i.crumb);
+    return out;
+}
+void Places::askSpace()
+{
+    start();
+    for (Place &p : m_places)
+        if (p.isDisk() && !p.asking)
+            ask(p);
 }
 void Places::start()
 {
@@ -60,12 +79,11 @@ void Places::start()
         if (path != QLatin1String("/"))
             m_places.append({path, QFileInfo(path).fileName(), {}});
     m_places.append({QStringLiteral("/"), QStringLiteral("File system"), {}, State::Yes});
-    for (const Place &p : std::as_const(m_places))
-        if (p.state == State::Asked)
-            ask(p);
+    for (Place &p : m_places)
+        ask(p);
     readMounts();
 
-    const qsizetype asked = std::count_if(m_places.cbegin(), m_places.cend(), [](const Place &p) { return p.state == State::Asked; });
+    const qsizetype asked = std::count_if(m_places.cbegin(), m_places.cend(), [](const Place &p) { return p.asking; });
     QList<Answer> answers;
     {
         const QDeadlineTimer end(FirstWait);
@@ -83,13 +101,24 @@ void Places::start()
 }
 
 // Runs in its own thread. It must not touch this object.
-void Places::ask(const Place &p)
+void Places::ask(Place &p)
 {
-    std::thread([link = m_link, path = p.path, name = p.name, mount = p.mount] {
-        Answer a{path, name, mount, QFileInfo(path).isDir(), false, {}};
-        if (a.yes && !mount.isEmpty()) {
+    p.asking = true;
+    std::thread([link = m_link, path = p.path, name = p.name, mount = p.mount, disk = p.isDisk()] {
+        Answer a;
+        a.path = path;
+        a.name = name;
+        a.mount = mount;
+        a.yes = QFileInfo(path).isDir();
+        if (a.yes && disk) {
             const QStorageInfo v(path);
-            a.yes = v.isValid() && v.isReady() && v.bytesTotal() > 0;
+            a.total = quint64(qMax(qint64(0), v.bytesTotal()));
+            a.free = quint64(qMax(qint64(0), v.bytesAvailable()));
+            if (mount.isEmpty()) {
+                link->give(a);
+                return;
+            }
+            a.yes = v.isValid() && v.isReady() && a.total > 0;
             if (const QString label = v.displayName(); a.yes && label != v.rootPath())
                 a.name = label;
         }
@@ -104,7 +133,7 @@ void Places::learn(const QString &folder)
     m_learning.insert(folder);
     if (m_goesTo.size() > 500)
         m_goesTo.clear();
-    std::thread([link = m_link, folder] { link->give({folder, {}, {}, false, true, QFileInfo(folder).canonicalFilePath()}); }).detach();
+    std::thread([link = m_link, folder] { link->give({.path = folder, .name = {}, .mount = {}, .link = true, .goesTo = QFileInfo(folder).canonicalFilePath()}); }).detach();
 }
 void Places::take()
 {
@@ -127,23 +156,31 @@ void Places::use(const QList<Answer> &answers)
         }
         // The answer of a drive that is gone fits no place.
         for (Place &p : m_places)
-            if (p.path == a.path && p.mount == a.mount && p.state == State::Asked) {
-                p.name = a.name;
-                p.state = a.yes ? State::Yes : State::No;
+            if (p.path == a.path && p.mount == a.mount) {
+                p.asking = false;
+                if (a.yes) {
+                    p.total = a.total;
+                    p.free = a.free;
+                }
+                if (p.state == State::Asked) {
+                    p.name = a.name;
+                    p.state = a.yes ? State::Yes : State::No;
+                }
             }
     }
 }
-QList<Crumb> Places::known() const
+QList<Places::Item> Places::known() const
 {
-    QList<Crumb> out;
+    QList<Item> out;
     for (const Place &p : m_places)
         if (p.state == State::Yes || (p.state == State::Asked && p.mount.isEmpty()))
-            out.append({p.name, Location::normal(QUrl::fromLocalFile(p.path))});
+            out.append({p.path, {p.name, Location::normal(QUrl::fromLocalFile(p.path))},
+                        !p.isDisk() ? Kind::Folder : isNetwork(m_types.value(p.path)) ? Kind::NetworkDisk : Kind::Disk, p.total, p.free});
     return out;
 }
 void Places::tellIfChanged()
 {
-    if (const QList<Crumb> now = known(); now != m_told) {
+    if (const QList<Item> now = known(); now != m_told) {
         m_told = now;
         Q_EMIT changed();
     }
@@ -205,8 +242,7 @@ void Places::readMounts()
 bool Places::isOnNetwork(const QString &folder)
 {
     start();
-    static const QSet<QByteArray> network{"nfs", "nfs4", "cifs", "smb3", "smbfs"};
-    return network.contains(m_types.value(mountOf(folder)));
+    return isNetwork(m_types.value(mountOf(folder)));
 }
 QString Places::mountOf(const QString &folder)
 {

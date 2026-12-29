@@ -68,7 +68,10 @@ QString FileTable::text(const Row &r, int column) const
     switch (column) {
     case Name: return f.label;
     case Modified: return dateText(f.modified);
-    case Type: return f.folder ? QStringLiteral("File folder") : described(r).type;
+    case Type:
+        if (!f.note.isEmpty())
+            return QStringLiteral("%1 (%2)").arg(f.type, f.note.toLower()); // "Local Disk (not mounted)"
+        return f.folder && !f.place ? QStringLiteral("File folder") : described(r).type;
     // Windows shows whole kilobytes, rounded up, and no size for a folder.
     case Size: return f.folder ? QString() : QStringLiteral("%L1 KB").arg((f.size + 1023) / 1024);
     case Folder: {
@@ -88,6 +91,8 @@ QString FileTable::text(const Row &r, int column) const
     }
     case LinkTarget: return described(r).linkTo;
     case Owner: return described(r).owner;
+    case TotalSize: return f.total ? sizeText(f.total) : QString();
+    case FreeSpace: return f.total ? sizeText(f.free) : QString();
     default: return {};
     }
 }
@@ -113,10 +118,12 @@ void FileTable::makeKey(Row &r) const
     case Created: r.number = number(f.created); return;
     case Accessed: r.number = number(f.accessed); return;
     case Size: r.number = f.folder ? 0 : qint64(f.size); return;
+    case TotalSize: r.number = qint64(f.total); return;
+    case FreeSpace: r.number = qint64(f.free); return;
     default: break;
     }
     // The type comes from the name, as in Windows. To read 40,000 files is slow.
-    const QString t = m_column == Type ? (f.folder ? QString() : m_source->typeFromName(f)) : text(r, m_column);
+    const QString t = m_column == Type ? (f.place ? f.type : f.folder ? QString() : m_source->typeFromName(f)) : text(r, m_column);
     auto it = m_keys.constFind(t);
     if (it == m_keys.constEnd())
         it = m_keys.insert(t, Location::nameKey(t));
@@ -127,6 +134,9 @@ void FileTable::makeKey(Row &r) const
 bool FileTable::before(const Row *a, const Row *b) const
 {
     const bool up = m_order == Qt::AscendingOrder;
+    // The sections keep their places in each order.
+    if (a->file.section && b->file.section && a->file.section->order != b->file.section->order)
+        return a->file.section->order < b->file.section->order;
     if (a->file.folder != b->file.folder)
         return a->file.folder == (up || m_column == Type);
     int c = a->number < b->number ? -1 : a->number > b->number;
@@ -223,6 +233,19 @@ void FileTable::setShowsHidden(bool on)
             rows.append(r.get());
     on ? show(rows) : hide(QSet<const Row *>(rows.begin(), rows.end()));
 }
+QList<FileTable::Part> FileTable::sections() const
+{
+    QList<Part> out;
+    if (m_shown.isEmpty() || !m_shown.first()->file.section)
+        return out;
+    for (int row = 0; row < m_shown.size(); ++row) {
+        const auto &s = m_shown[row]->file.section;
+        if (out.isEmpty() || (s && s->order != out.last().section->order))
+            out.append({s, row, 0});
+        ++out.last().count;
+    }
+    return out;
+}
 QStringList FileTable::names()
 {
     flush();
@@ -244,6 +267,31 @@ void FileTable::clear()
     m_all.clear();
     m_keys.clear();
     endResetModel();
+}
+void FileTable::set(const QList<FileInfo> &files)
+{
+    flush();
+    QHash<QUrl, FileInfo> now;
+    for (const FileInfo &f : files)
+        now.insert(f.url, f);
+    QList<QUrl> gone;
+    QList<std::pair<QUrl, FileInfo>> stay;
+    for (const auto &r : m_all) {
+        if (const auto it = now.constFind(r->file.url); it == now.constEnd()) {
+            gone.append(r->file.url);
+        } else {
+            stay.append({it.key(), *it});
+            now.erase(it);
+        }
+    }
+    remove(gone);
+    change(stay);
+    QList<FileInfo> added;
+    for (const FileInfo &f : files) // in their order
+        if (now.contains(f.url))
+            added.append(f);
+    m_new.append(added);
+    flush();
 }
 void FileTable::add(const QList<FileInfo> &files)
 {

@@ -185,7 +185,25 @@ void MemoryFiles::disk(const char *call) const
         QThread::msleep(slowDisk);
     }
 }
-QList<Crumb> MemoryFiles::places() const { return m_places; }
+QList<FileInfo> MemoryFiles::computer() const
+{
+    static const auto folders = std::make_shared<const Section>(Section{QStringLiteral("folders"), QStringLiteral("Folders"), 1}),
+                      disks = std::make_shared<const Section>(Section{QStringLiteral("disks"), QStringLiteral("Devices and drives"), 2});
+    QList<FileInfo> out;
+    for (const Crumb &c : m_places) {
+        FileInfo f;
+        f.url = f.target = c.url;
+        f.name = c.name;
+        f.label = Location::shownName(c.name);
+        f.folder = f.place = true;
+        const bool disk = c.name.contains(QStringLiteral(":)"));
+        f.section = disk ? disks : folders;
+        f.type = disk ? QStringLiteral("Local Disk") : QStringLiteral("System Folder");
+        std::tie(f.total, f.free) = space.value(c.url);
+        out.append(f);
+    }
+    return out;
+}
 void MemoryFiles::setPlaces(const QList<Crumb> &places)
 {
     m_places = places;
@@ -403,6 +421,11 @@ Task *MemoryFiles::open(const FileInfo &file, QWidget *owner)
 Task *MemoryFiles::openTerminal(const QUrl &folder, QWidget *owner)
 {
     calls << QStringLiteral("terminal ") + pathOf(folder);
+    return change(owner, [] { return QList<FileInfo>(); });
+}
+Task *MemoryFiles::eject(const FileInfo &disk, QWidget *owner)
+{
+    calls << QStringLiteral("eject ") + disk.name;
     return change(owner, [] { return QList<FileInfo>(); });
 }
 QList<QAction *> MemoryFiles::openWithEntries(const QList<FileInfo> &, QWidget *, QObject *owner)

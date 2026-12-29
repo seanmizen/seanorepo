@@ -1,4 +1,5 @@
 #include "kdefiles.h"
+#include "disks.h"
 #include "guard.h"
 #include "jobs.h"
 #include "links.h"
@@ -101,7 +102,9 @@ static void startSoon(KJob *job)
 KdeFiles::KdeFiles(QObject *parent)
     : Files(parent)
     , m_places(new Places(this))
+    , m_disks(new Disks(this))
 {
+    connect(m_disks, &Disks::changed, this, &Files::placesChanged);
     connect(m_places, &Places::changed, this, &Files::placesChanged);
     connect(QApplication::clipboard(), &QClipboard::dataChanged, this, &Files::clipboardChanged);
     connect(KIO::FileUndoManager::self(), &KIO::FileUndoManager::undoAvailable, this, &Files::undoChanged);
@@ -195,8 +198,35 @@ void KdeFiles::describe(FileInfo &file) const
             file.attributes += QChar(letter);
 }
 
+namespace {
+class DiskTask : public Task
+{
+public:
+    DiskTask(Disks *disks, int number, bool mount, QObject *owner)
+        : Task(owner)
+    {
+        connect(disks, &Disks::answered, this, [this, number, mount](int n, Disks::Answer a, const QString &path, const QString &error) {
+            if (n != number)
+                return;
+            if (mount && a == Disks::Answer::Good) {
+                FileInfo f;
+                f.url = f.target = Location::normal(QUrl::fromLocalFile(path));
+                f.folder = true;
+                Q_EMIT found({f});
+            }
+            finish(a == Disks::Answer::Good ? End::Good : a == Disks::Answer::Cancelled ? End::Cancelled : End::Failed, error);
+        });
+    }
+
+protected:
+    void stop() override {} // the system does it to the end
+};
+}
+Task *KdeFiles::eject(const FileInfo &disk, QWidget *owner) { return new DiskTask(m_disks, m_disks->eject(disk.own.toString()), false, owner); }
 Task *KdeFiles::open(const FileInfo &file, QWidget *owner)
 {
+    if (file.place && file.target.isEmpty())
+        return new DiskTask(m_disks, m_disks->mount(file.own.toString()), true, owner);
     if (const QString why = problemOf(file.url); !why.isEmpty())
         return new RefusedTask(why, owner);
     // KDE and the programs would wait for a pipe, or read a device without an end.

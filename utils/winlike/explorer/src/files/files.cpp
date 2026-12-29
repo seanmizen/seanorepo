@@ -28,6 +28,14 @@ static const QList<Crumb> &virtualPlaces()
     return all;
 }
 
+QList<Crumb> Files::places() const
+{
+    QList<Crumb> out;
+    for (const FileInfo &f : computer())
+        if (!f.target.isEmpty())
+            out.append({f.name, f.target});
+    return out;
+}
 QList<Crumb> Files::crumbs(const QUrl &input) const
 {
     const QUrl url = Location::normal(input);
