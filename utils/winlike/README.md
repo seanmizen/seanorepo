@@ -17,6 +17,10 @@ Explorer and the menu style exist. There are no themes yet.
 3. **Other people do the dangerous work.** We write no file operations. KIO
    (KDE) copies, moves and deletes. Debian updates it.
 4. **No Microsoft files.** We measure. We do not copy.
+5. **File access is apart from the interface.** The Explorer must be able to
+   move to Windows. Its interface uses Qt only. All file work goes through one
+   interface, with one implementation for each system. The full rule is in
+   [`.claude/rules/winlike.md`](../../.claude/rules/winlike.md).
 
 ## Use it
 
