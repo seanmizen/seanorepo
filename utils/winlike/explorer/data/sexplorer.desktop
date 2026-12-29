@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=sean's explorer
+GenericName=File Explorer
+Comment=Open and organise files and folders
+Keywords=File Explorer;file manager;files;folders;explorer;windows;winlike;
+Exec=sexplorer %u
+Icon=sexplorer
+Terminal=false
+Categories=Qt;KDE;System;FileTools;FileManager;
+MimeType=inode/directory;
+StartupWMClass=sexplorer

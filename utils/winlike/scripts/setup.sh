@@ -144,6 +144,8 @@ setting kwinrc org.kde.kdecoration2 BorderSize Tiny
 # Left: the icon with the window menu. Right: minimise, maximise, close.
 setting kwinrc org.kde.kdecoration2 ButtonsOnLeft M
 setting kwinrc org.kde.kdecoration2 ButtonsOnRight IAX
+# The Explorer had a different name before.
+while read -r line; do changed "$line"; done < <(bash "$HERE/rename-explorer.sh")
 # The Start key needs no setting. Plasma opens the launcher with it, and the
 # launcher has the focus in its search field.
 

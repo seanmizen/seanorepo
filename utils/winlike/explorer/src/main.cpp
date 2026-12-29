@@ -1,4 +1,4 @@
-// winlike-explorer [--light | --dark] [FOLDER]
+// sexplorer [--light | --dark] [FOLDER]
 #include "kdefiles.h"
 #include "mainwindow.h"
 #include <QApplication>
@@ -8,12 +8,12 @@
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
-    app.setOrganizationName(QStringLiteral("winlike"));
-    app.setApplicationName(QStringLiteral("explorer"));
-    app.setApplicationDisplayName(QStringLiteral("File Explorer"));
+    app.setOrganizationName(QStringLiteral("sexplorer"));
+    app.setApplicationName(QStringLiteral("sexplorer"));
+    app.setApplicationDisplayName(QStringLiteral("sean's explorer"));
     // The taskbar finds the icon and the pinned entry with this name.
-    app.setDesktopFileName(QStringLiteral("winlike-explorer"));
-    app.setWindowIcon(QIcon::fromTheme(QStringLiteral("winlike-explorer")));
+    app.setDesktopFileName(QStringLiteral("sexplorer"));
+    app.setWindowIcon(QIcon::fromTheme(QStringLiteral("sexplorer")));
     QFont f(QStringList{QStringLiteral("Segoe UI"), QStringLiteral("Selawik"), QStringLiteral("Open Sans")});
     f.setPixelSize(12);
     app.setFont(f);
