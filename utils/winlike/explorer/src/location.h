@@ -27,4 +27,7 @@ QString toText(const QUrl &url);
 // relative to `current`. Gives an invalid URL if it does not understand.
 QUrl fromText(const QString &text, const QUrl &current);
 QUrl normal(const QUrl &url);
+// The order of names everywhere in the app: "File 2" before "File 10", in each
+// language. Less than 0 if a is first.
+int compareNames(const QString &a, const QString &b);
 }

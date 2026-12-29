@@ -15,7 +15,7 @@
 #   vm.sh push SRC DEST  copy a directory into the VM, over the files in DEST
 #   vm.sh autologin      after setup.sh: log in with no password at each start
 #   vm.sh explorer       build ../../explorer in the VM and run its tests
-#   vm.sh demo [FOLDER]  open the address bar demo on the desktop of the VM
+#   vm.sh demo [FOLDER]  open the Explorer on the desktop of the VM
 #   vm.sh shot FILE      save a screenshot of the VM as a PNG
 #   vm.sh keys CODE...   send keyboard scan codes (hexadecimal) to the VM
 #
@@ -156,7 +156,7 @@ case "${1:-}" in
     autologin) autologin ;;
     explorer) explorer ;;
     demo) vm_ssh "export XDG_RUNTIME_DIR=/run/user/\$(id -u) WAYLAND_DISPLAY=wayland-0 QT_QPA_PLATFORM=wayland
-        setsid nohup winlike-explorer/build/addressbar-demo ${2:-Documents} > /dev/null 2>&1 < /dev/null &" ;;
+        setsid nohup winlike-explorer/build/winlike-explorer ${2:-Documents} > /dev/null 2>&1 < /dev/null &" ;;
     shot)
         [ $# -eq 2 ] || die "usage: vm.sh shot FILE"
         vbox controlvm "$VM" screenshotpng "$(wslpath -w "$DIR")\\shot.png"

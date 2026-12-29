@@ -123,8 +123,9 @@ The menu is light in dark mode too. We copy that.
 
 ## Not measured yet
 
-Ribbon buttons, the maximised window, the inactive window, row hover in light
-mode, scroll bar states, and other scaling values.
+The sort order of folders when the user reverses the date, type or size column,
+ribbon buttons, the maximised window, the inactive window, row hover in light
+mode (we use `#e5f3ff`, the hover colour of the address bar), scroll bar states, and other scaling values.
 
 ## How close the address row is
 

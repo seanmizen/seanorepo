@@ -18,16 +18,14 @@ public:
     AddressBar *bar() const { return m_bar; }
     QLineEdit *search() const { return m_search; }
     QRect dividerRect() const;
-    void setUrl(const QUrl &url); // the folder is open: a new step in the history
+    // The row holds no history. Each folder view has its own, so that tabs work.
+    void setState(const QUrl &url, const QList<QUrl> &steps, int at);
     void setPalette10(const Palette &p);
-
-public Q_SLOTS:
-    void back() { go(m_at - 1); }
-    void forward() { go(m_at + 1); }
-    void up();
 
 Q_SIGNALS:
     void navigate(const QUrl &url);
+    void step(int index); // Back, Forward and the Recent menu
+    void up();
     void searchChanged(const QString &text);
 
 protected:
@@ -39,7 +37,6 @@ protected:
     void leaveEvent(QEvent *) override;
 
 private:
-    void go(int step);
     int buttonAt(QPoint p) const;
     bool enabled(int button) const;
     QRect searchRect() const;

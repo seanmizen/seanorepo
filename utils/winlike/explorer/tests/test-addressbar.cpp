@@ -24,12 +24,13 @@ class TestAddressBar : public QObject
             out << x.name;
         return out;
     }
+    static void go(AddressRow *r, const QUrl &url) { r->setState(url, {url}, 0); }
     std::unique_ptr<AddressRow> row(const QString &path, int width = 1084)
     {
         auto r = std::make_unique<AddressRow>();
         r->resize(width, AddressRow::Height);
         r->show();
-        r->setUrl(u(path));
+        go(r.get(), u(path));
         return r;
     }
 
@@ -214,7 +215,7 @@ private Q_SLOTS:
     void f4OpensHistoryWithoutSelection()
     {
         auto r = row(m_docs);
-        r->setUrl(u("/etc"));
+        go(r.get(), u("/etc"));
         r->bar()->openHistory();
         QVERIFY(r->bar()->isEditing());
         QVERIFY(!r->bar()->lineEdit()->hasSelectedText());
@@ -263,18 +264,6 @@ private Q_SLOTS:
         QVERIFY(r->bar()->shownName(int(r->bar()->crumbs().size()) - 1).endsWith(QChar(0x2026)));
     }
 
-    void backForwardUp()
-    {
-        auto r = row("/etc");
-        connect(r.get(), &AddressRow::navigate, r.get(), &AddressRow::setUrl);
-        r->setUrl(u(m_docs));
-        r->back();
-        QCOMPARE(r->bar()->url(), u("/etc"));
-        r->forward();
-        QCOMPARE(r->bar()->url(), u(m_docs));
-        r->up();
-        QCOMPARE(r->bar()->url(), Location::thisPc());
-    }
     void dividerChangesSearchWidth()
     {
         auto r = row("/etc");
