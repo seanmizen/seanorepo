@@ -1,4 +1,5 @@
 #include "links.h"
+#include "guard.h"
 #include "jobs.h"
 #include "kdefiles.h"
 #include <KCompositeJob>
@@ -20,7 +21,8 @@ static const QString PlacesFormat = QStringLiteral("application/x-sexplorer-plac
 QUrl placeInLink(const QUrl &file)
 {
     const QString path = file.toLocalFile();
-    if (!path.endsWith(QLatin1String(".desktop")))
+    // KDE opens it on this thread, so it must be a small, normal file.
+    if (!path.endsWith(QLatin1String(".desktop")) || !Guard::isFile(path, 64 * 1024))
         return {};
     const QUrl url(KDesktopFile(path).readUrl());
     return Location::isVirtual(url) ? url : QUrl();
@@ -118,6 +120,9 @@ private:
 
 Task *KdeFiles::makeLinks(const QList<QUrl> &places, const QUrl &folder, QWidget *owner)
 {
+    for (const QUrl &u : places + QList<QUrl>{folder})
+        if (const QString why = problemOf(u); !why.isEmpty())
+            return new RefusedTask(why, owner);
     QList<Crumb> all;
     for (const QUrl &u : places)
         all.append({crumbs(u).last().name, u});
@@ -132,7 +137,7 @@ QMimeData *KdeFiles::dragData(const QList<QUrl> &places)
     auto *data = new QMimeData;
     QList<QUrl> folders;
     for (const QUrl &u : places)
-        if (!Location::isVirtual(u))
+        if (!Location::isVirtual(u) && Guard::nameProblem(u).isEmpty())
             folders.append(u);
     if (!folders.isEmpty()) // other programs know no virtual places
         KUrlMimeData::setUrls(folders, folders, data);

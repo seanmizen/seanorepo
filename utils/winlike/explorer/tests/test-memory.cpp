@@ -19,6 +19,11 @@
 #include <QAccessible>
 #include <QApplication>
 #include <QClipboard>
+#include <QCompleter>
+#include <QHelpEvent>
+#include <QStyledItemDelegate>
+#include <QTextDocumentFragment>
+#include <QToolTip>
 #include <QDropEvent>
 #include <QElapsedTimer>
 #include <QHeaderView>
@@ -1606,6 +1611,97 @@ private Q_SLOTS:
         QTest::qWait(50);
         QCOMPARE(parts, 3);
         QCOMPARE(ends, 0);
+    }
+    void shownNames()
+    {
+        auto same = [](const QString &t) { QCOMPARE(Location::shownName(t), t); };
+        same("a b.txt");
+        same(QString::fromUtf8("é 日本 العربية می‌خواهم 👨‍👩‍👧 ❤️.jpg")); // the joiners are a part of these
+        QCOMPARE(Location::shownName(QString::fromUtf8("a\u202eb\u200fc\u200dd\u00ade")), QString("a[U+202E]b[U+200F]c[U+200D]d[U+00AD]e"));
+        QCOMPARE(Location::shownName("a\nb\tc\x7f"), QString("a[U+000A]b[U+0009]c[U+007F]"));
+        QCOMPARE(Location::shownText("a\nb\x1b"), QString("a\nb[U+001B]"));
+        QCOMPARE(Location::shownName(Location::shownName("a\nb")), Location::shownName("a\nb"));
+        QCOMPARE(Location::shownName(QString::fromUcs4(U"\U000e0041x")), QString("[U+E0041]x"));
+    }
+    void namesAreNeverHtml()
+    {
+        const QString html = "<b>bill<i>x and a very long name after it, so that it does not fit.pdf", turned = QString("a") + QChar(0x202e) + "fdp.exe",
+                      folder = QString("n & <u>") + QChar(0x202e) + "x";
+        m->put("D:\\t\\" + html, "needle");
+        m->put("D:\\t\\" + turned);
+        m->put("D:\\t\\" + folder + "\\in.txt", "needle");
+        auto w = open("D:\\t");
+        FolderView *v = w->view();
+        QTRY_COMPARE(v->count(), 3);
+        QVERIFY(names(v).contains("a[U+202E]fdp.exe"));
+        QVERIFY(names(v).contains("n & <u>[U+202E]x"));
+        const int row = int(names(v).indexOf(html));
+        v->list()->header()->resizeSection(0, 80);
+        for (const auto look : {FileList::Look::Details, FileList::Look::LargeIcons}) {
+            v->list()->setLook(look);
+            QToolTip::hideText();
+            const QModelIndex i = v->list()->model()->index(row, 0);
+            const QPoint at = v->list()->visualRect(i).center();
+            QHelpEvent help(QEvent::ToolTip, at, v->list()->viewport()->mapToGlobal(at));
+            QApplication::sendEvent(v->list()->viewport(), &help);
+            const QString tip = QToolTip::text();
+            QVERIFY(!tip.isEmpty());
+            QCOMPARE(QTextDocumentFragment::fromHtml(tip).toPlainText().simplified(), html);
+        }
+        v->list()->setLook(FileList::Look::Details);
+        // A rename starts with the real name.
+        v->selectName(turned);
+        QVERIFY(run(w.get(), "rename"));
+        QLineEdit *e = nullptr;
+        QTRY_VERIFY((e = v->list()->viewport()->findChild<QLineEdit *>()));
+        QCOMPARE(e->text(), turned);
+        QTest::keyClick(e, Qt::Key_Escape);
+
+        v->open(u("D:\\t\\" + folder));
+        QTRY_COMPARE(v->count(), 1);
+        QCOMPARE(v->title(), QString("n & <u>[U+202E]x"));
+        QCOMPARE(w->windowTitle(), v->title());
+        QCOMPARE(names(w->addressRow()->bar()->crumbs()).last(), v->title());
+        run(w.get(), "copyPath");
+        // The message about a path.
+        v->open(u("D:\\none <img> " + QString(QChar(0x202e))));
+        QMessageBox *b = nullptr;
+        QTRY_VERIFY((b = w->findChild<QMessageBox *>()));
+        QCOMPARE(b->textFormat(), Qt::PlainText);
+        QVERIFY2(b->text().contains("none <img> [U+202E]"), qPrintable(b->text()));
+        delete b;
+        // The text pane, and the paths below the address field.
+        v->open(u("D:\\t"));
+        QTRY_COMPARE(v->count(), 3);
+        v->setSearch("needle");
+        QTRY_VERIFY(done(v));
+        const auto *r = v->textPane()->results();
+        QStringList shown;
+        for (int i = 0; i < r->rowCount(); ++i)
+            shown << r->index(i, 0).data().toString();
+        QVERIFY2(shown.contains("n & <u>[U+202E]x"), qPrintable(shown.join('|')));
+        v->textPane()->results()->setFlat(true);
+        shown.clear();
+        for (int i = 0; i < r->rowCount(); ++i)
+            shown << r->index(i, 0).data(TextResults::WhereRole).toString();
+        QVERIFY2(shown.contains("n & <u>[U+202E]x"), qPrintable(shown.join('|')));
+        auto *popup = w->addressRow()->bar()->lineEdit()->window()->findChild<AddressBar *>()->findChild<QCompleter *>()->popup();
+        QCOMPARE(static_cast<QStyledItemDelegate *>(popup->itemDelegate())->displayText(turned, {}), QString("a[U+202E]fdp.exe"));
+    }
+    void searchHasALimitOfFolders()
+    {
+        for (int i = 0; i < 40; ++i)
+            m->putFolder(QStringLiteral("D:\\many\\f%1").arg(i));
+        m->put("D:\\many\\needle.txt");
+        const int was = std::exchange(Search::maxWaiting, 10);
+        const auto back = qScopeGuard([was] { Search::maxWaiting = was; });
+        Search s(m.get());
+        int found = 0;
+        connect(&s, &Search::namesFound, this, [&](const QList<FileInfo> &f) { found += int(f.size()); });
+        s.start(u("D:\\many"), "needle", false);
+        QTRY_VERIFY(!s.isRunning());
+        QCOMPARE(found, 1);
+        QVERIFY(s.isFull());
     }
     void aChangeOutlivesItsWindow()
     {

@@ -1,9 +1,12 @@
 #include "jobs.h"
+#include "guard.h"
 #include "kdefiles.h"
+#include <KDirWatch>
 #include <KFileItem>
 #include <KIO/Global>
 #include <KIO/ListJob>
 #include <KIO/RenameFileDialog>
+#include <QFileInfo>
 #include <QWidget>
 
 static QList<FileInfo> infos(const KFileItemList &items)
@@ -15,7 +18,7 @@ static QList<FileInfo> infos(const KFileItemList &items)
     return out;
 }
 
-JobTask::JobTask(KJob *job, Kind kind, QObject *owner, std::function<FileInfo()> result)
+JobTask::JobTask(KJob *job, Kind kind, QObject *owner, std::function<FileInfo()> result, bool hiddenToo)
     : Task(owner)
     , m_job(job)
     , m_kind(kind)
@@ -34,12 +37,18 @@ JobTask::JobTask(KJob *job, Kind kind, QObject *owner, std::function<FileInfo()>
     });
     if (auto *l = qobject_cast<KIO::ListJob *>(job)) {
         const QUrl folder = l->url();
-        connect(l, &KIO::ListJob::entries, this, [this, folder](KIO::Job *, const KIO::UDSEntryList &list) {
+        // KIO knows only the names that start with a dot. The folder view obeys the
+        // file ".hidden" too, so each other list must do the same.
+        const QSet<QString> names = folder.isLocalFile() ? Guard::hiddenNames(folder.toLocalFile()) : QSet<QString>();
+        connect(l, &KIO::ListJob::entries, this, [this, folder, hiddenToo, names](KIO::Job *, const KIO::UDSEntryList &list) {
             QList<FileInfo> files;
             for (const KIO::UDSEntry &e : list) {
                 const QString name = e.stringValue(KIO::UDSEntry::UDS_NAME);
-                if (name != QLatin1String(".") && name != QLatin1String(".."))
-                    files.append(infoOf(KFileItem(e, folder, true, true)));
+                if (name == QLatin1String(".") || name == QLatin1String("..") || (!hiddenToo && names.contains(name)))
+                    continue;
+                files.append(infoOf(KFileItem(e, folder, true, true)));
+                if (names.contains(name))
+                    files.last().hidden = true;
             }
             if (!files.isEmpty())
                 Q_EMIT found(files);
@@ -88,6 +97,12 @@ PlaceTask::PlaceTask(const QUrl &place, QObject *owner)
     }, Qt::QueuedConnection);
 }
 
+RefusedTask::RefusedTask(const QString &why, QObject *owner)
+    : Task(owner)
+{
+    QMetaObject::invokeMethod(this, [this, why] { finish(End::Failed, why); }, Qt::QueuedConnection);
+}
+
 KdeWatch::KdeWatch(const QUrl &folder, QWidget *owner)
     : Watch(owner)
     , m_folder(folder)
@@ -106,17 +121,71 @@ KdeWatch::KdeWatch(const QUrl &folder, QWidget *owner)
     });
     connect(&m_lister, qOverload<>(&KCoreDirLister::completed), this, &Watch::done);
     connect(&m_lister, &KCoreDirLister::jobError, this, [this](KIO::Job *job) { Q_EMIT failed(job->errorString()); });
-    m_lister.openUrl(folder);
+    if (const QString why = Guard::nameProblem(folder); !why.isEmpty()) {
+        QMetaObject::invokeMethod(this, [this, why] { Q_EMIT failed(why); }, Qt::QueuedConnection);
+        return;
+    }
+    m_soon.setSingleShot(true);
+    m_soon.setInterval(500);
+    connect(&m_soon, &QTimer::timeout, this, &KdeWatch::reload);
+    // The lister gets this too, and reads the folder again a moment later.
+    connect(KDirWatch::self(), &KDirWatch::dirty, this, [this](const QString &path) {
+        const QString folder = m_folder.toLocalFile();
+        if (folder.isEmpty() || (path != folder && QFileInfo(path).path() != folder))
+            return;
+        if (m_simple)
+            m_soon.start();
+        else if (!isSafe())
+            start(true);
+    });
+    start(false);
+}
+bool KdeWatch::isSafe() const { return !m_folder.isLocalFile() || Guard::hiddenListIsSafe(m_folder.toLocalFile()); }
+void KdeWatch::start(bool again)
+{
+    const bool simple = !isSafe();
+    if (simple != m_simple) {
+        simple ? KDirWatch::self()->addDir(m_folder.toLocalFile()) : KDirWatch::self()->removeDir(m_folder.toLocalFile());
+        m_simple = simple;
+    }
+    if (m_list)
+        m_list->cancel();
+    if (!simple) {
+        m_lister.openUrl(m_folder, again ? KDirLister::Reload : KDirLister::NoFlags);
+        return;
+    }
+    m_lister.stop();
+    if (again)
+        Q_EMIT reset();
+    listAll();
+}
+void KdeWatch::listAll()
+{
+    auto *job = KIO::listDir(m_folder, KIO::HideProgressInfo, KIO::ListJob::ListFlag::IncludeHidden);
+    job->setUiDelegate(nullptr);
+    m_list = new JobTask(job, JobTask::Read, this);
+    connect(m_list, &Task::found, this, &Watch::added);
+    connect(m_list, &Task::done, this, [this](Task::End end, const QString &error) {
+        if (end == Task::End::Failed)
+            Q_EMIT failed(error);
+        Q_EMIT done();
+    });
 }
 KdeWatch::~KdeWatch()
 {
     m_lister.disconnect(this);
     m_lister.stop();
+    if (m_simple)
+        KDirWatch::self()->removeDir(m_folder.toLocalFile());
 }
-void KdeWatch::reload() { m_lister.openUrl(m_folder, KDirLister::Reload); }
+void KdeWatch::reload()
+{
+    if (Guard::nameProblem(m_folder).isEmpty())
+        start(true);
+}
 FileInfo KdeWatch::folder() const
 {
-    const KFileItem i = m_lister.rootItem();
+    const KFileItem i = m_simple ? KFileItem(m_folder) : m_lister.rootItem();
     return i.isNull() ? FileInfo() : infoOf(i);
 }
 

@@ -5,6 +5,7 @@
 // mounted drives. Network places are below "Network". The text state always
 // shows the real path.
 #include "kdefiles.h"
+#include "guard.h"
 #include "ripgrep.h"
 #include <KFileSystemType>
 #include <QDir>
@@ -96,10 +97,10 @@ QString KdeFiles::pathText(const QUrl &url) const { return url.isLocalFile() ? u
 QString KdeFiles::shownPath(const QUrl &url) const
 {
     if (Location::isVirtual(url) || url.isLocalFile())
-        return toText(url);
+        return Location::shownName(toText(url));
     if (url.scheme() == QLatin1String("smb")) // as Windows writes it. parsePath() reads it too
-        return QStringLiteral("\\\\") + (url.host() + url.path()).replace(QLatin1Char('/'), QLatin1Char('\\'));
-    return url.toDisplayString(QUrl::RemoveUserInfo);
+        return Location::shownName(QStringLiteral("\\\\") + (url.host() + url.path()).replace(QLatin1Char('/'), QLatin1Char('\\')));
+    return Location::shownName(url.toDisplayString(QUrl::RemoveUserInfo));
 }
 
 QUrl KdeFiles::parsePath(const QString &t, const QUrl &current) const
@@ -134,7 +135,10 @@ bool KdeFiles::isRemote(const QUrl &url) const { return !url.isLocalFile(); }
 bool KdeFiles::canOpenTerminal(const QUrl &folder) const { return folder.isLocalFile(); }
 bool KdeFiles::canSearchIn(const FileInfo &folder) const
 {
-    return !(folder.url.isLocalFile() && Ripgrep::systemFolders().contains(folder.url.path()));
+    // A share that is mounted as a folder is a different place. A search goes in
+    // only if it starts there, and then it does not ask for the first folder.
+    const QString path = folder.url.toLocalFile();
+    return path.isEmpty() || !(Ripgrep::systemFolders().contains(path) || Guard::networkMounts().contains(path));
 }
 bool KdeFiles::canSearchText(const QUrl &folder) const
 {

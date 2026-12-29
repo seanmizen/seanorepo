@@ -11,7 +11,7 @@
 struct FileInfo {
     QUrl url;
     QString name;  // what a rename changes
-    QString label; // what the user sees. Usually it is the name
+    QString label; // what the user sees. Usually it is the name. Made with Location::shownName()
     bool folder = false, hidden = false, link = false;
     QUrl target; // where a link or a shortcut goes. Else it is the url
     quint64 size = 0;

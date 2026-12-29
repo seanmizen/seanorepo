@@ -133,7 +133,7 @@ private Q_SLOTS:
         QVERIFY(t.contains("2:a Needle here"));
         QVERIFY(t.contains("2:y needle and needle")); // .gitignore has no effect
         QVERIFY(t.contains("1:odd needle"));
-        QVERIFY(t.contains(Odd));
+        QVERIFY(t.contains(Location::shownName(Odd)));
         QVERIFY(w->view()->textPane()->isVisible());
         QCOMPARE(w->view()->textPane()->title(), QString("Text in files: 3 lines in 3 files"));
         QCOMPARE(w->windowTitle(), QString("needle - Search Results in ") + QFileInfo(m_dir).fileName());

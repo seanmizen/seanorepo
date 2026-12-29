@@ -19,6 +19,8 @@ CrumbMenu::CrumbMenu(QWidget *parent)
 void CrumbMenu::setItems(const QList<Crumb> &items, const QUrl &current)
 {
     m_items = items;
+    for (Crumb &c : m_items)
+        c.name = Location::shownName(c.name);
     m_current = current;
     m_message = items.isEmpty() ? QStringLiteral("(Empty)") : QString();
     m_hot = -1;

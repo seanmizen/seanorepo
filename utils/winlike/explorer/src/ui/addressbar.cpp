@@ -3,6 +3,7 @@
 #include "draglabel.h"
 #include "filelist.h"
 #include "glyphs.h"
+#include "plaintext.h"
 #include <QAbstractItemView>
 #include <QApplication>
 #include <QClipboard>
@@ -42,6 +43,7 @@ AddressBar::AddressBar(Files *files, QWidget *parent)
     m_edit->installEventFilter(this);
     m_edit->hide();
     m_completer->setCompletionMode(QCompleter::UnfilteredPopupCompletion);
+    m_completer->popup()->setItemDelegate(new PathDelegate(m_completer->popup()));
     m_completer->setMaxVisibleItems(14);
     m_completer->setWidget(m_edit);
     connect(m_edit, &QLineEdit::textEdited, this, &AddressBar::suggest);
