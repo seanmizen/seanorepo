@@ -12,6 +12,7 @@
 #include <QPointer>
 #include <QStandardPaths>
 #include <QThread>
+#include <array>
 
 struct Thumbnails::Link {
     QMutex lock;
@@ -36,36 +37,55 @@ public:
     }
     ~Worker() override
     {
-        for (const QPointer<KIO::PreviewJob> &j : std::as_const(m_jobs))
-            if (j)
-                j->kill();
+        for (const int number : m_jobs.keys())
+            stop(number);
     }
     void start(int number, const QList<QUrl> &files, int pixels, bool network)
     {
-        KFileItemList items;
-        for (const QUrl &u : files)
-            items.append(KFileItem(u));
         // The user chooses the kinds of files in Dolphin.
         const QStringList kinds = KSharedConfig::openConfig(QStringLiteral("dolphinrc"))->group(QStringLiteral("PreviewSettings")).readEntry("Plugins", KIO::PreviewJob::defaultPlugins());
-        auto *job = new KIO::PreviewJob(items, QSize(pixels, pixels), &kinds);
-        job->setDevicePixelRatio(1);
-        job->setIgnoreMaximumSize(network); // KIO has a limit of 0 bytes for the network
-        connect(job, &KIO::PreviewJob::gotPreview, this, [this, number](const KFileItem &file, const QPixmap &p) {
-            tell([number, url = file.url(), image = p.toImage()](Thumbnails *t) { Q_EMIT t->picture(number, url, image); });
-        });
-        connect(job, &KJob::result, this, [this, number] { // a file without a picture is no error
-            m_jobs.remove(number);
-            tell([number](Thumbnails *t) { Q_EMIT t->ended(number); });
-        });
-        m_jobs.insert(number, job);
+        // KIO does the files of a job one after the other, and waits 20 s for a bad
+        // PDF file. So the other files go on in a different job.
+        std::array<KFileItemList, Together> lanes;
+        for (qsizetype i = 0; i < files.size(); ++i)
+            lanes[i % Together].append(KFileItem(files[i]));
+        QList<QPointer<KIO::PreviewJob>> &jobs = m_jobs[number];
+        for (const KFileItemList &items : lanes) {
+            if (items.isEmpty())
+                continue;
+            auto *job = new KIO::PreviewJob(items, QSize(pixels, pixels), &kinds);
+            job->setDevicePixelRatio(1);
+            job->setIgnoreMaximumSize(network); // KIO has a limit of 0 bytes for the network
+            connect(job, &KIO::PreviewJob::gotPreview, this, [this, number](const KFileItem &file, const QPixmap &p) {
+                tell([number, url = file.url(), image = p.toImage()](Thumbnails *t) { Q_EMIT t->picture(number, url, image); });
+            });
+            connect(job, &KJob::result, this, [this, number, job] { // a file without a picture is no error
+                const auto it = m_jobs.find(number);
+                if (it == m_jobs.end())
+                    return;
+                it->removeOne(job);
+                if (it->isEmpty())
+                    end(number);
+            });
+            jobs.append(job);
+        }
+        if (jobs.isEmpty())
+            end(number);
     }
     void stop(int number)
     {
-        if (const QPointer<KIO::PreviewJob> j = m_jobs.take(number))
-            j->kill();
+        for (const QPointer<KIO::PreviewJob> &j : m_jobs.take(number))
+            if (j)
+                j->kill();
     }
 
 private:
+    static constexpr int Together = 3;
+    void end(int number)
+    {
+        m_jobs.remove(number);
+        tell([number](Thumbnails *t) { Q_EMIT t->ended(number); });
+    }
     void tell(std::function<void(Thumbnails *)> what)
     {
         const QMutexLocker l(&m_link->lock);
@@ -73,7 +93,7 @@ private:
             QMetaObject::invokeMethod(t, [t, what] { what(t); }, Qt::QueuedConnection);
     }
     std::shared_ptr<Link> m_link;
-    QHash<int, QPointer<KIO::PreviewJob>> m_jobs;
+    QHash<int, QList<QPointer<KIO::PreviewJob>>> m_jobs;
 };
 
 Thumbnails::Thumbnails(QObject *parent)

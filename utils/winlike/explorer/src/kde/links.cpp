@@ -7,7 +7,9 @@
 #include <KCompositeJob>
 #include <KDesktopFile>
 #include <KIO/CopyJob>
+#include <KIO/DeleteJob>
 #include <KIO/FileUndoManager>
+#include <KIO/ListJob>
 #include <KIO/StatJob>
 #include <KIO/StoredTransferJob>
 #include <KJobWidgets>
@@ -19,7 +21,9 @@
 #include <QMimeDatabase>
 #include <QPixmap>
 #include <QPointer>
+#include <QStandardPaths>
 #include <QWidget>
+#include <sys/stat.h>
 
 static const QString PlacesFormat = QStringLiteral("application/x-sexplorer-places");
 static const QString FilesFormat = QStringLiteral("application/x-sexplorer-files"); // "folder" and "right": what the URLs do not tell
@@ -140,7 +144,8 @@ private:
             run(job);
             return;
         }
-        const QString text = QStringLiteral("[Desktop Entry]\nType=Link\nName=%1\nURL=%2\nIcon=sexplorer\n").arg(m_places.first().name, m_places.first().url.toString());
+        const QString text = QStringLiteral("[Desktop Entry]\nType=Link\nName=%1\nURL=%2\nIcon=%3\n")
+                                 .arg(m_places.first().name, m_places.first().url.toString(), m_places.first().url == Location::recycleBin() ? QStringLiteral("user-trash") : QStringLiteral("sexplorer"));
         auto *job = KIO::storedPut(text.toUtf8(), to, -1, KIO::HideProgressInfo);
         undo->recordJob(KIO::FileUndoManager::Put, {}, to, job);
         run(job);
@@ -153,8 +158,116 @@ private:
     bool m_isFolder = false;
     QString m_message;
 };
+
+// Finds the links to the bin on the desktop, and then makes one or deletes them.
+// KIO reads the files, so no disk stops the window.
+class BinLinkJob : public KCompositeJob
+{
+public:
+    enum What { Look, On, Off };
+    BinLinkJob(What what, const Crumb &bin, const QUrl &desktop, QWidget *window)
+        : m_what(what)
+        , m_bin(bin)
+        , m_desktop(desktop)
+    {
+        KJobWidgets::setWindow(this, window);
+    }
+    bool isThere() const { return m_there; }
+    QString errorString() const override { return m_message; }
+    void start() override
+    {
+        auto *list = KIO::listDir(m_desktop, KIO::HideProgressInfo);
+        connect(list, &KIO::ListJob::entries, this, [this](KIO::Job *, const KIO::UDSEntryList &all) {
+            for (const KIO::UDSEntry &e : all) {
+                const QString name = e.stringValue(KIO::UDSEntry::UDS_NAME);
+                // Our links are small. A program, a folder or a symbolic link is none.
+                if (name.endsWith(QLatin1String(".desktop")) && !e.isDir() && !e.isLink() && e.numberValue(KIO::UDSEntry::UDS_FILE_TYPE) == S_IFREG
+                    && e.numberValue(KIO::UDSEntry::UDS_SIZE) <= 4096)
+                    m_files.append(childOf(m_desktop, name));
+            }
+        });
+        run(list);
+    }
+
+protected:
+    void slotResult(KJob *job) override
+    {
+        removeSubjob(job);
+        if (m_step == Change) {
+            if (job->error()) {
+                setError(job->error());
+                setErrorText(job->errorText());
+                m_message = job->errorString();
+            } else {
+                m_there = m_what == On;
+            }
+            emitResult();
+            return;
+        }
+        if (m_step == Read && !job->error()) {
+            const QByteArrayList lines = static_cast<KIO::StoredTransferJob *>(job)->data().split('\n');
+            if (lines.contains("Type=Link") && lines.contains("URL=" + m_bin.url.toEncoded()))
+                m_links.append(m_files.first());
+        }
+        if (m_step == Read)
+            m_files.removeFirst();
+        m_step = Read;
+        if (!m_files.isEmpty()) {
+            run(KIO::storedGet(m_files.first(), KIO::NoReload, KIO::HideProgressInfo));
+            return;
+        }
+        m_there = !m_links.isEmpty();
+        if (m_what == Look || (m_what == On) == m_there) {
+            emitResult();
+            return;
+        }
+        m_step = Change;
+        if (m_what == Off) {
+            run(KIO::del(m_links, KIO::HideProgressInfo));
+        } else {
+            auto *make = new NewNamesJob(NewNamesJob::Links, {m_bin}, m_desktop, KJobWidgets::window(this));
+            addSubjob(make);
+            make->start();
+        }
+    }
+
+private:
+    void run(KIO::Job *job)
+    {
+        job->setUiDelegate(nullptr); // the task gives the error
+        addSubjob(job);
+    }
+    const What m_what;
+    const Crumb m_bin;
+    const QUrl m_desktop;
+    QList<QUrl> m_files, m_links;
+    enum { List, Read, Change } m_step = List;
+    bool m_there = false;
+    QString m_message;
+};
+QUrl desktopFolder() { return QUrl::fromLocalFile(QStandardPaths::writableLocation(QStandardPaths::DesktopLocation)); }
 }
 
+void KdeFiles::lookForBinOnDesktop()
+{
+    auto *job = new BinLinkJob(BinLinkJob::Look, crumbs(Location::recycleBin()).last(), desktopFolder(), nullptr);
+    connect(job, &KJob::result, this, [this, job] {
+        m_binOnDesktop = job->isThere();
+        Q_EMIT binOnDesktopChanged();
+    });
+    job->start();
+}
+Task *KdeFiles::putBinOnDesktop(bool on, QWidget *owner)
+{
+    auto *job = new BinLinkJob(on ? BinLinkJob::On : BinLinkJob::Off, crumbs(Location::recycleBin()).last(), desktopFolder(), owner->window());
+    connect(job, &KJob::result, this, [this, job] {
+        m_binOnDesktop = job->isThere();
+        Q_EMIT binOnDesktopChanged();
+    });
+    auto *task = new JobTask(job, JobTask::Change, owner);
+    QMetaObject::invokeMethod(job, &KJob::start, Qt::QueuedConnection);
+    return task;
+}
 Task *KdeFiles::makeLinks(const QList<QUrl> &places, const QUrl &folder, QWidget *owner)
 {
     for (const QUrl &u : places + QList<QUrl>{folder})

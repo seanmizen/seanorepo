@@ -40,6 +40,7 @@ public:
     AddressRow *addressRow() const { return m_row; }
     TitleBar *titleBar() const { return m_title; }
     NavPane *navPane() const { return m_nav; }
+    void fillNavMenu(QMenu *menu); // of the empty part of the navigation pane
     QString statusText() const;
     void fillMenu(QMenu *menu, bool onFile, bool more);
     QRect detailsButton() const; // in the status bar, for the tests
@@ -65,6 +66,7 @@ private:
     void fillNew(QMenu *menu);
     // Quick access is one list for all windows. These two change it for all.
     void changePins(const QList<QUrl> &urls);
+    void putBinEntry(QMenu *menu);
     void setPins(const QList<QUrl> &urls);
     void changeToolbar(const QStringList &ids); // of all windows
     void showOptions();

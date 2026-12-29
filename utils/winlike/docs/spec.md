@@ -416,6 +416,11 @@ and Date modified, in this order. The widths are ours.
 - Restore puts a file back. If its folder is gone, the folder comes back too. If a
   different file has the name now, the system asks. Without an answer, it replaces nothing.
 - Restore all items and Empty Recycle Bin are in the menu of the empty part.
+- The navigation pane hides the bin by default, as Windows. The menu of the empty
+  part of the pane shows it.
+- On the desktop, the bin is a normal link that the user can delete. The entry
+  "Recycle Bin on desktop" makes or deletes it. Its tick comes from a look at the
+  desktop. `setup.sh` makes the link on the first run only.
 
 ## Copies and conflicts
 
@@ -648,6 +653,8 @@ does the same, and we use its list of file types. The rules below are ours.
   old work.
 - The picture is in the middle, whole, and never larger than the original.
 - An empty file, a folder and a disk keep their icon.
+- Three files at a time, so one bad file does not stop the others. KDE waits 20 s
+  for a bad PDF file.
 - All the work with the disk is on a different thread. On the main thread, a slow
   disk stopped the window for 7 s.
 - "Always show icons, never thumbnails" is in Options, View.

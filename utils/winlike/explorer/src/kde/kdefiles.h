@@ -48,6 +48,9 @@ public:
     QList<FileInfo> templates() const override;
     void refreshTemplates() override;
     Task *makeFile(const QUrl &folder, const FileInfo &from, const QString &name, QWidget *owner) override;
+    bool binOnDesktop() const override { return m_binOnDesktop; }
+    void lookForBinOnDesktop() override;
+    Task *putBinOnDesktop(bool on, QWidget *owner) override;
     Task *rename(const FileInfo &file, const QString &name, QWidget *owner) override;
     Task *renameAll(const QList<FileInfo> &files, const QStringList &names, QWidget *owner) override;
     Task *askRename(const QList<FileInfo> &files, QWidget *owner) override;
@@ -84,6 +87,7 @@ private:
     bool m_undoing = false; // a step that is here runs now
     QList<FileInfo> m_templates; // of the user
     QPointer<Task> m_templatesTask;
+    bool m_binOnDesktop = false;
     Places *m_places;
     Disks *m_disks;
     Thumbnails *m_thumbnails;
