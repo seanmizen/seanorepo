@@ -70,16 +70,36 @@ int main(int argc, char **argv)
     run("sort by owner", [&] { list->sortByColumn(FileTable::Owner, Qt::AscendingOrder); list->grab(); }, now, now);
     run("sort by name again", [&] { list->sortByColumn(FileTable::Name, Qt::AscendingOrder); list->grab(); }, now, now);
     run("100 pages of scrolling", [&] { for (int i = 1; i <= 100; ++i) { list->verticalScrollBar()->setValue(list->verticalScrollBar()->maximum() / 100 * i); list->viewport()->grab(); } }, now, now);
-    run("change to Large icons", [&] { list->setLook(FileList::Look::LargeIcons); list->grab(); }, now, now);
-    run("100 pages of Large icons", [&] { for (int i = 1; i <= 100; ++i) { list->verticalScrollBar()->setValue(list->verticalScrollBar()->maximum() / 100 * i); list->viewport()->grab(); } }, now, now);
+    for (const NamedLook &n : NamedLooks) {
+        run(qPrintable(QString("change to ") + n.title), [&] { list->setLook(n.look); list->grab(); }, now, now);
+        run("100 pages of it", [&] {
+            for (QScrollBar *bar : {list->verticalScrollBar(), list->horizontalScrollBar()})
+                for (int i = 1; i <= 100 && bar->maximum() > 0; ++i) {
+                    bar->setValue(bar->maximum() / 100 * i);
+                    list->viewport()->grab();
+                }
+        }, now, now);
+        run("another width", [&] { w.resize(1000, 600); list->grab(); w.resize(1086, 633); list->grab(); }, now, now);
+        run("select all", [&] { v->selectAll(); list->grab(); }, now, now);
+        v->selectNone();
+    }
     v->open(QUrl::fromLocalFile(args[2]));
     while (v->url() != QUrl::fromLocalFile(args[2]))
         app.processEvents();
-    list->setLook(FileList::Look::LargeIcons);
-    run("open the folder in Large icons", [&] { v->open(big); }, [&] { return v->url() == big && v->count() > 0; }, [&] { return v->url() == big && v->count() == count; });
-    run("sort Large icons by type", [&] { list->sortByColumn(FileTable::Type, Qt::AscendingOrder); list->grab(); }, now, now);
+    for (const Look &look : {Looks::LargeIcons, Looks::List}) {
+        list->setLook(look);
+        run(qPrintable("open the folder in " + look.toText()), [&] { v->open(big); }, [&] { return v->url() == big && v->count() > 0; }, [&] { return v->url() == big && v->count() == count; });
+        run("sort it by type", [&] { list->sortByColumn(FileTable::Type, Qt::AscendingOrder); list->grab(); }, now, now);
+        list->sortByColumn(FileTable::Name, Qt::AscendingOrder);
+        v->open(QUrl::fromLocalFile(args[2]));
+        while (v->url() != QUrl::fromLocalFile(args[2]))
+            app.processEvents();
+    }
+    v->open(big);
+    while (v->url() != big || v->count() != count)
+        app.processEvents();
     list->sortByColumn(FileTable::Name, Qt::AscendingOrder);
-    list->setLook(FileList::Look::Details);
+    list->setLook(Looks::Details);
     run("select all", [&] { v->selectAll(); list->grab(); }, now, now);
     v->selectNone();
 

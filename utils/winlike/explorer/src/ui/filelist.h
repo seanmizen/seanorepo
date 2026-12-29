@@ -1,17 +1,17 @@
-// The files of a folder or of a search, as Windows 10 shows them: the Details
-// view, the Large icons view, or the Content view of the search results. A
-// QTreeView does the work, so all looks have one selection and one order.
-//
-// The Large icons look has its own layout. All cells have one size, so the
-// place of a file is a calculation, and 40,000 files cost no more than 40.
+// The files of a folder or of a search, as Windows 10 shows them, in one of the
+// views of viewlayout.h. A QTreeView does the work, so all views have one
+// selection and one order. It draws the Details view. The other views get their
+// places from Cells: a calculation, so 40,000 files cost no more than 40.
 #pragma once
 #include "columns.h"
 #include "palette.h"
+#include "viewlayout.h"
 #include <QHeaderView>
 #include <QStyledItemDelegate>
 #include <QTreeView>
 #include <QBasicTimer>
 #include <QElapsedTimer>
+#include <optional>
 class QMenu;
 
 class FileHeader : public QHeaderView
@@ -19,8 +19,7 @@ class FileHeader : public QHeaderView
 public:
     explicit FileHeader(QWidget *parent);
     const WindowPalette *pal = &WindowPalette::dark();
-    bool content = false; // the Content view has only a space there
-    QSize sizeHint() const override { return {0, content ? 7 : 31}; } // 25, and 6 empty above the first row
+    QSize sizeHint() const override { return {0, 31}; } // 25, and 6 empty above the first row
 
 protected:
     void paintSection(QPainter *p, const QRect &r, int section) const override;
@@ -34,18 +33,16 @@ public:
     using QStyledItemDelegate::QStyledItemDelegate;
     const WindowPalette *pal = &WindowPalette::dark();
     bool extensions = true;
-    bool content = false, largeIcons = false;
+    ViewLayout layout = ViewLayout::of(Looks::Details);
     QString marked; // the text of the search. The names show where it is
     int markAge = 0; // in ms, from the first result
     static constexpr int MarkHold = 2000, MarkFade = 1500, MarkStep = 60;
-    static constexpr int ContentHeight = 48, CellWidth = 120, CellHeight = 142, PictureSize = 96;
     QString display(const QModelIndex &index) const;
-    void paint(QPainter *p, const QStyleOptionViewItem &o, const QModelIndex &i) const override;
-    void paintContent(QPainter *p, const QRect &row, const QModelIndex &i) const;
-    void paintLargeIcon(QPainter *p, const QRect &cell, const QModelIndex &i) const;
+    void paint(QPainter *p, const QStyleOptionViewItem &o, const QModelIndex &i) const override; // a cell of the Details view
+    void paintItem(QPainter *p, const QRect &item, const QModelIndex &i) const; // a file in the other views
+    int itemHeight(const QModelIndex &i, const QFont &font) const; // a long name has more lines
     int fitWidth(const QModelIndex &i, const QFontMetrics &fm) const; // of the column, for this cell
-    int rowHeight() const { return content ? ContentHeight : 21; }
-    QSize sizeHint(const QStyleOptionViewItem &, const QModelIndex &) const override { return {100, rowHeight()}; }
+    QSize sizeHint(const QStyleOptionViewItem &, const QModelIndex &) const override { return {100, 21}; }
     QWidget *createEditor(QWidget *parent, const QStyleOptionViewItem &o, const QModelIndex &i) const override;
     void setEditorData(QWidget *editor, const QModelIndex &i) const override;
     void setModelData(QWidget *editor, QAbstractItemModel *, const QModelIndex &i) const override;
@@ -58,8 +55,11 @@ Q_SIGNALS:
 private:
     using Marks = QList<std::pair<int, int>>;
     void paintName(QPainter *p, const QRect &r, const QString &text, const Marks &marks, int before, int after, int height) const;
+    void paintPicture(QPainter *p, const QRect &r, const QModelIndex &i) const;
+    void paintContent(QPainter *p, const QRect &item, const QModelIndex &i) const;
     struct Line { QString text; int from; }; // from: the place in the name
-    QList<Line> nameLines(const QString &name, const QFont &font, int width, bool *all = nullptr) const; // two at most
+    static QList<Line> split(const QString &name, const QFont &font, int width, bool *all = nullptr); // two at most
+    QList<Line> nameLines(const QModelIndex &i, const QFont &font, int itemWidth, bool *all = nullptr) const;
 };
 
 class FileList : public QTreeView
@@ -71,22 +71,26 @@ public:
     FileDelegate *names() const { return m_delegate; }
     QString message() const { return m_message; }
     void setMessage(const QString &m) { m_message = m; viewport()->update(); } // shown when there are no rows
-    QRect rowRect(const QModelIndex &index) const; // the highlight, 22 high. 49 in the Content view
+    QRect rowRect(const QModelIndex &index) const; // the highlight
 
-    // The columns of the Details view. The Content view keeps them.
+    // The columns of the Details view. The other views keep them.
     const ColumnList &columns() const { return m_columns; }
     void setColumns(const ColumnList &columns);
     void fitColumn(int column);
     void fitAllColumns();
     void chooseColumns(int current = 0); // opens the dialog
     void fillHeaderMenu(QMenu *menu, int column);
-    enum class Look { Details, Content, LargeIcons };
     void setLook(Look look);
-    Look look() const { return m_look; }
-    bool isContent() const { return m_look == Look::Content; }
+    Look look() const { return layout().look; }
+    const ViewLayout &layout() const { return m_delegate->layout; }
+    void setExtensions(bool on);
+    // A file that stays at its place in the window, while others change.
+    QModelIndex firstVisible() const;
+    void scrollSoThat(const QModelIndex &i, QPoint isAt);
     bool isOnFile(QPoint p) const;
     QRect selectionBox() const; // in the viewport. Empty: the user draws none
 
+    void setModel(QAbstractItemModel *model) override;
     QRect visualRect(const QModelIndex &index) const override;
     QModelIndex indexAt(const QPoint &p) const override;
     void scrollTo(const QModelIndex &index, ScrollHint hint = EnsureVisible) override;
@@ -97,6 +101,7 @@ public:
 Q_SIGNALS:
     void columnsChanged(); // by the user
     void sorted();         // by the user, with a click
+    void zoomed(int steps); // Ctrl and the wheel. More than 0: larger. The answer is setLook()
 
 protected:
     void paintEvent(QPaintEvent *e) override;
@@ -109,6 +114,9 @@ protected:
     void setSelection(const QRect &rect, QItemSelectionModel::SelectionFlags command) override;
     QRegion visualRegionForSelection(const QItemSelection &selection) const override;
     void updateGeometries() override;
+    int horizontalOffset() const override;
+    void wheelEvent(QWheelEvent *e) override;
+    void changeEvent(QEvent *e) override;
     void scrollContentsBy(int dx, int dy) override;
     void keyPressEvent(QKeyEvent *e) override;
     void leaveEvent(QEvent *e) override;
@@ -120,9 +128,12 @@ private:
     FileHeader *m_header;
     FileDelegate *m_delegate;
     void applyColumns();
-    int cellsInRow() const;
+    bool isTable() const { return look().view == View::Details; }
+    Cells cells() const;
+    void forgetPlaces();
+    int widthOfNames(int first, int end) const;
     bool isOnName(QPoint p) const;
-    void paintLargeIcons(const QRect &part);
+    void paintItems(const QRect &part);
     void paintBack(QPainter *p, const QModelIndex &i) const;
     bool isBright(const QModelIndex &i) const; // selected, or the target of a drop
     // The selection box. A drag from a name is for the file, and all others draw
@@ -134,9 +145,15 @@ private:
     QPoint m_from, m_pointer;
     QItemSelection m_before; // with Ctrl or Shift: what was selected
     Qt::KeyboardModifiers m_boxKeys;
-    QRect m_boxCells;        // the rows and columns that it touches
+    QList<std::pair<int, int>> m_boxRows; // the files that it touches
     QBasicTimer m_boxTimer;  // scrolls at the edges
-    Look m_look = Look::Details;
+    mutable std::optional<Cells> m_cells; // the places, until something changes them
+    mutable QSize m_cellsFor;
+    mutable QList<int> m_nameWidths; // of all files, for the views that need them
+    int m_wheel = 0;
+    bool m_zooming = false;
+    QPoint m_zoomAt;                 // the pointer
+    QPersistentModelIndex m_zoomFile; // what was there at the first notch
     void changeColumns(const ColumnList &columns);
     void readHeader();
     ColumnList m_columns;

@@ -7,6 +7,7 @@
 #include "memoryfiles.h"
 #include "results.h"
 #include "search.h"
+#include "viewlayout.h"
 #include <QAbstractButton>
 #include <QAbstractItemModelTester>
 #include <QAccessible>
@@ -82,6 +83,103 @@ private Q_SLOTS:
         QSettings::setDefaultFormat(QSettings::IniFormat);
         QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, m_settings.path());
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, m_settings.path());
+    }
+
+    // The rectangles that Windows gave for a folder of six files, from the left
+    // and the top of the list (859 x 519).
+    void placesOfWindows_data()
+    {
+        QTest::addColumn<int>("look");
+        QTest::addColumn<int>("row");
+        QTest::addColumn<QRect>("place");
+        auto add = [](const char *name, int look, int row, QRect r) { QTest::addRow("%s %d", name, row) << look << row << r; };
+        add("extra large", 0, 2, {565, 6, 271, 276});
+        add("extra large", 0, 3, {15, 283, 271, 276});
+        add("large", 1, 5, {615, 6, 105, 116});
+        add("medium", 2, 5, {395, 6, 74, 68});
+        add("small", 3, 3, {324, 27, 308, 20});
+        add("list", 4, 5, {15, 111, 103, 20});
+        add("tiles", 6, 2, {523, 6, 250, 52});
+        add("tiles", 6, 3, {15, 62, 250, 52});
+        add("content", 7, 5, {15, 246, 844, 49});
+    }
+    void placesOfWindows()
+    {
+        QFETCH(int, look);
+        QFETCH(int, row);
+        const Cells c(ViewLayout::of(NamedLooks[look].look), 6, {859, 519}, 17, false, [](int, int) { return 60 + 17; });
+        QTEST(c.item(row), "place");
+    }
+    void nameLinesOfATile()
+    {
+        const QRect tile(15, 62, 250, 52);
+        QCOMPARE(ViewLayout::tileLine(tile, 0, 1).y(), 71); // a folder
+        for (int n : {0, 1, 2})
+            QCOMPARE(ViewLayout::tileLine(tile, n, 3), QRect(71, 64 + 16 * n, 190, 15));
+    }
+    // The search for the files in a rectangle must find what a look at each file
+    // finds, in each view and for each scroll bar.
+    void filesInARectangle()
+    {
+        QRandomGenerator dice(3);
+        QList<int> names;
+        for (int i = 0; i < 300; ++i)
+            names << dice.bounded(20, 300);
+        const auto widths = [&](int a, int b) { return *std::max_element(names.cbegin() + a, names.cbegin() + b); };
+        QList<Look> looks{{View::SmallIcons, 25}, {View::Icons, 62}, {View::Icons, 180}};
+        for (const NamedLook &n : NamedLooks)
+            looks << n.look;
+        for (const Look &look : std::as_const(looks)) {
+            for (const QSize space : {QSize(859, 519), QSize(300, 200), QSize(90, 40)}) {
+                const Cells c(ViewLayout::of(look), int(names.size()), space, 17, false, widths);
+                const int more = look.view == View::Icons ? ViewLayout::NameLine : 0; // a row counts as high as its longest name
+                for (int r = 1; r < names.size(); ++r)
+                    QVERIFY(look.view == View::Content || !c.item(r).intersects(c.item(r - 1)));
+                QVERIFY(QRect({}, c.size).contains(c.item(int(names.size()) - 1).adjusted(0, 0, 0, look.view == View::Content ? -1 : 0)) || c.perLine == 1);
+                for (int t = 0; t < 300; ++t) {
+                    const QRect box(dice.bounded(c.size.width() + 20) - 10, dice.bounded(c.size.height() + 20) - 10, dice.bounded(1, 400), dice.bounded(1, 400));
+                    QList<int> want, got;
+                    for (int r = 0; r < names.size(); ++r)
+                        if (c.item(r).intersects(box))
+                            want << r;
+                    for (auto [a, b] : c.touched(box))
+                        for (int r = a; r <= b; ++r)
+                            got << r;
+                    if (more) { // then it can find a file that has a short name in a high row
+                        for (int r : std::as_const(want))
+                            QVERIFY(got.contains(r));
+                        for (int r : std::as_const(got))
+                            QVERIFY(c.item(r).adjusted(0, 0, 0, more).intersects(box));
+                    } else {
+                        QCOMPARE(got, want);
+                    }
+                }
+            }
+        }
+        QVERIFY(Cells(ViewLayout::of(Looks::List), 0, {500, 500}, 17, false, widths).touched({0, 0, 500, 500}).isEmpty());
+    }
+    // As measured on Windows, one notch at a time.
+    void stepsOfTheWheel()
+    {
+        Look l = Looks::Content;
+        for (const Look &next : {Looks::Tiles, Looks::Details, Looks::List, Looks::SmallIcons}) {
+            l = l.zoomed(1);
+            QCOMPARE(l, next);
+        }
+        for (int size : {18, 20, 22, 23, 25, 27, 29, 31}) {
+            l = l.zoomed(1);
+            QCOMPARE(l, (Look{View::SmallIcons, size}));
+        }
+        QCOMPARE(l.zoomed(1), (Look{View::Icons, 33}));
+        QCOMPARE(Looks::LargeIcons.zoomed(1).picture, 102);
+        QCOMPARE(Looks::LargeIcons.zoomed(-1).picture, 89);
+        QCOMPARE(Looks::Details.zoomed(100), Looks::ExtraLargeIcons);
+        QCOMPARE(Looks::ExtraLargeIcons.zoomed(-100), Looks::Content);
+        for (const Look &x : {Look{View::Icons, 102}, Look{View::SmallIcons, 22}, Looks::LargeIcons, Looks::Tiles})
+            QCOMPARE(Look::fromText(x.toText(), Looks::Details), x);
+        for (const char *bad : {"", "icons:5", "icons:9999", "icons:x", "no"})
+            QCOMPARE(Look::fromText(bad, Looks::Tiles), Looks::Tiles);
+        QCOMPARE(Looks::LargeIcons.toText(), QString("largeIcons")); // an older settings file has it
     }
 
     void orderIsRightAfterEachChange_data()

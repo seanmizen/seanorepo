@@ -77,9 +77,7 @@ and to be checked before we call the list complete.
 |---|---|---|---|
 | Panes | Navigation pane (menu) | Planned | |
 | Panes | Preview pane, Details pane | Planned | |
-| Layout | Large icons, Details | Done | Status bar, context menu, Ctrl+Shift+2 and 6. Folders and search results each keep their choice |
-| Layout | Content | Done | For search results only |
-| Layout | Extra large, Medium-sized, Small icons, List, Tiles | Planned | Also Ctrl+wheel |
+| Layout | Extra large, Large, Medium and Small icons, List, Details, Tiles, Content | Done | Context menu, Ctrl+Shift+1 to 8, Ctrl+wheel. The status bar has Details and Large icons. Folders and search results each keep their choice |
 | Current view | Sort by | Done | Context menu now, ribbon later |
 | Current view | Group by | Planned | |
 | Current view | Add columns, Size all columns to fit | Planned | The commands are ready |
@@ -115,7 +113,7 @@ and to be checked before we call the list complete.
 | Search box: text in files, in a second pane below the names (local folders, with ripgrep) | Done |
 | Search box: the text results as a tree of folders and files, with counts | Done |
 | Search: Stop, Esc, Back, Open file location | Done |
-| Search: the Content, Details and Large icons layouts of the results, remembered | Done |
+| Search: all eight views of the results, remembered | Done |
 | Search: the other layouts | Planned |
 | Drag the folder icon | Done |
 
