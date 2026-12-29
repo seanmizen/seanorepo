@@ -33,8 +33,8 @@ private Q_SLOTS:
     void helperFindsAStop()
     {
         const auto now = [] { return true; };
-        const int over = Freeze::Limit + 60;
-        QVERIFY(Freeze::longest([] {}, now) < Freeze::Limit);
+        const int over = Freeze::limit() + 60;
+        QVERIFY(Freeze::longest([] {}, now) < Freeze::limit());
         // In the call itself.
         QVERIFY(Freeze::longest([&] { QThread::msleep(over); }, now) >= over - 5);
         QVERIFY(!Freeze::check("sleep", [&] { QThread::msleep(over); }, now).isEmpty());
@@ -49,13 +49,13 @@ private Q_SLOTS:
             const auto end = used() + over;
             while (used() < end) {}
         };
-        QVERIFY(Freeze::longest(work, now) >= Freeze::Limit);
+        QVERIFY(Freeze::longest(work, now) >= Freeze::limit());
         // Much work in small parts is good.
         int parts = 0;
         QTimer many;
         QObject::connect(&many, &QTimer::timeout, &many, [&] { QThread::msleep(10); ++parts; });
         const qint64 ms = Freeze::longest([&] { many.start(0); }, [&] { return parts >= 40; });
-        QVERIFY2(ms >= 0 && ms < Freeze::Limit, qPrintable(QString::number(ms)));
+        QVERIFY2(ms >= 0 && ms < Freeze::limit(), qPrintable(QString::number(ms)));
         QCOMPARE(Freeze::longest([] {}, [] { return false; }, 50), -1);
     }
 
@@ -65,7 +65,7 @@ private Q_SLOTS:
         MemoryFiles m;
         for (int i = 0; i < 5; ++i)
             m.put(Docs + QString("\\note %1.txt").arg(i), "pin");
-        m.slowDisk = Freeze::Limit + 60;
+        m.slowDisk = Freeze::limit() + 60;
         const auto calls = [&] { QStringList c = std::exchange(m.diskCalls, {}); c.removeDuplicates(); c.sort(); return c.join(u' '); };
         std::unique_ptr<MainWindow> w;
         ANSWERS("start", { w = std::make_unique<MainWindow>(&m, MainWindow::Theme::Dark); w->addView(Location::thisPc()); w->show(); },

@@ -83,7 +83,7 @@ private Q_SLOTS:
     void slowDisk()
     {
         KdeFiles files;
-        SlowDisk::slow(m_slow.toUtf8(), Freeze::Limit + 60);
+        SlowDisk::slow(m_slow.toUtf8(), Freeze::limit() + 60);
         std::unique_ptr<MainWindow> w;
         ANSWERS("start", { w = std::make_unique<MainWindow>(&files, MainWindow::Theme::Dark); w->addView(Location::thisPc()); w->show(); },
                 w->view()->url() == Location::thisPc());
