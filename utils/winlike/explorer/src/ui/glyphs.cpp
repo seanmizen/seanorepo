@@ -91,12 +91,17 @@ void Glyphs::magnifier(QPainter &p, QPointF c, const QColor &col)
 }
 void Glyphs::folder(QPainter &p, const QRect &r)
 {
-    const QPoint o = r.topLeft();
-    const QColor back(0xd9a72e), front(0xffdc7c), light(0xffe9a8);
-    p.fillRect(QRect(o + QPoint(1, 2), QSize(6, 2)), back);
-    p.fillRect(QRect(o + QPoint(1, 4), QSize(14, 10)), back);
-    p.fillRect(QRect(o + QPoint(1, 6), QSize(14, 8)), front);
-    p.fillRect(QRect(o + QPoint(1, 6), QSize(14, 1)), light);
+    if (const QIcon icon = QIcon::fromTheme(QStringLiteral("folder")); !icon.isNull()) {
+        icon.paint(&p, r);
+        return;
+    }
+    p.save(); // a system without icon themes
+    p.translate(r.topLeft());
+    p.scale(r.width() / 16.0, r.height() / 16.0);
+    p.fillRect(QRect(1, 2, 6, 2), QColor(0xd9a72e));
+    p.fillRect(QRect(1, 4, 14, 2), QColor(0xd9a72e));
+    p.fillRect(QRect(1, 6, 14, 8), QColor(0xffdc7c));
+    p.restore();
 }
 
 void Glyphs::place(QPainter &p, const QRect &r, int which)

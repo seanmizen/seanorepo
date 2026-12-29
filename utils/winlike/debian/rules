@@ -22,6 +22,7 @@ override_dh_auto_test:
 override_dh_auto_install:
 	dh_auto_install -Dexplorer -Bobj/explorer --destdir=debian/sexplorer
 	dh_auto_install -Dstyle -Bobj/style --destdir=debian/winlike-style
+	python3 icons/make-theme.py debian/winlike-icons/usr/share/icons/winlike
 
 override_dh_auto_clean:
 	rm -rf obj

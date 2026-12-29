@@ -172,6 +172,9 @@ for entry in _add\ panel _lock_screen _logout _run_command _wallpaper 'add widge
 if ls /usr/lib/*/qt6/plugins/styles/winlike.so > /dev/null 2>&1; then
     setting kdeglobals KDE widgetStyle winlike
 fi
+# Icons. Our own folders, and Breeze for all the rest.
+while read -r line; do changed "$line"; done < <(python3 "$HERE/../icons/make-theme.py" "${XDG_DATA_HOME:-$HOME/.local/share}/icons/winlike")
+setting kdeglobals Icons Theme winlike
 # Title bars. The theme is two sets of pictures, one dark and one light. KWin
 # cannot change the set when the colours change, so this takes the set for the
 # present colour scheme. Run the script again after a change of the scheme.

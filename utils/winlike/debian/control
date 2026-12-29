@@ -13,8 +13,9 @@ Build-Depends:
  libkf6solid-dev (>= 6.13),
  libkf6windowsystem-dev (>= 6.13),
  ninja-build,
+ python3:any,
  qt6-base-dev (>= 6.8),
- breeze-icon-theme <!nocheck>,
+ breeze-icon-theme,
  fonts-open-sans <!nocheck>,
  kde-style-breeze <!nocheck>,
  kio6 <!nocheck>,
@@ -25,7 +26,7 @@ Package: sexplorer
 Architecture: any
 Depends: kio6, libqt6svg6, ${misc:Depends}, ${shlibs:Depends}
 Recommends: breeze-icon-theme, fonts-open-sans, kio-extras, ripgrep
-Suggests: ark, winlike-style
+Suggests: ark, winlike-icons, winlike-style
 Description: file manager that looks and works like Windows 10 Explorer
  sean's explorer has the address bar, the Details view and the search of
  Explorer in Windows 10. KIO does all file work. With ripgrep, the search also
@@ -36,6 +37,13 @@ Architecture: any
 Depends: kde-style-breeze, ${misc:Depends}, ${shlibs:Depends}
 Description: Qt style that draws menus as in Windows 10
  This style draws the menus of Qt and KDE programs. Breeze draws all the rest.
+
+Package: winlike-icons
+Architecture: all
+Depends: breeze-icon-theme, ${misc:Depends}
+Description: icon theme with yellow folders
+ Folders for file managers, the desktop and file dialogs. Breeze gives all
+ other icons.
 
 Package: winlike-decoration
 Architecture: all

@@ -140,7 +140,6 @@ void FileDelegate::paintName(QPainter *p, const QRect &r, const QString &text, c
 void FileDelegate::paintPicture(QPainter *p, const QRect &r, const QModelIndex &i) const
 {
     const auto file = i.data(FileTable::FileRole).value<FileInfo>();
-    static const QString Folder = QStringLiteral("folder");
     p->save();
     if (file.hidden || !file.note.isEmpty())
         p->setOpacity(0.5);
@@ -150,12 +149,8 @@ void FileDelegate::paintPicture(QPainter *p, const QRect &r, const QModelIndex &
         p->drawPixmap(r, icon.pixmap(QSize(64, 64).expandedTo(r.size()), p->device()->devicePixelRatio()));
     } else if (!file.folder) {
         icon.paint(p, r);
-    } else if (r.width() > 16 && QIcon::hasThemeIcon(Folder)) {
-        QIcon::fromTheme(Folder).paint(p, r);
     } else {
-        p->translate(r.topLeft());
-        p->scale(r.width() / 16.0, r.height() / 16.0);
-        Glyphs::folder(*p, QRect(0, 0, 16, 16));
+        Glyphs::folder(*p, r);
     }
     p->restore();
 }
