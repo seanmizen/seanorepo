@@ -16,6 +16,7 @@
 #include <QWidget>
 
 class CrumbMenu;
+class HistoryList;
 class QCompleter;
 class QLineEdit;
 
@@ -35,7 +36,10 @@ public:
 
     bool isEditing() const;
     void edit();        // Ctrl+L, Alt+D: text state, all text selected
-    void openHistory(); // F4: text state, cursor at the end, history list open
+    // The text state with the history list. F4: the cursor is at the end. The
+    // arrow: all the text is selected. If the list is open, it closes.
+    void openHistory(bool select = false);
+    bool isChanged() const { return isEditing() && m_changed; } // Refresh is Go
     void cancelEdit();
     void setBusy(bool on); // Refresh becomes Stop, and then a bar moves
     bool isBusy() const { return m_busy; }
@@ -44,6 +48,7 @@ public:
     bool isMoving() const { return m_busyTimer.isActive(); }
     QRect busyRect(qint64 ms) const; // the coloured part, at this time
     QRect refreshRect() const;
+    QRect historyRect() const;
     QRect iconRect() const; // the user can drag it
 
     // For the tests and for accessibility.
@@ -54,6 +59,7 @@ public:
     QString shownName(int i) const; // with "..." if it does not fit
     int firstVisible() const { return m_first; }
     CrumbMenu *menu() const { return m_menu; }
+    HistoryList *historyList() const { return m_list; }
     QLineEdit *lineEdit() const { return m_edit; }
     QStringList suggestions() const { return m_suggestions.stringList(); }
 
@@ -94,7 +100,7 @@ private:
     void checkSubfolders();
     void accept(const QString &text);
     void suggest(const QString &text);
-    QRect historyRect() const;
+    void showPlace(const Crumb &place); // in the text state: its text and its icon
     void moveBusy(); // the timer runs only while the bar is visible
     bool m_busy = false, m_searching = false;
     QBasicTimer m_busyTimer;
@@ -114,6 +120,9 @@ private:
     QLineEdit *m_edit;
     QCompleter *m_completer;
     Suggestions *m_folders;
-    QStringList m_history;
+    HistoryList *m_list;
+    QList<Crumb> m_history; // the text of each place, and the place
+    QUrl m_shown; // the text state has its icon
+    bool m_changed = false; // the text is not the open place
     QPointer<Task> m_listTask, m_checkTask;
 };

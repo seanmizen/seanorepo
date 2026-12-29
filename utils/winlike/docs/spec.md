@@ -154,6 +154,38 @@ Limits of the theme engine (Aurorae):
 | The last folder has no subfolders | It has no chevron | From Sean |
 | The path is too long | The first chevron changes to an overflow menu | From memory |
 
+### History list
+
+The list of the arrow at the right end of the bar. We measured it in dark mode.
+
+| Part | Value |
+|---|---|
+| Position | Below the bar, from its left edge to the right edge of the arrow |
+| Border | `#0078d7`, 1 px |
+| Row | 16 high, icon 16 x 16, text 24 px from the left edge of the list |
+| Rows that show | 14, then a scroll bar. It is light in dark mode too: `#f0f0f0`, `#cdcdcd`, arrows `#606060` |
+| Current row | `#0078d7` with white text |
+| Arrow, hover | `#1b2931`, edge `#227299` |
+| Arrow, pressed | `#1c3947`, edge `#26a0da` |
+| Arrow, list open | `#434343`, edge `#838383` |
+
+| Action | Windows 10, tested | Ours |
+|---|---|---|
+| Click on the arrow | Opens when the button goes up. All the text is selected, and the open place is the current row | Yes |
+| Click on the arrow again, F4 | Closes the list. The text state stays | Yes |
+| F4, list closed | As the arrow, but the cursor is at the end | Yes |
+| Alt+Down in the text | Opens the list | Yes |
+| Pointer on a row | The row is current. The text does not change. The row stays when the pointer leaves | Yes |
+| Wheel | Three rows. The row below the pointer is current | Yes |
+| Down, Up, Home, End, Page Down | Moves the row. The text and the icon of the bar follow | Yes |
+| Esc | Closes the list and puts the text back. A second Esc shows the folders | Yes |
+| Tab | Closes the list | Yes |
+| Alt+Up | Closes the list and goes to the parent folder | Only closes the list |
+| A letter | Goes to the text. The list stays, with no current row | Yes |
+| Click outside | Closes the list. The text state stays | Yes |
+| The text changed | Refresh becomes an arrow, "Go" | Yes |
+| The icons | One for each kind of place | A folder for each folder |
+
 ### Folder menu
 
 The menu is light in dark mode too. We copy that.
