@@ -644,19 +644,26 @@ The keys are Ctrl+Shift+1 to 8, in the order of the table. Shift changes a digit
 another character on most keyboards, so ours looks at the key and not at the
 character.
 
-## Folder icons
+## Icons
 
-The icon theme `winlike` has our own yellow folder, and Breeze gives all other
-icons. Thus the Explorer, the desktop, Dolphin and the file dialogs show the same
-folder. `icons/make-theme.py` makes the theme.
+`icons/list.toml` has one line for each icon name, and it is the one place for all of
+them. A line names a picture of ours in `icons/pictures/`, the icon of KDE (`kde`), or
+the logo of the program itself (`app`). `icons/make-theme.py` makes the icon theme
+`winlike` from the list. Thus the Explorer, the desktop, Dolphin and the file dialogs
+show the same pictures.
 
-- The picture for 16 px is on whole pixels. One drawing is for all larger sizes.
+- To change an icon, change its line or its file. Then run `setup.sh`.
+- A name that is not in the list has the icon of Breeze.
+- The theme Breeze brings all icons of KDE back.
+- All pictures are our own drawings, in the style of the yellow folder. None is a copy
+  of a picture of Microsoft, and no picture has the logo of Windows.
+- A picture with `-16` in its name is for 16 px, and is on whole pixels. The other
+  drawing is for all larger sizes.
 - Documents, Downloads, Music, Pictures and Videos have a symbol on the folder.
-- KDE makes a name shorter before it asks the parent theme. So "folder-new" would
-  give a plain folder. The theme has a link to Breeze for each such command.
-
-The Start button is an S of one line. It is in the same theme, under the names that
-Plasma uses. A change to the theme Breeze thus brings back the logo of Plasma.
+- The Start button is an S of one line, under the names that Plasma uses.
+- KDE looks for a similar name in our theme before it asks the parent theme. So
+  "folder-new" would give a plain folder, and the speaker of the taskbar would give a
+  page of music. The theme has a link to Breeze for each such name.
 
 ## Thumbnails
 
