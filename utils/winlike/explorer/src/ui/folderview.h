@@ -3,19 +3,18 @@
 // This class knows nothing about the window. The window holds a list of folder
 // views and shows one of them. A tab, when we add tabs, is one FolderView.
 #pragma once
+#include "files.h"
 #include "palette.h"
-#include <KFileItem>
-#include <QUrl>
+#include <QPointer>
 #include <QWidget>
 
 class FileList;
-class NameResults;
+class FileTable;
 class QSplitter;
 class QTimer;
 class Search;
+class SortedFiles;
 class TextPane;
-class KDirModel;
-class KDirSortFilterProxyModel;
 class QListWidget;
 class QModelIndex;
 class QStackedWidget;
@@ -24,7 +23,7 @@ class FolderView : public QWidget
 {
     Q_OBJECT
 public:
-    explicit FolderView(QWidget *parent = nullptr);
+    explicit FolderView(Files *files, QWidget *parent = nullptr);
     ~FolderView() override;
 
     QUrl url() const { return m_url; }
@@ -52,13 +51,13 @@ public:
     void setTextPaneWidth(int w);
 
     int count() const;
-    KFileItemList selectedItems() const;
+    QList<FileInfo> selectedItems() const;
     void selectAll();
     void selectNone();
     void invertSelection();
     void selectName(const QString &name); // now, or when the file appears
 
-    // File actions. KIO does the work, shows the progress and allows Undo.
+    // File actions. The system does the work, shows the progress and allows Undo.
     void openSelected();
     void rename();
     void newFolder();
@@ -66,7 +65,6 @@ public:
     void paste();
     void remove(bool permanently);
     void properties();
-    static bool clipboardHasFiles();
 
     bool showsHidden() const;
     void setShowsHidden(bool on);
@@ -95,25 +93,29 @@ private:
     void arriveAt(const QUrl &url, const QString &select);
     void show(const QUrl &url);
     void activate(const QModelIndex &index);
-    void openItem(const KFileItem &item);
-    QList<QUrl> selectedUrls() const;
+    void openItem(const FileInfo &file);
+    void openFile(const FileInfo &file);
+    const SortedFiles *shown() const { return isSearch() ? m_namesProxy : m_proxy; }
+    Files *m_files;
+    QPointer<Watch> m_watch; // null in This PC and in Network
+    QPointer<Task> m_look;
     QUrl m_url;
     QList<QUrl> m_steps;
     QStringList m_stepSearch; // the search that was open in each step
-    int m_at = -1, m_request = 0;
+    int m_at = -1;
     bool m_extensions = true;
     QString m_pendingName;
     bool m_pendingEdit = false;
-    KDirModel *m_model;
-    KDirSortFilterProxyModel *m_proxy;
+    FileTable *m_table;
+    SortedFiles *m_proxy;
     QStackedWidget *m_stack;
     FileList *m_list;
     QListWidget *m_places; // This PC
     QSplitter *m_split;
     QTimer *m_delay;
     Search *m_search;
-    NameResults *m_names;
-    KDirSortFilterProxyModel *m_namesProxy;
+    FileTable *m_names;
+    SortedFiles *m_namesProxy;
     FileList *m_found;
     TextPane *m_text;
     bool m_textActive = false; // the user works in the text pane

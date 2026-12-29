@@ -12,9 +12,10 @@
 static constexpr int BarX = 106, BarY = 6, Gap = 12, RightEdge = 12, SearchMin = 80, BarMin = 200;
 static const QRect Buttons[] = {{4, 2, 30, 30}, {34, 2, 30, 30}, {64, 2, 17, 30}, {81, 2, 24, 30}};
 
-AddressRow::AddressRow(QWidget *parent)
+AddressRow::AddressRow(Files *files, QWidget *parent)
     : QWidget(parent)
-    , m_bar(new AddressBar(this))
+    , m_files(files)
+    , m_bar(new AddressBar(files, this))
     , m_search(new QLineEdit(this))
 {
     setFixedHeight(Height);
@@ -129,7 +130,7 @@ void AddressRow::mousePressEvent(QMouseEvent *e)
     else if (e->button() == Qt::LeftButton && buttonAt(p) == 2 && enabled(2)) {
         QMenu m(this);
         for (int i = int(m_steps.size()) - 1; i >= 0; --i) {
-            QAction *a = m.addAction(Location::crumbs(m_steps[i]).last().name, this, [this, i] { Q_EMIT step(i); });
+            QAction *a = m.addAction(m_files->crumbs(m_steps[i]).last().name, this, [this, i] { Q_EMIT step(i); });
             a->setCheckable(true);
             a->setChecked(i == m_at);
         }

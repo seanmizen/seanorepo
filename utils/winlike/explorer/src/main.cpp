@@ -1,5 +1,5 @@
 // winlike-explorer [--light | --dark] [FOLDER]
-#include "location.h"
+#include "kdefiles.h"
 #include "mainwindow.h"
 #include <QApplication>
 #include <QDir>
@@ -18,6 +18,7 @@ int main(int argc, char **argv)
     f.setPixelSize(12);
     app.setFont(f);
 
+    KdeFiles files; // the only line that chooses the system
     QUrl start = Location::thisPc();
     MainWindow::Theme theme = MainWindow::Theme::System;
     for (const QString &a : app.arguments().mid(1)) {
@@ -26,9 +27,9 @@ int main(int argc, char **argv)
         else if (a == QLatin1String("--dark"))
             theme = MainWindow::Theme::Dark;
         else
-            start = Location::fromText(a, QUrl::fromLocalFile(QDir::currentPath()));
+            start = files.fromText(a, QUrl::fromLocalFile(QDir::currentPath()));
     }
-    auto *w = new MainWindow(theme);
+    auto *w = new MainWindow(&files, theme);
     w->setAttribute(Qt::WA_DeleteOnClose);
     w->addView(start.isValid() ? start : Location::thisPc());
     w->show();

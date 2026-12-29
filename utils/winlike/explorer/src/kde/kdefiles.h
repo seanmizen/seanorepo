@@ -1,0 +1,57 @@
+// Files for Linux. KIO reads and changes the files, so local folders and
+// network folders have the same code. Undo is one list for all programs.
+#pragma once
+#include "files.h"
+class KFileItem;
+
+class KdeFiles : public Files
+{
+    Q_OBJECT
+public:
+    explicit KdeFiles(QObject *parent = nullptr);
+
+    QList<Crumb> places() const override;
+    QList<QUrl> defaultPins() const override;
+    QUrl parentOf(const QUrl &url) const override;
+    QString nameError(const QString &name) const override;
+    Suggestions *suggestions(QObject *owner) override;
+
+    Task *look(const QUrl &url, QWidget *owner) override;
+    Task *list(const QUrl &folder, bool hidden, QObject *owner) override;
+    Watch *watch(const QUrl &folder, QWidget *owner) override;
+    void describe(FileInfo &file) const override;
+    bool isRemote(const QUrl &url) const override;
+    bool canSearchIn(const FileInfo &folder) const override;
+    bool canSearchText(const QUrl &folder) const override;
+    Task *searchText(const TextQuery &query, QObject *owner) override;
+
+    Task *open(const FileInfo &file, QWidget *owner) override;
+    bool canOpenTerminal(const QUrl &folder) const override;
+    Task *openTerminal(const QUrl &folder, QWidget *owner) override;
+    QList<QAction *> openWithEntries(const QList<FileInfo> &files, QWidget *window, QObject *owner) override;
+    QList<QAction *> otherEntries(const QList<FileInfo> &files, QWidget *window, QObject *owner) override;
+    void showProperties(const QList<FileInfo> &files, QWidget *owner) override;
+
+    Task *makeFolder(const QUrl &folder, const QString &name, QWidget *owner) override;
+    Task *rename(const FileInfo &file, const QString &name, QWidget *owner) override;
+    Task *askRename(const QList<FileInfo> &files, QWidget *owner) override;
+    Task *remove(const QList<FileInfo> &files, bool permanently, QWidget *owner) override;
+    void putInClipboard(const QList<FileInfo> &files, bool cut) override;
+    bool clipboardHasFiles() const override;
+    Task *paste(const QUrl &folder, QWidget *owner) override;
+    bool canUndo() const override;
+    void undo() override;
+
+    void addShadow(QWidget *window) override;
+
+protected:
+    QList<Crumb> pathCrumbs(const QUrl &url) const override;
+    QString pathText(const QUrl &url) const override;
+    QUrl parsePath(const QString &text, const QUrl &current) const override;
+};
+
+// The file of KDE, and our plain data. The data keeps the file of KDE, which
+// knows the MIME type and the answers of the network.
+FileInfo infoOf(const KFileItem &item);
+KFileItem itemOf(const FileInfo &file);
+QUrl childOf(const QUrl &folder, const QString &name);

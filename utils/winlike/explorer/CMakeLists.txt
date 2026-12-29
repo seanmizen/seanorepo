@@ -17,15 +17,27 @@ find_package(Qt6 6.8 REQUIRED COMPONENTS Widgets Test)
 find_package(KF6KIO 6.13 REQUIRED)
 find_package(KF6WindowSystem 6.13 REQUIRED)
 
-add_library(explorer STATIC
-  src/addressbar.cpp src/addressrow.cpp src/crumbmenu.cpp src/filelist.cpp src/folderview.cpp
-  src/glyphs.cpp src/location.cpp src/mainwindow.cpp src/navpane.cpp src/results.cpp src/search.cpp src/titlebar.cpp
-  src/commands.h)
-target_include_directories(explorer PUBLIC src)
-target_link_libraries(explorer PUBLIC Qt6::Widgets KF6::KIOCore KF6::KIOGui KF6::KIOWidgets KF6::KIOFileWidgets KF6::WindowSystem)
+# Three parts (.claude/rules/winlike.md). The first two link Qt only, so a KDE
+# header does not compile there. The test `boundary` finds the rest.
+add_library(explorer-files STATIC src/files/files.cpp src/files/location.cpp src/files/files.h src/files/task.h)
+target_include_directories(explorer-files PUBLIC src/files)
+target_link_libraries(explorer-files PUBLIC Qt6::Gui)
+
+add_library(explorer-ui STATIC
+  src/ui/addressbar.cpp src/ui/addressrow.cpp src/ui/crumbmenu.cpp src/ui/filelist.cpp src/ui/filetable.cpp
+  src/ui/folderview.cpp src/ui/glyphs.cpp src/ui/mainwindow.cpp src/ui/navpane.cpp src/ui/results.cpp
+  src/ui/search.cpp src/ui/titlebar.cpp src/ui/commands.h)
+target_include_directories(explorer-ui PUBLIC src/ui)
+target_link_libraries(explorer-ui PUBLIC explorer-files Qt6::Widgets)
+
+add_library(explorer-kde STATIC
+  src/kde/jobs.cpp src/kde/kdefiles.cpp src/kde/paths.cpp src/kde/ripgrep.cpp src/kde/shadow.cpp)
+target_include_directories(explorer-kde PUBLIC src/kde)
+target_link_libraries(explorer-kde PUBLIC explorer-files
+  PRIVATE Qt6::Widgets KF6::KIOCore KF6::KIOGui KF6::KIOWidgets KF6::KIOFileWidgets KF6::WindowSystem)
 
 add_executable(winlike-explorer src/main.cpp)
-target_link_libraries(winlike-explorer PRIVATE explorer)
+target_link_libraries(winlike-explorer PRIVATE explorer-ui explorer-kde)
 
 include(GNUInstallDirs)
 install(TARGETS winlike-explorer)
@@ -33,9 +45,19 @@ install(FILES data/winlike-explorer.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}
 install(FILES data/winlike-explorer.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
 
 enable_testing()
-foreach(t addressbar search window)
+# The user interface with the real files of KDE, and KDE alone.
+foreach(t addressbar search window kde)
   add_executable(test-${t} tests/test-${t}.cpp)
-  target_link_libraries(test-${t} PRIVATE explorer Qt6::Test)
+  target_link_libraries(test-${t} PRIVATE explorer-ui explorer-kde Qt6::Test)
+endforeach()
+target_link_libraries(test-window PRIVATE KF6::KIOWidgets) # to find its Properties dialog
+# The user interface with files in memory and the paths of Windows. No KDE.
+add_executable(test-memory tests/test-memory.cpp tests/memoryfiles.cpp tests/memoryfiles.h)
+target_link_libraries(test-memory PRIVATE explorer-ui Qt6::Test)
+add_executable(test-boundary tests/test-boundary.cpp)
+target_compile_definitions(test-boundary PRIVATE SOURCES="${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(test-boundary PRIVATE Qt6::Test)
+foreach(t addressbar search window kde memory boundary)
   add_test(NAME ${t} COMMAND test-${t})
   set_tests_properties(${t} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endforeach()

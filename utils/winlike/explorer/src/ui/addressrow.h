@@ -6,6 +6,7 @@
 #include <QWidget>
 
 class AddressBar;
+class Files;
 class QLineEdit;
 
 class AddressRow : public QWidget
@@ -14,7 +15,7 @@ class AddressRow : public QWidget
 public:
     static constexpr int Height = 35;
 
-    explicit AddressRow(QWidget *parent = nullptr);
+    explicit AddressRow(Files *files, QWidget *parent = nullptr);
     AddressBar *bar() const { return m_bar; }
     QLineEdit *search() const { return m_search; }
     QRect dividerRect() const;
@@ -43,6 +44,7 @@ private:
     int buttonAt(QPoint p) const;
     bool enabled(int button) const;
     QRect searchRect() const;
+    Files *m_files;
     AddressBar *m_bar;
     QLineEdit *m_search;
     QList<QUrl> m_steps;

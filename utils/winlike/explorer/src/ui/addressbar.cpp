@@ -2,8 +2,6 @@
 #include "crumbmenu.h"
 #include "filelist.h"
 #include "glyphs.h"
-#include <KIO/ListJob>
-#include <KUrlCompletion>
 #include <QAbstractItemView>
 #include <QApplication>
 #include <QClipboard>
@@ -22,12 +20,13 @@
 static constexpr int IconX = 5, RootX = 21, ChevronWidth = 14, PadLeft = 5, PadRight = 4;
 static constexpr int HistoryWidth = 17, RefreshWidth = 19, BlankMin = 40, EditTextX = 25;
 
-AddressBar::AddressBar(QWidget *parent)
+AddressBar::AddressBar(Files *files, QWidget *parent)
     : QWidget(parent)
+    , m_files(files)
     , m_menu(new CrumbMenu(this))
     , m_edit(new QLineEdit(this))
     , m_completer(new QCompleter(&m_suggestions, this))
-    , m_completion(new KUrlCompletion(KUrlCompletion::DirCompletion))
+    , m_folders(files->suggestions(this))
 {
     setFixedHeight(Height);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
@@ -47,15 +46,15 @@ AddressBar::AddressBar(QWidget *parent)
     connect(m_completer, qOverload<const QString &>(&QCompleter::activated), this, &AddressBar::accept);
     connect(m_completer, qOverload<const QString &>(&QCompleter::highlighted), m_edit, &QLineEdit::setText);
     // A slow place gives its names later.
-    connect(m_completion, &KCompletion::matches, this, [this](const QStringList &) {
+    connect(m_folders, &Suggestions::more, this, [this] {
         if (isEditing())
             suggest(m_edit->text());
     });
 
     connect(m_menu, &CrumbMenu::chosen, this, &AddressBar::navigate);
     connect(m_menu, &CrumbMenu::closed, this, [this] {
-        if (m_listJob)
-            m_listJob->kill();
+        if (m_listTask)
+            m_listTask->cancel();
         m_open = {};
         m_hot = hitTest(mapFromGlobal(QCursor::pos()));
         update();
@@ -79,11 +78,6 @@ AddressBar::AddressBar(QWidget *parent)
 AddressBar::~AddressBar()
 {
     disconnect(m_menu, nullptr, this, nullptr);
-    if (m_listJob)
-        m_listJob->kill();
-    if (m_checkJob)
-        m_checkJob->kill();
-    delete m_completion;
 }
 
 void AddressBar::setPalette10(const Palette &p)
@@ -99,8 +93,8 @@ void AddressBar::setPalette10(const Palette &p)
 void AddressBar::setUrl(const QUrl &url)
 {
     m_url = Location::normal(url);
-    m_crumbs = Location::crumbs(m_url);
-    const QString text = Location::toText(m_url);
+    m_crumbs = m_files->crumbs(m_url);
+    const QString text = m_files->toText(m_url);
     m_history.removeAll(text);
     m_history.prepend(text);
     while (m_history.size() > 25)
@@ -114,21 +108,16 @@ void AddressBar::setUrl(const QUrl &url)
 // The last folder has a chevron only if it has subfolders.
 void AddressBar::checkSubfolders()
 {
-    if (m_checkJob)
-        m_checkJob->kill();
+    if (m_checkTask)
+        m_checkTask->cancel();
     m_lastHasSubfolders = m_url == Location::thisPc();
     if (Location::isVirtual(m_url))
         return;
-    auto *job = KIO::listDir(m_url, KIO::HideProgressInfo, KIO::ListJob::ListFlags{});
-    job->setUiDelegate(nullptr);
-    m_checkJob = job;
-    connect(job, &KIO::ListJob::entries, this, [this, job](KIO::Job *, const KIO::UDSEntryList &list) {
-        const bool found = std::any_of(list.begin(), list.end(), [](const KIO::UDSEntry &e) {
-            return e.isDir() && !e.stringValue(KIO::UDSEntry::UDS_NAME).startsWith(QLatin1Char('.'));
-        });
-        if (found && job == m_checkJob) {
+    m_checkTask = m_files->list(m_url, false, this);
+    connect(m_checkTask, &Task::found, this, [this](const QList<FileInfo> &files) {
+        if (std::any_of(files.begin(), files.end(), [](const FileInfo &f) { return f.folder; })) {
             m_lastHasSubfolders = true;
-            job->kill();
+            m_checkTask->cancel();
             layoutCrumbs();
         }
     });
@@ -327,7 +316,7 @@ void AddressBar::contextMenuEvent(QContextMenuEvent *e)
     if (isEditing())
         return;
     QMenu m(this);
-    m.addAction(QStringLiteral("Copy address"), this, [this] { QApplication::clipboard()->setText(Location::toText(m_url)); });
+    m.addAction(QStringLiteral("Copy address"), this, [this] { QApplication::clipboard()->setText(m_files->toText(m_url)); });
     m.addAction(QStringLiteral("Edit address"), this, &AddressBar::edit);
     m.addAction(QStringLiteral("Delete history"), this, [this] { m_history.clear(); });
     m.exec(e->globalPos());
@@ -354,41 +343,33 @@ void AddressBar::openMenu(Hit h)
 
 void AddressBar::list(const QUrl &folder, const QUrl &current)
 {
-    if (m_listJob)
-        m_listJob->kill();
+    if (m_listTask)
+        m_listTask->cancel();
     if (folder.isEmpty()) {
-        m_menu->setItems({{QStringLiteral("This PC"), Location::thisPc()}, {QStringLiteral("Network"), Location::network()}}, current);
+        m_menu->setItems({m_files->crumbs(Location::thisPc()).first(), m_files->crumbs(Location::network()).first()}, current);
         return;
     }
     if (Location::isVirtual(folder)) {
-        m_menu->setItems(folder == Location::thisPc() ? Location::thisPcChildren() : QList<Crumb>(), current);
+        m_menu->setItems(folder == Location::thisPc() ? m_files->places() : QList<Crumb>(), current);
         return;
     }
     m_menu->setMessage(QStringLiteral("Loading..."));
-    auto *job = KIO::listDir(folder, KIO::HideProgressInfo, KIO::ListJob::ListFlags{});
-    job->setUiDelegate(nullptr);
-    m_listJob = job;
+    m_listTask = m_files->list(folder, false, this);
     auto found = std::make_shared<QList<Crumb>>();
-    connect(job, &KIO::ListJob::entries, this, [folder, found](KIO::Job *, const KIO::UDSEntryList &entries) {
-        for (const KIO::UDSEntry &e : entries) {
-            const QString name = e.stringValue(KIO::UDSEntry::UDS_NAME);
-            if (!e.isDir() || name.startsWith(QLatin1Char('.')))
-                continue;
-            QUrl u = folder;
-            u.setPath(folder.path() + (folder.path().endsWith(QLatin1Char('/')) ? QString() : QStringLiteral("/")) + name);
-            found->append({name, u});
-        }
+    connect(m_listTask, &Task::found, this, [found](const QList<FileInfo> &files) {
+        for (const FileInfo &f : files)
+            if (f.folder)
+                found->append({f.name, f.url});
     });
-    connect(job, &KJob::result, this, [this, job, found, current] {
-        if (job != m_listJob || !m_menu->isVisible())
+    connect(m_listTask, &Task::done, this, [this, found, current](Task::End end, const QString &error) {
+        if (!m_menu->isVisible())
             return;
-        if (job->error()) {
-            m_menu->setMessage(job->errorString());
+        if (end == Task::End::Failed) {
+            m_menu->setMessage(error);
             return;
         }
         // "File 2" comes before "File 10". The C locale cannot do this.
-        const QLocale here;
-        std::sort(found->begin(), found->end(), [&](const Crumb &a, const Crumb &b) { return Location::compareNames(a.name, b.name) < 0; });
+        std::sort(found->begin(), found->end(), [](const Crumb &a, const Crumb &b) { return Location::compareNames(a.name, b.name) < 0; });
         m_menu->setItems(*found, current);
     });
 }
@@ -399,8 +380,8 @@ void AddressBar::edit()
 {
     m_menu->hide();
     m_hot = {};
-    m_completion->setDir(Location::isVirtual(m_url) ? QUrl() : m_url);
-    m_edit->setText(Location::toText(m_url));
+    m_folders->setFolder(Location::isVirtual(m_url) ? QUrl() : m_url);
+    m_edit->setText(m_files->toText(m_url));
     m_edit->show();
     m_edit->setFocus(Qt::ShortcutFocusReason);
     m_edit->selectAll();
@@ -430,8 +411,7 @@ void AddressBar::suggest(const QString &text)
         m_completer->popup()->hide();
         return;
     }
-    m_completion->makeCompletion(text);
-    QStringList all = m_completion->allMatches();
+    QStringList all = m_folders->find(text);
     all.sort(Qt::CaseInsensitive);
     m_suggestions.setStringList(all);
     if (all.isEmpty())
@@ -441,7 +421,7 @@ void AddressBar::suggest(const QString &text)
 }
 void AddressBar::accept(const QString &text)
 {
-    const QUrl url = Location::fromText(text, m_url);
+    const QUrl url = m_files->fromText(text, m_url);
     if (!url.isValid()) {
         Q_EMIT invalidText(text);
         return;

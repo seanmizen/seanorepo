@@ -2,6 +2,7 @@
 // docs/spec.md, "Address bar: behaviour".
 #include "addressbar.h"
 #include "addressrow.h"
+#include "kdefiles.h"
 #include "crumbmenu.h"
 #include <QApplication>
 #include <QDir>
@@ -14,6 +15,7 @@
 class TestAddressBar : public QObject
 {
     Q_OBJECT
+    KdeFiles m_files;
     QTemporaryDir m_home;
     QString m_docs;
     static QUrl u(const QString &p) { return QUrl::fromLocalFile(p); }
@@ -27,7 +29,7 @@ class TestAddressBar : public QObject
     static void go(AddressRow *r, const QUrl &url) { r->setState(url, {url}, 0); }
     std::unique_ptr<AddressRow> row(const QString &path, int width = 1084)
     {
-        auto r = std::make_unique<AddressRow>();
+        auto r = std::make_unique<AddressRow>(&m_files);
         r->resize(width, AddressRow::Height);
         r->show();
         go(r.get(), u(path));
@@ -51,11 +53,11 @@ private Q_SLOTS:
     void crumbsLikeWindows()
     {
         const QString home = QFileInfo(m_home.path()).fileName();
-        QCOMPARE(names(Location::crumbs(u(m_docs + "/Work"))), QStringList({"This PC", "Documents", "Work"}));
-        QCOMPARE(names(Location::crumbs(u(m_home.path() + "/projects/repo"))), QStringList({"This PC", home, "projects", "repo"}));
-        QCOMPARE(names(Location::crumbs(u("/etc/apt"))), QStringList({"This PC", "File system", "etc", "apt"}));
-        QCOMPARE(names(Location::crumbs(QUrl("smb://nas/share/a"))), QStringList({"Network", "nas", "share", "a"}));
-        QCOMPARE(Location::crumbs(QUrl("smb://nas/share/a"))[2].url, QUrl("smb://nas/share"));
+        QCOMPARE(names(m_files.crumbs(u(m_docs + "/Work"))), QStringList({"This PC", "Documents", "Work"}));
+        QCOMPARE(names(m_files.crumbs(u(m_home.path() + "/projects/repo"))), QStringList({"This PC", home, "projects", "repo"}));
+        QCOMPARE(names(m_files.crumbs(u("/etc/apt"))), QStringList({"This PC", "File system", "etc", "apt"}));
+        QCOMPARE(names(m_files.crumbs(QUrl("smb://nas/share/a"))), QStringList({"Network", "nas", "share", "a"}));
+        QCOMPARE(m_files.crumbs(QUrl("smb://nas/share/a"))[2].url, QUrl("smb://nas/share"));
     }
 
     void textToUrl_data()
@@ -79,7 +81,7 @@ private Q_SLOTS:
     {
         QFETCH(QString, text);
         QFETCH(QUrl, url);
-        QCOMPARE(Location::fromText(text, u("/etc")), url);
+        QCOMPARE(m_files.fromText(text, u("/etc")), url);
     }
 
     void clickOnNameGoesThere()

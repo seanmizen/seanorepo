@@ -1,84 +1,47 @@
 #include "folderview.h"
 #include "filelist.h"
-#include "location.h"
+#include "filetable.h"
+#include "glyphs.h"
 #include "results.h"
 #include "search.h"
-#include <KDirLister>
-#include <KDirModel>
-#include <KDirSortFilterProxyModel>
-#include <KIO/CopyJob>
-#include <KIO/DeleteOrTrashJob>
-#include <KIO/FileUndoManager>
-#include <KIO/JobUiDelegateFactory>
-#include <KIO/MkdirJob>
-#include <KIO/OpenUrlJob>
-#include <KIO/Paste>
-#include <KIO/PasteJob>
-#include <KIO/StatJob>
-#include <KJobWidgets>
-#include <KIO/RenameFileDialog>
-#include <KPropertiesDialog>
-#include <KUrlMimeData>
-#include <QApplication>
-#include <QClipboard>
 #include <QItemSelectionModel>
 #include <QListWidget>
-#include <QMimeData>
+#include <QPainter>
 #include <QKeyEvent>
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QTimer>
 #include <QVBoxLayout>
 
-namespace {
-// Folders are first. When the user reverses the order, Windows puts them last,
-// but not when the type is the order.
-class SortedFiles : public KDirSortFilterProxyModel
+// Only for a system without icon themes.
+static QIcon folderIcon()
 {
-public:
-    using KDirSortFilterProxyModel::KDirSortFilterProxyModel;
-
-protected:
-    bool lessThan(const QModelIndex &l, const QModelIndex &r) const override
-    {
-        const KFileItem a = l.data(KDirModel::FileItemRole).value<KFileItem>(), b = r.data(KDirModel::FileItemRole).value<KFileItem>();
-        const int column = l.column();
-        if (a.isDir() != b.isDir())
-            return a.isDir() == (column != KDirModel::Type || sortOrder() == Qt::AscendingOrder);
-        int c = 0;
-        if (column == KDirModel::ModifiedTime)
-            c = a.time(KFileItem::ModificationTime) < b.time(KFileItem::ModificationTime) ? -1 : a.time(KFileItem::ModificationTime) > b.time(KFileItem::ModificationTime);
-        else if (column == KDirModel::Size && !a.isDir())
-            c = a.size() < b.size() ? -1 : a.size() > b.size();
-        else if (column == NameResults::Folder)
-            c = Location::compareNames(l.data().toString(), r.data().toString());
-        else if (column == KDirModel::Type)
-            c = Location::compareNames(a.mimeComment(), b.mimeComment());
-        return (c ? c : Location::compareNames(a.name(), b.name())) < 0;
-    }
-};
+    QPixmap own(16, 16);
+    own.fill(Qt::transparent);
+    QPainter p(&own);
+    Glyphs::folder(p, own.rect());
+    p.end();
+    return QIcon::fromTheme(QStringLiteral("folder"), QIcon(own));
 }
 
-FolderView::FolderView(QWidget *parent)
+FolderView::FolderView(Files *files, QWidget *parent)
     : QWidget(parent)
-    , m_model(new KDirModel(this))
-    , m_proxy(new SortedFiles(this))
+    , m_files(files)
+    , m_table(new FileTable(files, false, this))
+    , m_proxy(new SortedFiles(m_table, this))
     , m_stack(new QStackedWidget(this))
     , m_list(new FileList(this))
     , m_places(new QListWidget(this))
     , m_split(new QSplitter(this))
     , m_delay(new QTimer(this))
-    , m_search(new Search(this))
-    , m_names(new NameResults(this))
-    , m_namesProxy(new SortedFiles(this))
+    , m_search(new Search(files, this))
+    , m_names(new FileTable(files, true, this))
+    , m_namesProxy(new SortedFiles(m_names, this))
     , m_found(new FileList(this))
-    , m_text(new TextPane(this))
+    , m_text(new TextPane(files, this))
 {
-    m_model->dirLister()->setAutoErrorHandlingEnabled(false);
-    m_model->dirLister()->setMainWindow(window());
-    m_proxy->setSourceModel(m_model);
     m_list->setModel(m_proxy);
-    m_namesProxy->setSourceModel(m_names);
+    m_namesProxy->setShowsHidden(true); // the search leaves them out
     m_found->setModel(m_namesProxy);
     auto *box = new QVBoxLayout(this);
     box->setContentsMargins(0, 0, 0, 0);
@@ -115,7 +78,7 @@ FolderView::FolderView(QWidget *parent)
     m_delay->setSingleShot(true);
     m_delay->setInterval(250);
     connect(m_delay, &QTimer::timeout, this, &FolderView::searchNow);
-    connect(m_search, &Search::namesFound, m_names, &NameResults::add);
+    connect(m_search, &Search::namesFound, m_names, &FileTable::add);
     connect(m_search, &Search::textFound, this, [this](const QList<TextMatch> &m) {
         m_text->results()->add(m);
         showSearchState();
@@ -134,24 +97,21 @@ FolderView::FolderView(QWidget *parent)
             Q_EMIT menuRequested(m_text->list()->viewport()->mapToGlobal(p), true);
     });
     m_text->list()->installEventFilter(this);
-    connect(m_model->dirLister(), &KCoreDirLister::jobError, this, [this](KIO::Job *job) { Q_EMIT failed(job->errorString()); });
 }
 void FolderView::setUpList(FileList *list)
 {
     auto *h = list->header();
-    for (int c = 0; c < list->model()->columnCount(); ++c)
-        h->setSectionHidden(c, c != KDirModel::Name && c != KDirModel::ModifiedTime && c != KDirModel::Type && c != KDirModel::Size && c != NameResults::Folder);
     // The order and the widths of Windows: Name, Date modified, Type, Size.
-    h->moveSection(h->visualIndex(KDirModel::ModifiedTime), 1);
-    h->moveSection(h->visualIndex(KDirModel::Type), 2);
-    h->moveSection(h->visualIndex(KDirModel::Size), 3);
-    h->resizeSection(KDirModel::Name, 273);
-    h->resizeSection(KDirModel::ModifiedTime, 144);
-    h->resizeSection(KDirModel::Type, 120);
-    h->resizeSection(KDirModel::Size, 80);
-    if (h->count() > NameResults::Folder)
-        h->resizeSection(NameResults::Folder, 240);
-    list->sortByColumn(KDirModel::Name, Qt::AscendingOrder);
+    h->moveSection(h->visualIndex(FileTable::Modified), 1);
+    h->moveSection(h->visualIndex(FileTable::Type), 2);
+    h->moveSection(h->visualIndex(FileTable::Size), 3);
+    h->resizeSection(FileTable::Name, 273);
+    h->resizeSection(FileTable::Modified, 144);
+    h->resizeSection(FileTable::Type, 120);
+    h->resizeSection(FileTable::Size, 80);
+    if (h->count() > FileTable::Folder)
+        h->resizeSection(FileTable::Folder, 240);
+    list->sortByColumn(FileTable::Name, Qt::AscendingOrder);
     list->installEventFilter(this);
 
     connect(list, &QTreeView::activated, this, &FolderView::activate);
@@ -164,38 +124,31 @@ void FolderView::setUpList(FileList *list)
         Q_EMIT menuRequested(list->viewport()->mapToGlobal(p), onFile);
     });
     connect(list->names(), &FileDelegate::renamed, this, [this](const QModelIndex &i, const QString &name) {
-        const KFileItem item = i.data(KDirModel::FileItemRole).value<KFileItem>();
-        if (name.isEmpty() || name == item.name())
+        const auto file = i.data(FileTable::FileRole).value<FileInfo>();
+        if (name.isEmpty() || name == file.name)
             return;
-        if (name.contains(QLatin1Char('/')) || name == QLatin1String(".") || name == QLatin1String("..")) {
-            Q_EMIT failed(QStringLiteral("A file name cannot contain '/'."));
+        if (const QString error = m_files->nameError(name); !error.isEmpty()) {
+            Q_EMIT failed(error);
             return;
         }
-        const QUrl from = item.url();
-        QUrl target = from.adjusted(QUrl::RemoveFilename);
-        target.setPath(target.path() + name);
-        auto *job = KIO::moveAs(from, target);
-        KJobWidgets::setWindow(job, window());
-        KIO::FileUndoManager::self()->recordJob(KIO::FileUndoManager::Rename, {from}, target, job);
-        connect(job, &KJob::result, this, [this, job, from, target] {
-            if (job->error())
-                return;
-            m_names->rename(from, target);
-            m_text->results()->remove(from); // its lines have the old name
+        Task *task = m_files->rename(file, name, this);
+        connect(task, &Task::found, this, [this, from = file.url](const QList<FileInfo> &now) {
+            m_names->change({{from, now.first()}});
+            m_text->results()->remove({from}); // its lines have the old name
         });
     });
 }
 FolderView::~FolderView()
 {
     m_search->disconnect(this);
-    m_model->dirLister()->stop();
+    delete m_watch;
 }
 
 QString FolderView::title() const
 {
     if (m_url.isEmpty())
         return {};
-    const QString name = Location::crumbs(m_url).last().name;
+    const QString name = m_files->crumbs(m_url).last().name;
     return isSearch() ? QStringLiteral("%1 - Search Results in %2").arg(m_searchText, name) : name;
 }
 
@@ -224,7 +177,7 @@ void FolderView::setSearch(const QString &text)
             m_text->results()->clear();
         }
         m_stack->setCurrentWidget(m_found);
-        m_text->setVisible(Search::canSearchText(m_url));
+        m_text->setVisible(m_files->canSearchText(m_url));
         setTextPaneWidth(m_textWidth);
         setFocusProxy(m_found);
         m_delay->start();
@@ -246,7 +199,7 @@ void FolderView::searchNow()
     m_search->stop();
     m_names->clear();
     m_text->results()->clear();
-    m_text->setVisible(Search::canSearchText(m_url));
+    m_text->setVisible(m_files->canSearchText(m_url));
     m_search->start(m_url, m_searchText, showsHidden());
 }
 void FolderView::stopSearch()
@@ -280,16 +233,14 @@ void FolderView::setTextPaneWidth(int w)
 }
 void FolderView::openFileLocation()
 {
-    const KFileItemList items = selectedItems();
+    const QList<FileInfo> items = selectedItems();
     if (items.size() == 1)
-        arriveAt(items.first().url().adjusted(QUrl::RemoveFilename), items.first().name());
+        arriveAt(m_files->parentOf(items.first().url), items.first().name);
 }
 void FolderView::removeResults(const QList<QUrl> &urls)
 {
-    for (const QUrl &u : urls) {
-        m_names->remove(u);
-        m_text->results()->remove(u);
-    }
+    m_names->remove(urls);
+    m_text->results()->remove(urls);
     showSearchState();
 }
 // Back to a folder opens the search that was there.
@@ -317,8 +268,9 @@ void FolderView::open(const QUrl &url) { arriveAt(url, {}); }
 void FolderView::arriveAt(const QUrl &input, const QString &select)
 {
     const QUrl url = Location::normal(input);
-    const int request = ++m_request; // Only the last request counts.
-    auto arrive = [this, url, select] {
+    if (m_look) // Only the last request counts.
+        m_look->cancel();
+    auto arrive = [this, select](const QUrl &url) {
         rememberSearch();
         if (m_steps.value(m_at) != url) {
             m_steps = m_steps.mid(0, m_at + 1);
@@ -332,30 +284,32 @@ void FolderView::arriveAt(const QUrl &input, const QString &select)
             selectName(select);
     };
     if (Location::isVirtual(url)) {
-        arrive();
+        arrive(url);
         return;
     }
-    auto *job = KIO::stat(url, KIO::StatJob::SourceSide, KIO::StatDefaultDetails, KIO::HideProgressInfo);
-    KJobWidgets::setWindow(job, window());
-    connect(job, &KJob::result, this, [this, job, url, request, arrive] {
-        if (request != m_request)
-            return;
-        if (job->error()) {
-            Q_EMIT failed(QStringLiteral("Cannot find '%1'. Check the spelling and try again.").arg(Location::toText(url)));
-        } else if (job->statResult().isDir()) {
-            arrive();
+    m_look = m_files->look(url, this);
+    connect(m_look, &Task::found, this, [this, arrive](const QList<FileInfo> &files) {
+        // Files gives the URL again, because the text of a path can differ
+        // from its real name.
+        if (files.first().folder) {
+            arrive(files.first().url);
         } else { // The address of a file opens the file, as in Windows.
-            auto *run = new KIO::OpenUrlJob(url);
-            run->setUiDelegate(KIO::createDefaultJobUiDelegate(KJobUiDelegate::AutoHandlingEnabled, window()));
-            run->start();
+            FileInfo file;
+            file.url = files.first().url;
+            openFile(file);
         }
+    });
+    connect(m_look, &Task::done, this, [this, url](Task::End end) {
+        if (end != Task::End::Good)
+            Q_EMIT failed(QStringLiteral("Cannot find '%1'. Check the spelling and try again.").arg(m_files->toText(url)));
     });
 }
 void FolderView::goToStep(int index)
 {
     if (index < 0 || index >= steps().size())
         return;
-    ++m_request;
+    if (m_look)
+        m_look->cancel();
     if (isSearch() && index >= m_at) { // Back from the search to its folder
         if (index == m_at)
             setSearch({});
@@ -367,7 +321,7 @@ void FolderView::goToStep(int index)
     const QString search = m_stepSearch.value(index);
     show(m_steps[index]);
     setSearch(search);
-    if (from.adjusted(QUrl::RemoveFilename | QUrl::StripTrailingSlash) == m_url)
+    if (!Location::isVirtual(from) && m_files->parentOf(from) == m_url)
         selectName(from.fileName());
 }
 void FolderView::show(const QUrl &url)
@@ -376,12 +330,13 @@ void FolderView::show(const QUrl &url)
     m_url = url;
     m_pendingName.clear();
     m_pendingEdit = false;
+    delete m_watch;
+    m_table->clear();
     if (Location::isVirtual(url)) {
-        m_model->dirLister()->stop();
         m_places->clear();
         if (url == Location::thisPc())
-            for (const Crumb &c : Location::thisPcChildren()) {
-                auto *i = new QListWidgetItem(QIcon::fromTheme(QStringLiteral("folder")), c.name, m_places);
+            for (const Crumb &c : m_files->places()) {
+                auto *i = new QListWidgetItem(folderIcon(), c.name, m_places);
                 i->setData(Qt::UserRole, c.url);
             }
         m_stack->setCurrentWidget(m_places);
@@ -389,41 +344,45 @@ void FolderView::show(const QUrl &url)
     } else {
         m_stack->setCurrentWidget(m_list);
         setFocusProxy(m_list);
-        m_model->dirLister()->openUrl(url);
+        m_watch = m_files->watch(url, this);
+        connect(m_watch, &Watch::reset, m_table, &FileTable::clear);
+        connect(m_watch, &Watch::added, m_table, &FileTable::add);
+        connect(m_watch, &Watch::changed, m_table, &FileTable::change);
+        connect(m_watch, &Watch::removed, m_table, &FileTable::remove);
+        connect(m_watch, &Watch::failed, this, &FolderView::failed);
     }
     m_list->scrollToTop();
     Q_EMIT locationChanged();
     Q_EMIT countChanged();
 }
-bool FolderView::canGoUp() const { return !m_url.isEmpty() && Location::crumbs(m_url).size() > 1; }
+bool FolderView::canGoUp() const { return !m_url.isEmpty() && m_files->crumbs(m_url).size() > 1; }
 void FolderView::up()
 {
     if (!canGoUp())
         return;
-    const auto c = Location::crumbs(m_url);
+    const auto c = m_files->crumbs(m_url);
     arriveAt(c[c.size() - 2].url, m_url.fileName());
 }
 void FolderView::reload()
 {
     if (isSearch())
         searchNow();
-    else if (!Location::isVirtual(m_url))
-        m_model->dirLister()->openUrl(m_url, KDirLister::Reload);
+    else if (m_watch)
+        m_watch->reload();
 }
 
 int FolderView::count() const { return Location::isVirtual(m_url) ? m_places->count() : list()->model()->rowCount(); }
-KFileItemList FolderView::selectedItems() const
+QList<FileInfo> FolderView::selectedItems() const
 {
-    KFileItemList out;
+    QList<FileInfo> out;
     if (Location::isVirtual(m_url))
         return out; // The hidden list can still have a selection.
     if (isSearch() && m_textActive)
         return m_text->selectedItems();
     for (const QModelIndex &i : list()->selectionModel()->selectedRows())
-        out.append(i.data(KDirModel::FileItemRole).value<KFileItem>());
+        out.append(shown()->at(i.row()));
     return out;
 }
-QList<QUrl> FolderView::selectedUrls() const { return selectedItems().urlList(); }
 void FolderView::selectAll() { isSearch() && m_textActive ? m_text->list()->selectAll() : list()->selectAll(); }
 void FolderView::selectNone()
 {
@@ -440,9 +399,9 @@ void FolderView::selectName(const QString &name)
 {
     m_pendingName = name;
     for (int r = 0; r < m_proxy->rowCount(); ++r) {
-        const QModelIndex i = m_proxy->index(r, 0);
-        if (i.data(KDirModel::FileItemRole).value<KFileItem>().name() != name)
+        if (m_proxy->at(r).name != name)
             continue;
+        const QModelIndex i = m_proxy->index(r, 0);
         const bool edit = m_pendingEdit;
         m_pendingName.clear();
         m_pendingEdit = false;
@@ -456,126 +415,108 @@ void FolderView::selectName(const QString &name)
 
 void FolderView::activate(const QModelIndex &index)
 {
-    openItem(index.data(KDirModel::FileItemRole).value<KFileItem>());
+    openItem(index.data(FileTable::FileRole).value<FileInfo>());
 }
-void FolderView::openItem(const KFileItem &item)
+void FolderView::openItem(const FileInfo &file)
 {
-    if (item.isNull())
+    if (file.isNull())
         return;
-    if (item.isDir()) {
-        open(item.targetUrl());
-        return;
-    }
-    auto *job = new KIO::OpenUrlJob(item.targetUrl(), item.mimetype());
-    job->setUiDelegate(KIO::createDefaultJobUiDelegate(KJobUiDelegate::AutoHandlingEnabled, window()));
-    job->start();
+    if (file.folder)
+        open(file.target);
+    else
+        openFile(file);
+}
+void FolderView::openFile(const FileInfo &file)
+{
+    connect(m_files->open(file, this), &Task::done, this, [this](Task::End end, const QString &error) {
+        if (end == Task::End::Failed)
+            Q_EMIT failed(error);
+    });
 }
 void FolderView::openSelected()
 {
-    const KFileItemList items = selectedItems();
-    for (const KFileItem &i : items) // Two folders would need tabs or windows.
-        if (items.size() == 1 || !i.isDir())
+    const QList<FileInfo> items = selectedItems();
+    for (const FileInfo &i : items) // Two folders would need tabs or windows.
+        if (items.size() == 1 || !i.folder)
             openItem(i);
 }
 void FolderView::rename()
 {
     if (isSearch() && m_textActive) { // A line of text is no place to type a name.
-        const KFileItemList items = selectedItems();
+        const QList<FileInfo> items = selectedItems();
         if (items.isEmpty())
             return;
-        auto *d = new KIO::RenameFileDialog(items, window());
-        d->setAttribute(Qt::WA_DeleteOnClose);
-        connect(d, &KIO::RenameFileDialog::renamingFinished, this, &FolderView::searchNow);
-        d->open();
+        connect(m_files->askRename(items, this), &Task::done, this, [this](Task::End end) {
+            if (end == Task::End::Good)
+                searchNow();
+        });
         return;
     }
     const auto rows = list()->selectionModel()->selectedRows();
     if (rows.isEmpty() || Location::isVirtual(m_url))
         return;
-    // The proxy and KDirModel allow the edit only for names. The view needs
+    // The table allows the edit only for names. The view needs
     // the trigger, because the normal triggers are off.
     list()->setCurrentIndex(rows.first());
-    list()->edit(rows.first().siblingAtColumn(KDirModel::Name));
+    list()->edit(rows.first().siblingAtColumn(FileTable::Name));
 }
 void FolderView::newFolder()
 {
     if (Location::isVirtual(m_url) || isSearch())
         return;
     QStringList used;
-    for (const KFileItem &i : m_model->dirLister()->items(KCoreDirLister::AllItems))
-        used.append(i.name());
+    for (const FileInfo &f : m_table->all())
+        used.append(f.name);
     QString name = QStringLiteral("New folder");
     for (int n = 2; used.contains(name, Qt::CaseInsensitive); ++n)
         name = QStringLiteral("New folder (%1)").arg(n);
-    QUrl url = m_url;
-    url.setPath(m_url.path() + (m_url.path().endsWith(QLatin1Char('/')) ? QString() : QStringLiteral("/")) + name);
-    auto *job = KIO::mkdir(url);
-    KJobWidgets::setWindow(job, window());
-    KIO::FileUndoManager::self()->recordJob(KIO::FileUndoManager::Mkdir, {}, url, job);
-    connect(job, &KJob::result, this, [this, job] {
-        if (job->error())
-            Q_EMIT failed(job->errorString());
+    connect(m_files->makeFolder(m_url, name, this), &Task::done, this, [this](Task::End end, const QString &error) {
+        if (end == Task::End::Failed)
+            Q_EMIT failed(error);
     });
     m_pendingEdit = true;
     selectName(name);
 }
 void FolderView::copy(bool cut)
 {
-    const KFileItemList items = selectedItems();
-    if (items.isEmpty())
-        return;
-    QList<QUrl> local;
-    for (const KFileItem &i : items)
-        local.append(i.mostLocalUrl());
-    auto *data = new QMimeData;
-    KUrlMimeData::setUrls(items.urlList(), local, data);
-    KIO::setClipboardDataCut(data, cut);
-    QApplication::clipboard()->setMimeData(data);
-}
-bool FolderView::clipboardHasFiles()
-{
-    const QMimeData *d = QApplication::clipboard()->mimeData();
-    return d && d->hasUrls();
+    const QList<FileInfo> items = selectedItems();
+    if (!items.isEmpty())
+        m_files->putInClipboard(items, cut);
 }
 void FolderView::paste()
 {
-    if (!clipboardHasFiles() || Location::isVirtual(m_url) || isSearch())
-        return;
-    auto *job = KIO::paste(QApplication::clipboard()->mimeData(), m_url);
-    KJobWidgets::setWindow(job, window());
-    connect(job, &KIO::PasteJob::copyJobStarted, this, [](KIO::CopyJob *c) { KIO::FileUndoManager::self()->recordCopyJob(c); });
+    if (m_files->clipboardHasFiles() && !Location::isVirtual(m_url) && !isSearch())
+        m_files->paste(m_url, this);
 }
 void FolderView::remove(bool permanently)
 {
-    const QList<QUrl> urls = selectedUrls();
-    if (urls.isEmpty())
+    const QList<FileInfo> items = selectedItems();
+    if (items.isEmpty())
         return;
-    using Ask = KIO::AskUserActionInterface;
-    // KDE asks before a permanent delete, always.
-    auto *job = new KIO::DeleteOrTrashJob(urls, permanently ? Ask::Delete : Ask::Trash,
-                                          permanently ? Ask::ForceConfirmation : Ask::DefaultConfirmation, this);
-    KJobWidgets::setWindow(job, window());
-    if (isSearch())
-        connect(job, &KJob::result, this, [this, job, urls] {
-            if (!job->error())
-                removeResults(urls);
-        });
-    job->start();
+    Task *task = m_files->remove(items, permanently, this);
+    if (!isSearch())
+        return; // the watch tells us
+    QList<QUrl> urls;
+    for (const FileInfo &f : items)
+        urls.append(f.url);
+    connect(task, &Task::done, this, [this, urls](Task::End end) {
+        if (end == Task::End::Good)
+            removeResults(urls);
+    });
 }
 void FolderView::properties()
 {
-    KFileItemList items = selectedItems();
-    if (items.isEmpty() && !Location::isVirtual(m_url))
-        items.append(m_model->dirLister()->rootItem());
+    QList<FileInfo> items = selectedItems();
+    if (items.isEmpty() && m_watch)
+        items.append(m_watch->folder());
     if (!items.isEmpty() && !items.first().isNull())
-        KPropertiesDialog::showDialog(items, window(), false);
+        m_files->showProperties(items, this);
 }
 
-bool FolderView::showsHidden() const { return m_model->dirLister()->showHiddenFiles(); }
+bool FolderView::showsHidden() const { return m_proxy->showsHidden(); }
 void FolderView::setShowsHidden(bool on)
 {
-    m_model->dirLister()->setShowHiddenFiles(on);
-    m_model->dirLister()->emitChanges();
+    m_proxy->setShowsHidden(on);
     if (isSearch())
         searchNow();
 }

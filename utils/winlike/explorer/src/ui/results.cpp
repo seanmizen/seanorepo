@@ -1,78 +1,24 @@
 #include "results.h"
 #include "filelist.h"
+#include "filetable.h"
 #include "glyphs.h"
-#include "location.h"
 #include <QHeaderView>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QVBoxLayout>
 
-static bool within(const QUrl &url, const QUrl &top) { return url == top || top.isParentOf(url); }
-
-QVariant NameResults::data(const QModelIndex &i, int role) const
-{
-    const KFileItem &item = m_items[i.row()];
-    if (role == KDirModel::FileItemRole)
-        return QVariant::fromValue(item);
-    if (role != Qt::DisplayRole)
-        return {};
-    return i.column() == Folder ? Location::toText(item.url().adjusted(QUrl::RemoveFilename | QUrl::StripTrailingSlash)) : item.text();
-}
-QVariant NameResults::headerData(int s, Qt::Orientation o, int role) const
-{
-    if (o != Qt::Horizontal || role != Qt::DisplayRole)
-        return {};
-    switch (s) {
-    case KDirModel::Name: return QStringLiteral("Name");
-    case KDirModel::Size: return QStringLiteral("Size");
-    case KDirModel::Type: return QStringLiteral("Type");
-    case Folder: return QStringLiteral("Folder");
-    default: return {};
-    }
-}
-Qt::ItemFlags NameResults::flags(const QModelIndex &i) const
-{
-    return QAbstractTableModel::flags(i) | (i.column() == KDirModel::Name ? Qt::ItemIsEditable : Qt::NoItemFlags);
-}
-void NameResults::clear()
-{
-    beginResetModel();
-    m_items.clear();
-    endResetModel();
-}
-void NameResults::add(const KFileItemList &items)
-{
-    beginInsertRows({}, int(m_items.size()), int(m_items.size() + items.size()) - 1);
-    m_items.append(items);
-    endInsertRows();
-}
-void NameResults::remove(const QUrl &url)
-{
-    for (int r = int(m_items.size()) - 1; r >= 0; --r)
-        if (within(m_items[r].url(), url)) {
-            beginRemoveRows({}, r, r);
-            m_items.removeAt(r);
-            endRemoveRows();
-        }
-}
-void NameResults::rename(const QUrl &from, const QUrl &to)
-{
-    for (int r = 0; r < m_items.size(); ++r)
-        if (m_items[r].url() == from) {
-            m_items[r].setUrl(to);
-            m_items[r].setName(to.fileName());
-            Q_EMIT dataChanged(index(r, 0), index(r, Folder));
-        }
-}
-
 QVariant TextResults::data(const QModelIndex &i, int role) const
 {
-    const Row &r = m_rows[i.row()];
+    const Row &r = m_rows.at(i.row());
     switch (role) {
-    case KDirModel::FileItemRole: return QVariant::fromValue(r.file);
+    case FileTable::FileRole: return QVariant::fromValue(r.file);
     case LineRole: return r.match.line;
     case MatchRole: return QVariant::fromValue(r.match.at);
-    case Qt::DisplayRole: return r.match.line ? r.match.text : r.file.name();
+    case Qt::DisplayRole: return r.match.line ? r.match.text : r.file.name;
+    case Qt::DecorationRole:
+        if (r.file.icon.isNull())
+            m_source->describe(m_rows[i.row()].file);
+        return m_rows.at(i.row()).file.icon;
     default: return {};
     }
 }
@@ -86,14 +32,14 @@ void TextResults::clear()
 void TextResults::add(const QList<TextMatch> &matches)
 {
     QList<Row> rows;
-    KFileItem file = m_rows.isEmpty() ? KFileItem() : m_rows.last().file;
-    for (const TextMatch &m : matches) { // ripgrep gives all lines of a file together
-        if (file.isNull() || file.url() != m.file) {
-            file = KFileItem(m.file);
-            rows.append({file, {}});
+    QUrl file = m_rows.isEmpty() ? QUrl() : m_rows.last().file.url;
+    for (const TextMatch &m : matches) { // all lines of a file come together
+        if (file != m.file.url) {
+            file = m.file.url;
+            rows.append({m.file, {}});
             ++m_files;
         }
-        rows.append({file, m});
+        rows.append({m.file, m});
     }
     if (rows.isEmpty())
         return;
@@ -101,12 +47,13 @@ void TextResults::add(const QList<TextMatch> &matches)
     m_rows.append(rows);
     endInsertRows();
 }
-void TextResults::remove(const QUrl &url)
+void TextResults::remove(const QList<QUrl> &urls)
 {
+    const QSet<QUrl> gone(urls.begin(), urls.end());
     for (int r = int(m_rows.size()) - 1; r >= 0; --r)
-        if (within(m_rows[r].file.url(), url)) {
+        if (isWithin(m_source, m_rows.at(r).file.url, gone)) {
             beginRemoveRows({}, r, r);
-            m_files -= m_rows[r].match.line == 0;
+            m_files -= m_rows.at(r).match.line == 0;
             m_rows.removeAt(r);
             endRemoveRows();
         }
@@ -149,8 +96,7 @@ void TextList::drawRow(QPainter *p, const QStyleOptionViewItem &o, const QModelI
     const int line = i.data(TextResults::LineRole).toInt();
     const QString text = i.data().toString().replace(QLatin1Char('\n'), QLatin1Char(' '));
     if (line == 0) {
-        const KFileItem file = i.data(KDirModel::FileItemRole).value<KFileItem>();
-        QIcon::fromTheme(file.iconName(), QIcon::fromTheme(QStringLiteral("text-x-generic"))).paint(p, QRect(r.x() + 4, r.y() + 2, 16, 16));
+        i.data(Qt::DecorationRole).value<QIcon>().paint(p, QRect(r.x() + 4, r.y() + 2, 16, 16));
         p->setPen(pal->name);
         const QRect t(r.x() + 25, r.y(), r.width() - 29, 21);
         p->drawText(t, Qt::AlignVCenter, o.fontMetrics.elidedText(text, Qt::ElideRight, t.width()));
@@ -199,9 +145,9 @@ void TextList::leaveEvent(QEvent *e)
     QTreeView::leaveEvent(e);
 }
 
-TextPane::TextPane(QWidget *parent)
+TextPane::TextPane(const Files *files, QWidget *parent)
     : QWidget(parent)
-    , m_results(new TextResults(this))
+    , m_results(new TextResults(files, this))
     , m_list(new TextList(this))
 {
     m_list->setModel(m_results);
@@ -211,13 +157,15 @@ TextPane::TextPane(QWidget *parent)
     setMinimumWidth(120);
     setFocusProxy(m_list);
 }
-KFileItemList TextPane::selectedItems() const
+QList<FileInfo> TextPane::selectedItems() const
 {
-    KFileItemList out; // two lines of one file are one file
+    QList<FileInfo> out; // two lines of one file are one file
+    QSet<QUrl> seen;
     for (const QModelIndex &i : m_list->selectionModel()->selectedRows()) {
-        const KFileItem f = i.data(KDirModel::FileItemRole).value<KFileItem>();
-        if (!out.contains(f))
+        const FileInfo &f = m_results->file(i.row());
+        if (!seen.contains(f.url))
             out.append(f);
+        seen.insert(f.url);
     }
     return out;
 }

@@ -1,7 +1,6 @@
 #include "filelist.h"
+#include "filetable.h"
 #include "glyphs.h"
-#include <KDirModel>
-#include <KFileItem>
 #include <QLineEdit>
 #include <QMouseEvent>
 #include <QApplication>
@@ -36,7 +35,7 @@ void FileHeader::paintSection(QPainter *p, const QRect &r, int section) const
     p->setPen(pal->headerText);
     const int inset = visualIndex(section) == 0 ? 18 : 6;
     p->drawText(QRect(r.x() + inset, 0, r.width() - inset - 8, HeaderHeight), Qt::AlignVCenter,
-                section == KDirModel::ModifiedTime ? QStringLiteral("Date modified") : model()->headerData(section, orientation()).toString());
+                model()->headerData(section, orientation()).toString());
     if (sortIndicatorSection() == section) { // a small symbol at the top, as in Windows
         const QPointF c(r.center().x() + 0.5, 3);
         p->setRenderHint(QPainter::Antialiasing);
@@ -49,51 +48,40 @@ void FileHeader::paintSection(QPainter *p, const QRect &r, int section) const
 
 QString FileDelegate::display(const QModelIndex &index) const
 {
-    const KFileItem item = index.data(KDirModel::FileItemRole).value<KFileItem>();
-    switch (index.column()) {
-    case KDirModel::Name: {
-        const QString name = item.text().replace(QLatin1Char('\n'), QLatin1Char(' '));
-        const qsizetype dot = name.lastIndexOf(QLatin1Char('.'));
-        return extensions || item.isDir() || dot <= 0 ? name : name.left(dot);
-    }
-    case KDirModel::ModifiedTime:
-        return QLocale().toString(item.time(KFileItem::ModificationTime), QStringLiteral("dd/MM/yyyy HH:mm"));
-    case KDirModel::Type:
-        return item.isDir() ? QStringLiteral("File folder") : item.mimeComment();
-    case KDirModel::Size:
-        // Windows shows whole kilobytes, rounded up, and no size for a folder.
-        return item.isDir() ? QString() : QStringLiteral("%L1 KB").arg((item.size() + 1023) / 1024);
-    default:
-        return index.data().toString();
-    }
+    const QString text = index.data().toString();
+    if (index.column() != FileTable::Name)
+        return text;
+    const QString name = QString(text).replace(QLatin1Char('\n'), QLatin1Char(' '));
+    const qsizetype dot = name.lastIndexOf(QLatin1Char('.'));
+    return extensions || dot <= 0 || index.data(FileTable::FileRole).value<FileInfo>().folder ? name : name.left(dot);
 }
 void FileDelegate::paint(QPainter *p, const QStyleOptionViewItem &o, const QModelIndex &i) const
 {
-    const bool name = i.column() == KDirModel::Name;
+    const bool name = i.column() == FileTable::Name;
     QRect r = o.rect;
     if (name) {
-        const KFileItem item = i.data(KDirModel::FileItemRole).value<KFileItem>();
+        const auto file = i.data(FileTable::FileRole).value<FileInfo>();
         const QRect icon(r.x() + IconInset, r.y() + 2, 16, 16);
         const double opacity = p->opacity();
-        if (item.isHidden())
+        if (file.hidden)
             p->setOpacity(0.5);
-        if (item.isDir())
+        if (file.folder)
             Glyphs::folder(*p, icon);
         else
-            QIcon::fromTheme(item.iconName(), QIcon::fromTheme(QStringLiteral("text-x-generic"))).paint(p, icon);
+            i.data(Qt::DecorationRole).value<QIcon>().paint(p, icon);
         p->setOpacity(opacity);
         r.setLeft(r.x() + NameInset);
     } else {
         r.adjust(6, 0, -8, 0);
     }
     p->setPen(name ? pal->name : pal->detail);
-    const auto side = i.column() == KDirModel::Size ? Qt::AlignRight : Qt::AlignLeft;
+    const auto side = i.column() == FileTable::Size ? Qt::AlignRight : Qt::AlignLeft;
     p->drawText(r, Qt::AlignVCenter | side, o.fontMetrics.elidedText(display(i), Qt::ElideRight, r.width()));
 }
 bool FileDelegate::helpEvent(QHelpEvent *e, QAbstractItemView *v, const QStyleOptionViewItem &o, const QModelIndex &i)
 {
     // Only for a text that does not fit. Else it repeats what the user sees.
-    const int space = o.rect.width() - (i.column() == KDirModel::Name ? NameInset : 14);
+    const int space = o.rect.width() - (i.column() == FileTable::Name ? NameInset : 14);
     const QString text = display(i);
     QToolTip::showText(e->globalPos(), v->fontMetrics().horizontalAdvance(text) > space ? text : QString(), v);
     return true;
@@ -112,10 +100,10 @@ void FileDelegate::setEditorData(QWidget *editor, const QModelIndex &i) const
     auto *e = static_cast<QLineEdit *>(editor);
     if (!e->text().isEmpty())
         return; // The model changed while the user types.
-    const KFileItem item = i.data(KDirModel::FileItemRole).value<KFileItem>();
-    e->setText(item.name());
+    const auto file = i.data(FileTable::FileRole).value<FileInfo>();
+    e->setText(file.name);
     // Windows selects the name without the extension.
-    const qsizetype dot = item.isDir() ? -1 : item.name().lastIndexOf(QLatin1Char('.'));
+    const qsizetype dot = file.folder ? -1 : file.name.lastIndexOf(QLatin1Char('.'));
     QMetaObject::invokeMethod(e, [e, dot] { dot > 0 ? e->setSelection(0, int(dot)) : e->selectAll(); }, Qt::QueuedConnection);
 }
 void FileDelegate::setModelData(QWidget *editor, QAbstractItemModel *, const QModelIndex &i) const
@@ -153,7 +141,7 @@ FileList::FileList(QWidget *parent)
     m_header->setSectionsClickable(true);
     connect(m_header, &QHeaderView::sectionClicked, this, [this](int c) {
         const bool other = std::exchange(m_sorted, c) != c;
-        if (other && (c == KDirModel::ModifiedTime || c == KDirModel::Size))
+        if (other && (c == FileTable::Modified || c == FileTable::Size))
             sortByColumn(c, Qt::DescendingOrder);
     });
 }

@@ -1,27 +1,25 @@
 #include "navpane.h"
 #include "filelist.h"
 #include "glyphs.h"
-#include "location.h"
-#include <KIO/ListJob>
 #include <QMouseEvent>
 #include <QPainter>
-#include <QPointer>
 #include <QScrollBar>
 
 // Measured on Windows 10 at 100%: rows 24 high, 8 more between the groups.
 static constexpr int RowHeight = 24, GroupGap = 8, TopPad = 6, Indent = 8;
 
-NavPane::NavPane(QWidget *parent)
+NavPane::NavPane(Files *files, QWidget *parent)
     : QAbstractScrollArea(parent)
+    , m_files(files)
 {
     m_root.depth = -1;
     m_quick = addChild(&m_root, QStringLiteral("Quick access"), {});
     m_quick->expanded = m_quick->loaded = true;
-    m_pc = addChild(&m_root, QStringLiteral("This PC"), Location::thisPc());
-    for (const Crumb &c : Location::thisPcChildren())
+    m_pc = addChild(&m_root, m_files->toText(Location::thisPc()), Location::thisPc());
+    for (const Crumb &c : m_files->places())
         addChild(m_pc, c.name, c.url);
     m_pc->expanded = m_pc->loaded = true;
-    addChild(&m_root, QStringLiteral("Network"), Location::network())->leaf = true;
+    addChild(&m_root, m_files->toText(Location::network()), Location::network())->leaf = true;
     setFrameShape(QFrame::NoFrame);
     setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     setMouseTracking(true);
@@ -47,7 +45,7 @@ void NavPane::setPinned(const QList<QUrl> &urls)
     m_hot = -1;
     m_quick->children.clear();
     for (const QUrl &u : urls)
-        addChild(m_quick, Location::crumbs(u).last().name, u);
+        addChild(m_quick, m_files->crumbs(u).last().name, u);
     layoutRows();
 }
 void NavPane::setCurrent(const QUrl &url)
@@ -128,28 +126,22 @@ void NavPane::paintEvent(QPaintEvent *)
 void NavPane::load(NavNode *n)
 {
     n->loaded = true;
-    // The tree can change while the job runs, so the job keeps a URL only.
+    // The tree can change while the task runs, so the task keeps a URL only.
     const QUrl url = n->url;
-    auto names = std::make_shared<QStringList>();
-    auto *job = KIO::listDir(url, KIO::HideProgressInfo, KIO::ListJob::ListFlags{});
-    job->setUiDelegate(nullptr);
-    connect(job, &KIO::ListJob::entries, this, [names](KIO::Job *, const KIO::UDSEntryList &list) {
-        for (const KIO::UDSEntry &e : list) {
-            const QString name = e.stringValue(KIO::UDSEntry::UDS_NAME);
-            if (e.isDir() && !name.startsWith(QLatin1Char('.')))
-                names->append(name);
-        }
+    auto found = std::make_shared<QList<FileInfo>>();
+    Task *task = m_files->list(url, false, this);
+    connect(task, &Task::found, this, [found](const QList<FileInfo> &files) {
+        for (const FileInfo &f : files)
+            if (f.folder)
+                found->append(f);
     });
-    connect(job, &KJob::result, this, [this, names, url] {
-        std::sort(names->begin(), names->end(), [](const QString &a, const QString &b) { return Location::compareNames(a, b) < 0; });
+    connect(task, &Task::done, this, [this, found, url] {
+        std::sort(found->begin(), found->end(), [](const FileInfo &a, const FileInfo &b) { return Location::compareNames(a.name, b.name) < 0; });
         auto fill = [&](auto &self, NavNode *node) -> void {
             if (node->url == url && node->loaded && node->children.empty()) {
-                for (const QString &name : *names) {
-                    QUrl child = url;
-                    child.setPath(url.path() + (url.path().endsWith(QLatin1Char('/')) ? QString() : QStringLiteral("/")) + name);
-                    addChild(node, name, child);
-                }
-                node->leaf = names->isEmpty();
+                for (const FileInfo &f : *found)
+                    addChild(node, f.name, f.url);
+                node->leaf = found->isEmpty();
                 return;
             }
             for (const auto &c : node->children)

@@ -12,8 +12,7 @@
 
 class AddressRow;
 class FolderView;
-class KFileItemActions;
-class KWindowShadow;
+class Files;
 class NavPane;
 class QMenu;
 class QSplitter;
@@ -26,7 +25,7 @@ class MainWindow : public QWidget
     Q_OBJECT
 public:
     enum class Theme { System, Light, Dark };
-    explicit MainWindow(Theme theme = Theme::System);
+    explicit MainWindow(Files *files, Theme theme = Theme::System);
     ~MainWindow() override;
 
     int addView(const QUrl &url); // and shows it
@@ -40,7 +39,7 @@ public:
     TitleBar *titleBar() const { return m_title; }
     NavPane *navPane() const { return m_nav; }
     QString statusText() const;
-    void fillMenu(QMenu *menu, KFileItemActions *actions, bool onFile, bool more);
+    void fillMenu(QMenu *menu, bool onFile, bool more);
 
 protected:
     bool eventFilter(QObject *o, QEvent *e) override;
@@ -53,13 +52,13 @@ private:
     void addCommands();
     void syncView(); // the current view, or its location, is different
     void applyTheme();
-    void applyShadow();
     void openWindow(const QUrl &url);
     void sortBy(int column, Qt::SortOrder order);
     void showMenu(QPoint global, bool onFile);
     void showError(const QString &message);
     Qt::Edges edgesAt(QPoint p) const;
 
+    Files *m_files;
     Theme m_theme;
     Commands *m_commands;
     QList<FolderView *> m_views;
@@ -70,6 +69,6 @@ private:
     QSplitter *m_split;
     QStackedWidget *m_stack;
     StatusBar *m_status;
-    KWindowShadow *m_shadow = nullptr;
+    bool m_shadow = false;
     bool m_edgeCursor = false;
 };

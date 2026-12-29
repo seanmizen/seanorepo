@@ -1,13 +1,13 @@
 // The search: names and text, on real files.
 #include "addressbar.h"
 #include "addressrow.h"
+#include "filetable.h"
+#include "kdefiles.h"
 #include "filelist.h"
 #include "folderview.h"
 #include "mainwindow.h"
 #include "results.h"
 #include "search.h"
-#include <KDirModel>
-#include <KFileItemActions>
 #include <QApplication>
 #include <QClipboard>
 #include <QDir>
@@ -25,6 +25,7 @@ static const QString Odd = QStringLiteral("- new\nline needle.txt");
 class TestSearch : public QObject
 {
     Q_OBJECT
+    KdeFiles m_files;
     QTemporaryDir m_home;
     QString m_dir;
     static QUrl u(const QString &p) { return QUrl::fromLocalFile(p); }
@@ -37,7 +38,7 @@ class TestSearch : public QObject
     }
     std::unique_ptr<MainWindow> open()
     {
-        auto w = std::make_unique<MainWindow>(MainWindow::Theme::Dark);
+        auto w = std::make_unique<MainWindow>(&m_files, MainWindow::Theme::Dark);
         w->addView(u(m_dir));
         w->show();
         if (!QTest::qWaitFor([&] { return w->view()->count() > 0; }))
@@ -48,7 +49,7 @@ class TestSearch : public QObject
     {
         QStringList out;
         for (int r = 0; r < v->list()->model()->rowCount(); ++r)
-            out << v->list()->model()->index(r, 0).data(KDirModel::FileItemRole).value<KFileItem>().name();
+            out << v->list()->model()->index(r, 0).data(FileTable::FileRole).value<FileInfo>().name;
         return out;
     }
     static QStringList lines(FolderView *v)
@@ -77,7 +78,7 @@ private Q_SLOTS:
         qputenv("HOME", m_home.path().toUtf8());
         for (const char *v : {"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"})
             qputenv(v, (m_home.path() + QStringLiteral("/.") + QString::fromLatin1(v)).toUtf8());
-        QVERIFY2(Search::canSearchText(u("/")), "These tests need ripgrep.");
+        QVERIFY2(m_files.canSearchText(u("/")), "These tests need ripgrep.");
     }
     void init()
     {
@@ -144,7 +145,7 @@ private Q_SLOTS:
     void matchPositions()
     {
         write(m_dir + "/u.txt", "\t\u00e9\u00e9 zebra zebra " + QByteArray(1000, 'x') + "\n" + QByteArray(2000, ' ') + QByteArray(1000, 'y') + " zebra\n");
-        Search s;
+        Search s(&m_files);
         QList<TextMatch> all;
         connect(&s, &Search::textFound, this, [&](const QList<TextMatch> &m) { all += m; });
         s.start(u(m_dir), "zebra", false);
@@ -185,14 +186,14 @@ private Q_SLOTS:
         for (int d = 0; d < 150; ++d)
             for (int f = 0; f < 4; ++f)
                 write(m_dir + QStringLiteral("/big/d%1/pin%2").arg(d).arg(f), "pin\n");
-        Search s;
+        Search s(&m_files);
         QSignalSpy names(&s, &Search::namesFound), text(&s, &Search::textFound);
         s.start(u(m_dir), "pin", false);
         QTRY_VERIFY(!s.isRunning());
         QVERIFY(names.count() > 10); // in parts, not all at the end
         int total = 0;
         for (const auto &a : names)
-            total += int(a.at(0).value<KFileItemList>().size());
+            total += int(a.at(0).value<QList<FileInfo>>().size());
         QCOMPARE(total, 600);
         // Stop in the middle: nothing comes after it.
         names.clear();
@@ -211,7 +212,7 @@ private Q_SLOTS:
     {
         for (int f = 0; f < 30; ++f)
             write(m_dir + QStringLiteral("/many/f%1").arg(f), QByteArray("pin\n").repeated(300));
-        Search s;
+        Search s(&m_files);
         int n = 0;
         connect(&s, &Search::textFound, this, [&](const QList<TextMatch> &m) { n += int(m.size()); });
         s.start(u(m_dir), "pin", false);
@@ -333,8 +334,7 @@ private Q_SLOTS:
         QVERIFY(!w->commands()->isEnabled("newFolder"));
         v->selectAll();
         QMenu m;
-        KFileItemActions a;
-        w->fillMenu(&m, &a, true, false);
+        w->fillMenu(&m, true, false);
         QStringList texts;
         for (QAction *x : m.actions())
             texts << x->text();
@@ -354,7 +354,7 @@ private Q_SLOTS:
         QVERIFY(w->commands()->run("openFileLocation"));
         QTRY_COMPARE(v->url(), u(m_dir + "/Sub"));
         QTRY_COMPARE(v->selectedItems().size(), 1);
-        QCOMPARE(v->selectedItems().first().name(), QString("other3.txt"));
+        QCOMPARE(v->selectedItems().first().name, QString("other3.txt"));
     }
     void deleteAResult()
     {
@@ -420,7 +420,7 @@ private Q_SLOTS:
         qputenv("PATH", path);
         QCOMPARE(n, 3);
         QVERIFY(!pane);
-        QVERIFY(!Search::canSearchText(QUrl("smb://nas/share")));
+        QVERIFY(!m_files.canSearchText(QUrl("smb://nas/share")));
     }
     void nothingFound()
     {
