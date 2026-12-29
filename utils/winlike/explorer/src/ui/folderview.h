@@ -87,6 +87,7 @@ public:
     void setShowsHidden(bool on);
     bool showsExtensions() const { return m_extensions; }
     void setShowsExtensions(bool on);
+    void setThumbnails(bool on, bool network);
     void setPalette10(const WindowPalette &p);
     FileList *resultsList() const { return m_found; }
     FileList *list() const { return list(kind()); }
@@ -122,6 +123,7 @@ private:
     Files *m_files;
     QPointer<Watch> m_watch; // null in This PC and in Network
     QPointer<Task> m_look;
+    bool m_farThumbnails = false; // of files on the network too
     QUrl m_url;
     QList<QUrl> m_pins;
     QList<QUrl> m_steps;

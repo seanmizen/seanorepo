@@ -32,7 +32,7 @@ target_include_directories(explorer-ui PUBLIC src/ui)
 target_link_libraries(explorer-ui PUBLIC explorer-files Qt6::Widgets)
 
 add_library(explorer-kde STATIC
-  src/kde/asking.cpp src/kde/bin.cpp src/kde/disks.cpp src/kde/guard.cpp src/kde/jobs.cpp src/kde/kdefiles.cpp src/kde/links.cpp src/kde/paths.cpp src/kde/places.cpp src/kde/ripgrep.cpp src/kde/shadow.cpp)
+  src/kde/asking.cpp src/kde/bin.cpp src/kde/disks.cpp src/kde/guard.cpp src/kde/jobs.cpp src/kde/kdefiles.cpp src/kde/links.cpp src/kde/paths.cpp src/kde/places.cpp src/kde/ripgrep.cpp src/kde/shadow.cpp src/kde/thumbnails.cpp)
 target_include_directories(explorer-kde PUBLIC src/kde)
 target_link_libraries(explorer-kde PUBLIC explorer-files
   PRIVATE Qt6::Widgets KF6::KIOCore KF6::KIOGui KF6::KIOWidgets KF6::KIOFileWidgets KF6::Solid KF6::WindowSystem)
@@ -51,6 +51,7 @@ foreach(t addressbar search window kde hostile disks)
   add_executable(test-${t} tests/test-${t}.cpp)
   target_link_libraries(test-${t} PRIVATE explorer-ui explorer-kde Qt6::Test)
 endforeach()
+target_link_libraries(test-kde PRIVATE KF6::KIOGui) # to find which thumbnails KDE can make
 target_link_libraries(test-window PRIVATE KF6::KIOWidgets) # to find its Properties dialog
 # The user interface with files in memory and the paths of Windows. No KDE.
 add_executable(test-memory tests/test-memory.cpp tests/memoryfiles.cpp tests/memoryfiles.h)

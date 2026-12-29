@@ -6,6 +6,7 @@
 #include <QSet>
 class KFileItem;
 class Disks;
+class Thumbnails;
 class Places;
 class QMimeData;
 
@@ -28,6 +29,7 @@ public:
     Task *list(const QUrl &folder, bool hidden, QObject *owner) override;
     Watch *watch(const QUrl &folder, QWidget *owner) override;
     void describe(FileInfo &file) const override;
+    Task *thumbnails(const QList<FileInfo> &files, int pixels, bool network, QObject *owner) override;
     QString typeFromName(const FileInfo &file) const override;
     bool isRemote(const QUrl &url) const override;
     bool canSearchIn(const FileInfo &folder) const override;
@@ -84,6 +86,7 @@ private:
     QPointer<Task> m_templatesTask;
     Places *m_places;
     Disks *m_disks;
+    Thumbnails *m_thumbnails;
 };
 
 // The file of KDE, and our plain data. The data keeps the file of KDE, which

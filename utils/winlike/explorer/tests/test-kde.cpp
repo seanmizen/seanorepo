@@ -1,5 +1,7 @@
 // The rules of task.h, on the implementation for Linux.
 #include "kdefiles.h"
+#include <KIO/PreviewJob>
+#include <QElapsedTimer>
 #include <QApplication>
 #include <QDropEvent>
 #include <QKeyEvent>
@@ -315,6 +317,47 @@ private Q_SLOTS:
         m_files->dragFiles(DraggedFiles({one, u(m_home.path() + "/x" + QChar(0xfffd))}, {}), QPixmap(4, 4), {}, &w);
         const auto *b = w.findChild<QMessageBox *>();
         QVERIFY(b && b->text().contains("not valid text"));
+    }
+    // KDE makes them in a program of its own.
+    void thumbnails()
+    {
+        if (!KIO::PreviewJob::availablePlugins().contains("imagethumbnail"))
+            QSKIP("kio-extras is not here");
+        const QString dir = m_home.path() + "/thumbs";
+        QVERIFY(QDir().mkpath(dir));
+        QImage green(600, 300, QImage::Format_RGB32);
+        green.fill(Qt::green);
+        QVERIFY(green.save(dir + "/a good.png"));
+        QFile bad(dir + "/bad.png");
+        QVERIFY(bad.open(QIODevice::WriteOnly) && bad.write(QByteArray("\x89PNG\r\n\x1a\n") + QByteArray(5000, '\xff')) > 0);
+        bad.close();
+        QObject owner;
+        QList<FileInfo> files;
+        for (const char *n : {"bad.png", "a good.png", "gone.png"})
+            files << infoOf(KFileItem(u(dir + u'/' + n)));
+        auto ask = [&](const QList<FileInfo> &of) {
+            QHash<QUrl, QImage> got;
+            Task *t = m_files->thumbnails(of, 96, false, &owner);
+            connect(t, &Task::picture, &owner, [&got](const QUrl &file, const QImage &p) { got.insert(file, p); });
+            QSignalSpy done(t, &Task::done);
+            return done.wait(20000) ? got : QHash<QUrl, QImage>{{QUrl(), {}}};
+        };
+        for (int again = 0; again < 2; ++again) { // the second time from the cache
+            const auto got = ask(files);
+            QCOMPARE(got.keys(), QList<QUrl>{files[1].url});
+            QCOMPARE(got[files[1].url].size(), QSize(96, 48));
+            QCOMPARE(got[files[1].url].pixelColor(48, 24), QColor(Qt::green));
+        }
+        FileInfo far;
+        far.url = QUrl("smb://server.invalid/share/a.png");
+        far.size = 10;
+        QElapsedTimer t;
+        t.start();
+        QVERIFY(ask({far}).isEmpty()); // the network is not touched
+        QVERIFY(t.elapsed() < 1000);
+        QPointer<Task> stopped = m_files->thumbnails(files, 200, false, &owner);
+        stopped->cancel();
+        QTRY_VERIFY(!stopped);
     }
     void recycleBin()
     {

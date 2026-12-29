@@ -6,6 +6,7 @@
 #include "jobs.h"
 #include "links.h"
 #include "places.h"
+#include "thumbnails.h"
 #include <KFileItem>
 #include <KFileItemActions>
 #include <KFileItemListProperties>
@@ -113,6 +114,7 @@ KdeFiles::KdeFiles(QObject *parent)
     : Files(parent)
     , m_places(new Places(this))
     , m_disks(new Disks(this))
+    , m_thumbnails(new Thumbnails(this))
 {
     connect(m_disks, &Disks::changed, this, &Files::placesChanged);
     connect(m_places, &Places::changed, this, &Files::placesChanged);

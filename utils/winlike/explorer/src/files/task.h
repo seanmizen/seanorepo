@@ -10,6 +10,7 @@
 //   each of the two.
 #pragma once
 #include "fileinfo.h"
+#include <QImage>
 #include <QObject>
 
 class Task : public QObject
@@ -24,6 +25,7 @@ public:
 Q_SIGNALS:
     void found(const QList<FileInfo> &files); // in parts
     void lines(const QList<TextMatch> &lines);
+    void picture(const QUrl &file, const QImage &picture); // a thumbnail
     void done(Task::End end, const QString &error); // the error is for the user
 
 protected:

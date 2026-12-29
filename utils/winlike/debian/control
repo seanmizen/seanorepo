@@ -17,6 +17,7 @@ Build-Depends:
  breeze-icon-theme <!nocheck>,
  fonts-open-sans <!nocheck>,
  kde-style-breeze <!nocheck>,
+ kio-extras <!nocheck>,
  kio6 <!nocheck>,
  libqt6svg6 <!nocheck>,
  ripgrep <!nocheck>
@@ -24,7 +25,7 @@ Build-Depends:
 Package: sexplorer
 Architecture: any
 Depends: kio6, libqt6svg6, ${misc:Depends}, ${shlibs:Depends}
-Recommends: breeze-icon-theme, fonts-open-sans, kio-extras, ripgrep
+Recommends: breeze-icon-theme, ffmpegthumbs, fonts-open-sans, kdegraphics-thumbnailers, kio-extras, ripgrep
 Suggests: ark, winlike-style
 Description: file manager that looks and works like Windows 10 Explorer
  sean's explorer has the address bar, the Details view and the search of

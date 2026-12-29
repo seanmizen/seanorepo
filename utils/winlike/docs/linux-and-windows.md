@@ -35,6 +35,8 @@ The useful part of it is the disks that are not mounted, and This PC shows those
 | Keep both files | In a second window | In the first window | Choice |
 | Questions during a copy | At the end of the copy | When the copy comes to the file | For now |
 | Recycle Bin | On the desktop only | On the desktop and in the navigation pane | Choice |
+| Thumbnail of a folder | Shows some files in it | A plain folder | For now |
+| Thumbnails on the network | On by default | Off. The option is in Options, View | Choice |
 | Undo of Restore | Yes | No | For now |
 | Icon of an empty bin | Different from a full one | The same | For now |
 | New, Shortcut | A wizard with two pages and Browse | One question for the location | Choice |

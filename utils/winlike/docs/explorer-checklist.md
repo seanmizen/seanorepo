@@ -149,5 +149,5 @@ and to be checked before we call the list complete.
 | Status bar: number of items, selection, size | Done |
 | Status bar: Details button | Done |
 | Status bar: Large icons button | Done |
-| Large icons: thumbnails | Planned |
+| Large icons: thumbnails | Done |
 | Selection box, with Ctrl, Shift and scrolling at the edges | Done |

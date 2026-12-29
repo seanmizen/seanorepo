@@ -378,6 +378,64 @@ private Q_SLOTS:
         QCOMPARE(go("x", {"README", ".profile", "A.TXT", "b.txt"}, {"X (1).txt"}), QString("x (1)|x (2)|x (2).TXT|x (3).txt"));
         QCOMPARE(go("%1 %3.txt", {"a.txt"}), QString("%1 %3 (1).txt"));
     }
+    void thumbnails()
+    {
+        const QString dir = "D:\\Pictures";
+        for (int i = 0; i < 400; ++i)
+            m->put(dir + QStringLiteral("\\p%1.png").arg(i, 3, 10, QLatin1Char('0')), "x");
+        m->put(dir + "\\a.txt", "text");
+        m->put(dir + "\\b.png", ""); // empty: no picture, and nobody asks
+        auto w = open(dir);
+        FolderView *v = w->view();
+        FileList *l = v->list();
+        QTRY_COMPARE(v->count(), 402);
+        l->grab();
+        QTest::qWait(150);
+        QVERIFY(m->pictured.isEmpty()); // small icons
+        QVERIFY(run(w.get(), "viewLargeIcons"));
+        QTRY_VERIFY(l->hasThumbnail(u(dir + "\\p000.png")));
+        const QStringList first = m->pictured.value(0);
+        QVERIFY2(first.size() > 5 && first.size() < 100, qPrintable(QString::number(first.size()))); // only what the user sees
+        QVERIFY(first.contains("a.txt") && !first.contains("b.png"));
+        QTRY_VERIFY(l->hasThumbnail(u(dir + u'\\' + first.last())));
+        shot(w.get(), "thumbnails");
+        // The whole picture, in the middle: this one is twice as wide as high.
+        const QRect cell = l->visualRect(l->model()->index(2, 0));
+        const QImage seen = l->viewport()->grab().toImage();
+        const int x = cell.center().x(), top = cell.y() + l->layout().pictureAt.y(), size = l->look().picture;
+        QCOMPARE(seen.pixelColor(x, top + size / 2), QColor(Qt::red));
+        QVERIFY(seen.pixelColor(x, top + size / 8) != QColor(Qt::red));
+        // The text file has none, and nobody asks again.
+        QTest::qWait(200);
+        const qsizetype calls = m->pictured.size();
+        l->viewport()->update();
+        QTest::qWait(200);
+        QCOMPARE(m->pictured.size(), calls);
+        // A jump asks for the new ones, not for all between.
+        l->scrollToBottom();
+        QTRY_VERIFY(l->hasThumbnail(u(dir + "\\p399.png")));
+        QVERIFY(!l->hasThumbnail(u(dir + "\\p200.png")));
+        l->scrollToTop();
+        QTest::qWait(200);
+        QVERIFY(!m->pictured.last().contains("p000.png")); // the list kept it
+        // Another folder in the middle of the work: no answer comes for the first one.
+        m->delay = 20;
+        l->verticalScrollBar()->setValue(l->verticalScrollBar()->maximum() / 2);
+        l->grab();
+        QTRY_VERIFY(m->running > 0);
+        v->open(u(Docs));
+        QTRY_COMPARE(v->url(), u(Docs));
+        QTRY_COMPARE(m->running, 0);
+        m->delay = 0;
+        v->setThumbnails(false, false);
+        v->open(u(dir));
+        QTRY_COMPARE(v->count(), 402);
+        m->pictured.clear();
+        l->grab();
+        QTest::qWait(150);
+        QVERIFY(m->pictured.isEmpty());
+        QVERIFY(!l->hasThumbnail(u(dir + "\\p000.png")));
+    }
     void recycleBin()
     {
         const QString dir = "C:\\del";
