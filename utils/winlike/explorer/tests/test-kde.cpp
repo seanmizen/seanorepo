@@ -316,6 +316,57 @@ private Q_SLOTS:
         const auto *b = w.findChild<QMessageBox *>();
         QVERIFY(b && b->text().contains("not valid text"));
     }
+    void renameAllIsOneStep()
+    {
+        const QString top = m_home.path() + "/many";
+        QDir().mkpath(top);
+        auto files = [&](const QStringList &names) {
+            QList<FileInfo> out;
+            for (const QString &n : names) {
+                FileInfo f;
+                f.url = u(top + u'/' + n);
+                f.name = n;
+                out << f;
+            }
+            return out;
+        };
+        const QStringList before{"a.txt", "b.txt", "c.txt"}, after{"x (1).txt", "x (2).txt", "x (3).txt"};
+        for (const QString &n : before) {
+            QFile f(top + u'/' + n);
+            QVERIFY(f.open(QIODevice::WriteOnly) && f.write(n.toUtf8()) > 0);
+        }
+        auto there = [&] { return QDir(top).entryList(QDir::Files, QDir::Name); };
+        QWidget owner;
+        Task *t = m_files->renameAll(files(before), after, &owner);
+        QSignalSpy found(t, &Task::found), done(t, &Task::done);
+        QVERIFY(done.wait());
+        QCOMPARE(done[0][0].value<Task::End>(), Task::End::Good);
+        QCOMPARE(found.size(), 1);
+        QCOMPARE(found[0][0].value<QList<FileInfo>>().size(), 3);
+        QCOMPARE(there(), after);
+        // A different step on top, and then the three as one.
+        QSignalSpy other(m_files->rename(files({"x (1).txt"}).first(), "z.txt", &owner), &Task::done);
+        QVERIFY(other.wait());
+        m_files->undo();
+        QTRY_COMPARE(there(), after);
+        QTest::qWait(300); // it must stop there
+        QCOMPARE(there(), after);
+        m_files->undo();
+        QTRY_COMPARE(there(), before);
+        // A file that is gone stops the work. The ones before it keep their new
+        // names, and Undo takes only them back.
+        Task *bad = m_files->renameAll(files({"a.txt", "b.txt", "gone.txt", "c.txt"}), {"n1", "n2", "n3", "n4"}, &owner);
+        QSignalSpy some(bad, &Task::found), end(bad, &Task::done);
+        QTRY_VERIFY(!end.isEmpty() || QApplication::activeModalWidget());
+        if (auto *box = QApplication::activeModalWidget())
+            box->close();
+        QTRY_COMPARE(end.size(), 1);
+        QVERIFY(end[0][0].value<Task::End>() != Task::End::Good);
+        QCOMPARE(some[0][0].value<QList<FileInfo>>().size(), 2);
+        QCOMPARE(there(), QStringList({"c.txt", "n1", "n2"}));
+        m_files->undo();
+        QTRY_COMPARE(there(), before);
+    }
     void linkOutlivesItsOwner()
     {
         auto *owner = new QWidget;

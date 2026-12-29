@@ -142,10 +142,20 @@ void FolderView::setUpList(FileList *list)
             list->clearSelection();
         Q_EMIT menuRequested(list->viewport()->mapToGlobal(p), onFile);
     });
+    connect(list, &FileList::editNext, this, [this](int step) {
+        if (m_renamingAll)
+            m_editStep = step;
+        else
+            editBeside(step);
+    });
     connect(list->names(), &FileDelegate::renamed, this, [this](const QModelIndex &i, const QString &name) {
         const auto file = i.data(FileTable::FileRole).value<FileInfo>();
         if (name.isEmpty() || name == file.name)
             return;
+        if (!m_renaming.isEmpty() && m_renaming.first().url == file.url) {
+            renameAll(name);
+            return;
+        }
         if (const QString error = m_files->nameError(name); !error.isEmpty()) {
             Q_EMIT failed(error);
             return;
@@ -576,13 +586,68 @@ void FolderView::rename()
         });
         return;
     }
-    const auto rows = list()->selectionModel()->selectedRows();
-    if (rows.isEmpty() || shown()->at(rows.first().row()).place)
+    QList<int> rows;
+    for (const QModelIndex &i : list()->selectionModel()->selectedRows())
+        rows.append(i.row());
+    if (rows.isEmpty() || shown()->at(rows.first()).place || m_renamingAll)
         return;
-    // The table allows the edit only for names. The view needs
-    // the trigger, because the normal triggers are off.
-    list()->setCurrentIndex(rows.first());
-    list()->edit(rows.first().siblingAtColumn(FileTable::Name));
+    // The editor is at the current file. The numbers start there and go round.
+    std::sort(rows.begin(), rows.end());
+    const qsizetype first = qMax<qsizetype>(0, rows.indexOf(list()->currentIndex().row()));
+    std::rotate(rows.begin(), rows.begin() + first, rows.end());
+    m_renaming.clear();
+    if (rows.size() > 1)
+        for (int row : std::as_const(rows))
+            m_renaming.append(shown()->at(row));
+    edit(rows.first());
+}
+void FolderView::edit(int row)
+{
+    const QModelIndex i = shown()->index(row, FileTable::Name);
+    list()->selectionModel()->setCurrentIndex(i, QItemSelectionModel::NoUpdate); // the others stay selected
+    list()->scrollTo(i);
+    list()->edit(i); // The table allows the edit only for names.
+}
+void FolderView::editBeside(int step)
+{
+    const int count = shown()->rowCount(), row = list()->currentIndex().row();
+    if (row < 0 || shown()->at(row).place)
+        return;
+    m_renaming.clear();
+    const int next = (row + step + count) % count; // from the last file to the first
+    list()->setCurrentIndex(shown()->index(next, FileTable::Name));
+    edit(next);
+}
+void FolderView::renameAll(const QString &typed)
+{
+    const QList<FileInfo> files = std::exchange(m_renaming, {});
+    QList<Location::NamedFile> old;
+    for (const FileInfo &f : files)
+        old.append({f.name, f.folder});
+    const QStringList names = Location::numberedNames(typed, old, shown()->names());
+    for (const QString &name : names)
+        if (const QString error = m_files->nameError(name); !error.isEmpty()) {
+            Q_EMIT failed(error);
+            return;
+        }
+    m_renamingAll = true;
+    Task *task = m_files->renameAll(files, names, this);
+    connect(task, &Task::found, this, [this, files](const QList<FileInfo> &now) {
+        QList<std::pair<QUrl, FileInfo>> changed;
+        QList<QUrl> before;
+        for (qsizetype i = 0; i < qMin(files.size(), now.size()); ++i) {
+            changed.append({files[i].url, now[i]});
+            before.append(files[i].url);
+        }
+        shown()->change(changed); // now, because Tab opens an editor on the next one
+        m_names->change(changed);
+        m_text->results()->remove(before);
+    });
+    connect(task, &Task::done, this, [this] {
+        m_renamingAll = false;
+        if (const int step = std::exchange(m_editStep, 0))
+            editBeside(step);
+    });
 }
 void FolderView::newFolder()
 {

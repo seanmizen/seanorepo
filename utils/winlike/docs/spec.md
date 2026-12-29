@@ -373,6 +373,28 @@ Files on Linux do not give them without an indexer.
 Ours: all folders share one set of columns and one sort order. Windows keeps them
 for each folder.
 
+## Rename
+
+Measured on Windows 10:
+
+| Action | Result |
+|---|---|
+| F2 | The editor has the name without its extension selected. A second F2 changes nothing |
+| Tab, Shift+Tab | Gives the name, then opens the editor on the next file or the one before. From the last file it goes to the first |
+| Tab with an empty name | The name stays, and the editor goes to the next file |
+| F2 with many files | One editor, at the current file. All stay selected |
+| Enter with `x` | `x (1).txt`, `x (2).txt`, `x (1).jpg`. Each extension has its own numbers |
+| Order | From the file with the editor to the end, then from the top |
+| A typed extension | Windows ignores it. Each file keeps its own |
+| `x (7)` | The numbers start at 7 |
+| A name that is taken | Windows goes to the next free number |
+| No change to the text | No file changes |
+| Tab with many files | All get their names, then the editor opens on the next file |
+| Undo | One step for all the files |
+
+Ours: the names of the chosen files are taken too. Thus files that are `x (1)` to
+`x (3)` become `x (4)` to `x (6)`. Windows leaves one of them as it is.
+
 ## Names and special files
 
 A disk or an archive can come from a different person. These rules are ours, not

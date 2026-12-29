@@ -126,6 +126,12 @@ private:
     bool m_extensions = true;
     QString m_pendingName;
     bool m_pendingEdit = false;
+    void edit(int row);
+    void renameAll(const QString &typed);
+    void editBeside(int step);
+    QList<FileInfo> m_renaming; // the chosen files, when the editor is for more than one. The first has the editor
+    bool m_renamingAll = false; // the names change now
+    int m_editStep = 0; // Tab came during that time
     FileTable *m_table;
     QPersistentModelIndex m_top; // while files arrive
     QPoint m_topAt;

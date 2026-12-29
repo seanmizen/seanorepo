@@ -2,6 +2,7 @@
 // network folders have the same code. Undo is one list for all programs.
 #pragma once
 #include "files.h"
+#include <QSet>
 class KFileItem;
 class Disks;
 class Places;
@@ -42,6 +43,7 @@ public:
 
     Task *makeFolder(const QUrl &folder, const QString &name, QWidget *owner) override;
     Task *rename(const FileInfo &file, const QString &name, QWidget *owner) override;
+    Task *renameAll(const QList<FileInfo> &files, const QStringList &names, QWidget *owner) override;
     Task *askRename(const QList<FileInfo> &files, QWidget *owner) override;
     Task *remove(const QList<FileInfo> &files, bool permanently, QWidget *owner) override;
     void putInClipboard(const QList<FileInfo> &files, bool cut) override;
@@ -68,6 +70,10 @@ protected:
     QUrl parsePath(const QString &text, const QUrl &current) const override;
 
 private:
+    // KDE makes one undo step for each job. Undo goes on after each step whose
+    // number is here, down to the first step of the same work.
+    QSet<quint64> m_joined;
+    bool m_undoing = false; // a step that is here runs now
     Places *m_places;
     Disks *m_disks;
 };

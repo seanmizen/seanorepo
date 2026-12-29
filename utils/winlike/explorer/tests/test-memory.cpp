@@ -353,6 +353,98 @@ private Q_SLOTS:
         QVERIFY(m->has(Docs + "\\b.txt"));
         box->close();
     }
+    // Each line is an answer of Windows 10.
+    void oneNameForManyFiles()
+    {
+        auto go = [](const QString &typed, const QStringList &files, QStringList used = {}) {
+            QList<Location::NamedFile> all;
+            for (QString f : files) {
+                const bool folder = f.endsWith(u'/');
+                all.append({folder ? f.chopped(1) : f, folder});
+                used << all.last().name;
+            }
+            return Location::numberedNames(typed, all, used).join(u'|');
+        };
+        QCOMPARE(go("x.txt", {"a.txt", "b.txt", "c.jpg", "d.tar.gz", "e/"}), QString("x (1).txt|x (2).txt|x (1).jpg|x (1).gz|x (1)"));
+        QCOMPARE(go("x.png", {"a.txt", "b.txt", "c.jpg"}), QString("x (1).txt|x (2).txt|x (1).jpg"));
+        QCOMPARE(go("x.txt", {"a.txt", "b.txt", "c.jpg"}, {"x (2).txt", "x (3).jpg"}), QString("x (1).txt|x (3).txt|x (1).jpg"));
+        QCOMPARE(go("x (7).txt", {"a.txt", "b.txt", "c.jpg"}), QString("x (7).txt|x (8).txt|x (7).jpg"));
+        // Not measured.
+        QCOMPARE(go("v1.2", {"a/", "b/"}), QString("v1.2 (1)|v1.2 (2)"));
+        QCOMPARE(go("x", {"README", ".profile", "A.TXT", "b.txt"}, {"X (1).txt"}), QString("x (1)|x (2)|x (2).TXT|x (3).txt"));
+        QCOMPARE(go("%1 %3.txt", {"a.txt"}), QString("%1 %3 (1).txt"));
+    }
+    void renameManyAndTab()
+    {
+        const QString dir = "C:\\names";
+        m->putFolder(dir);
+        for (const char *n : {"a.txt", "b.txt", "c.txt", "d.txt", "e.txt"})
+            m->put(dir + "\\" + n);
+        auto w = open(dir);
+        FolderView *v = w->view();
+        QTRY_COMPARE(v->count(), 5);
+        FileList *l = v->list();
+        QPointer<QLineEdit> old;
+        auto editor = [&]() -> QLineEdit * {
+            for (auto *e : l->viewport()->findChildren<QLineEdit *>())
+                if (e != old && e->isVisible())
+                    return e;
+            return nullptr;
+        };
+        auto type = [&](const QString &text, Qt::Key key, Qt::KeyboardModifiers with = {}) {
+            QLineEdit *e = editor();
+            if (!text.isNull())
+                e->setText(text);
+            old = e;
+            QTest::keyClick(e, key, with);
+        };
+        // Tab: the next file, and from the last one to the first.
+        v->selectName("d.txt");
+        QVERIFY(run(w.get(), "rename"));
+        QTRY_VERIFY(editor());
+        type("d2.txt", Qt::Key_Tab);
+        QTRY_VERIFY(editor());
+        QCOMPARE(editor()->text(), QString("e.txt"));
+        QTRY_VERIFY(m->has(dir + "\\d2.txt"));
+        type({}, Qt::Key_Tab);
+        QTRY_VERIFY(editor());
+        QCOMPARE(editor()->text(), QString("a.txt"));
+        type({}, Qt::Key_Backtab, Qt::ShiftModifier);
+        QTRY_VERIFY(editor());
+        QCOMPARE(editor()->text(), QString("e.txt"));
+        type("", Qt::Key_Tab); // no name: no change
+        QTRY_VERIFY(editor());
+        QCOMPARE(editor()->text(), QString("a.txt"));
+        type({}, Qt::Key_Escape);
+        QVERIFY(m->has(dir + "\\e.txt"));
+
+        // Many: the numbers start at the file with the editor.
+        l->selectAll();
+        l->selectionModel()->setCurrentIndex(l->model()->index(2, 0), QItemSelectionModel::NoUpdate);
+        QVERIFY(run(w.get(), "rename"));
+        QTRY_VERIFY(editor());
+        QCOMPARE(editor()->text(), QString("c.txt"));
+        QCOMPARE(v->selectedItems().size(), 5);
+        type("x.txt", Qt::Key_Return);
+        QTRY_COMPARE(names(v), QStringList({"x (1).txt", "x (2).txt", "x (3).txt", "x (4).txt", "x (5).txt"}));
+        QCOMPARE(l->currentIndex().data().toString(), QString("x (1).txt"));
+        QCOMPARE(v->selectedItems().size(), 5);
+        QVERIFY(run(w.get(), "undo"));
+        QTRY_COMPARE(names(v), QStringList({"a.txt", "b.txt", "c.txt", "d2.txt", "e.txt"}));
+
+        // Tab after many waits for the new names.
+        l->selectAll();
+        l->selectionModel()->setCurrentIndex(l->model()->index(0, 0), QItemSelectionModel::NoUpdate);
+        QVERIFY(run(w.get(), "rename"));
+        QTRY_VERIFY(editor());
+        type("y.txt", Qt::Key_Tab);
+        QTRY_VERIFY(editor());
+        QCOMPARE(editor()->text(), QString("y (2).txt"));
+        QCOMPARE(v->selectedItems().size(), 1);
+        type("one.txt", Qt::Key_Return); // only this one now
+        QTRY_VERIFY(m->has(dir + "\\one.txt"));
+        QVERIFY(m->has(dir + "\\y (1).txt") && m->has(dir + "\\y (3).txt"));
+    }
     void changesAndUndo()
     {
         auto w = open(Docs);

@@ -466,6 +466,25 @@ Task *MemoryFiles::rename(const FileInfo &file, const QString &name, QWidget *ow
         return QList<FileInfo>{info(m_nodes.value(to.toLower()))};
     });
 }
+Task *MemoryFiles::renameAll(const QList<FileInfo> &files, const QStringList &names, QWidget *owner)
+{
+    QList<std::pair<QString, QString>> moves;
+    for (qsizetype i = 0; i < files.size(); ++i)
+        moves.append({pathOf(files[i].url), pathOf(u(parentPath(pathOf(files[i].url)) + Slash + names[i]))});
+    return change(owner, [this, moves] {
+        QList<FileInfo> out;
+        for (const auto &[from, to] : moves) {
+            move(from, to);
+            out.append(info(m_nodes.value(to.toLower())));
+        }
+        m_undo.append([this, moves] {
+            for (const auto &[from, to] : moves)
+                move(to, from);
+        });
+        Q_EMIT undoChanged();
+        return out;
+    });
+}
 Task *MemoryFiles::askRename(const QList<FileInfo> &files, QWidget *owner)
 {
     calls << QStringLiteral("askRename ") + pathsOf(files);

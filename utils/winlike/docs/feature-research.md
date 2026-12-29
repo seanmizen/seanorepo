@@ -7,7 +7,7 @@ other programs. Nothing here is a decision: Sean chooses.
 ## 1. Summary
 
 - **Our largest gap is daily work with files, not hidden features.** You cannot
-  drag files to copy or move them. F2 renames only one file. There is no "New"
+  drag files to copy or move them. F2 renamed only one file. There is no "New"
   menu, no thumbnail and no Recycle Bin.
 - **Few commands do most of the work.** Microsoft measured Windows 7: ten commands
   were 81.8% of the use. The context menu gave 54.5% of the commands and the
@@ -55,7 +55,7 @@ We found few new user opinions. Reddit and the forums did not open for us.
 
 | The checklist says | The code says |
 |---|---|
-| Rename: Done | Only for one file. With two selected files, F2 is off (`mainwindow.cpp`, command `rename`). The dialog for many files exists, but only the text results use it |
+| Rename: Done | F2 for one file or many, Tab for the next one. One Undo for all |
 | Back, Forward: Done | The side buttons of the mouse work only on the address row (`addressrow.cpp`). No code handles them on the files |
 | Redo: KIO cannot do it | KIO can do it from version 6.17 [F18]. Debian 13 has 6.13, so it must wait |
 
@@ -78,7 +78,7 @@ page, L is only an article, and M is our memory. Check M on Windows first.
 | Force copy, move or shortcut | Ctrl, Shift, or Alt with a drag | No | High | S, after the drag | O [W3] |
 | Menu at the end of a drag | Drag with the right button | No | High | S, after the drag | L [L1] |
 | Open a folder during a drag | Hold the files on it | No | Medium | S, after the drag | M |
-| Rename, then go to the next file | Tab, or Shift+Tab, in the name | No | High | S | L [L2] |
+| Rename, then go to the next file | Tab, or Shift+Tab, in the name | Done | High | S | L [L2] |
 | One name for many files: "Trip (1)", "Trip (2)" | Select them, F2 | No | High | M | L [L3] [L4] |
 | New file from a type | New menu | No | High | M | M |
 | Paste shortcut, Create shortcut | Menus | No | Medium | S | M |

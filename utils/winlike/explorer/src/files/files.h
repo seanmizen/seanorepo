@@ -117,6 +117,9 @@ public:
     // of rename, remove and paste, and keeps the steps for Undo.
     virtual Task *makeFolder(const QUrl &folder, const QString &name, QWidget *owner) = 0; // shows no error
     virtual Task *rename(const FileInfo &file, const QString &name, QWidget *owner) = 0; // found() has the file with its new name
+    // The same for many files, one after the other, and one step for Undo. It stops at
+    // the first file that fails. found() then has the files before it, in this order.
+    virtual Task *renameAll(const QList<FileInfo> &files, const QStringList &names, QWidget *owner) = 0;
     virtual Task *askRename(const QList<FileInfo> &files, QWidget *owner) = 0; // in a dialog of the system
     virtual Task *remove(const QList<FileInfo> &files, bool permanently, QWidget *owner) = 0;
     virtual void putInClipboard(const QList<FileInfo> &files, bool cut) = 0;
