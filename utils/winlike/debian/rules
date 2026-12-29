@@ -14,9 +14,7 @@ override_dh_auto_build:
 	dh_auto_build -Dexplorer -Bobj/explorer
 	dh_auto_build -Dstyle -Bobj/style
 
-# A suite that fails runs one more time, and the log shows both runs. Some tests
-# look at a search while it runs, and a fast computer can end it too early.
-CTEST = ctest --output-on-failure --repeat until-pass:2 $(patsubst parallel=%,-j%,$(filter parallel=%,$(DEB_BUILD_OPTIONS)))
+CTEST = ctest --output-on-failure $(patsubst parallel=%,-j%,$(filter parallel=%,$(DEB_BUILD_OPTIONS)))
 override_dh_auto_test:
 	$(CTEST) --test-dir obj/explorer
 	$(CTEST) --test-dir obj/style
