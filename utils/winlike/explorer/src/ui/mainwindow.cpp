@@ -1,6 +1,7 @@
 #include "mainwindow.h"
 #include "addressbar.h"
 #include "addressrow.h"
+#include "conflictdialog.h"
 #include "filelist.h"
 #include "filetable.h"
 #include "folderview.h"
@@ -57,6 +58,8 @@ MainWindow::MainWindow(Files *files, Theme theme)
     , m_stack(new QStackedWidget)
     , m_status(new StatusBar(this))
 {
+    // The same for each window, because the question knows its own window.
+    files->onConflict = [](const NameConflict &c, QWidget *window, std::function<void(ConflictAnswer)> answer) { (new ConflictDialog(c, window, std::move(answer)))->open(); };
     setWindowFlag(Qt::FramelessWindowHint);
     setAttribute(Qt::WA_TranslucentBackground); // for the border only. The parts inside fill all their pixels
     setMinimumSize(500, 260);

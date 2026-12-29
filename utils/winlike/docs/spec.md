@@ -417,6 +417,29 @@ and Date modified, in this order. The widths are ours.
   different file has the name now, the system asks. Without an answer, it replaces nothing.
 - Restore all items and Empty Recycle Bin are in the menu of the empty part.
 
+## Copies and conflicts
+
+KDE copies the files. The window "Replace or Skip Files" is ours. Windows is measured
+only where the table says so. [W2], [W4] and [W5] are in `feature-research.md`.
+
+| Step | Windows | KDE | Ours |
+|---|---|---|---|
+| Progress | One window for all copies, with speed [W2] | A notification for each copy | KDE |
+| Pause, cancel | Yes [W2] | Yes, in the notification | KDE |
+| A file with the same name | Replace, Skip, Compare info (measured) | Overwrite, Rename, Skip | Our window: Replace, Skip, Keep both |
+| Sizes and dates | In "Compare info" [W5] | Yes | In our window, at once |
+| Keep both | In "Compare info". The copy gets a number [W5] | Rename, by hand | One button: `a (2).txt` |
+| The same answer for all | Yes [W4] | Yes | A check box |
+| When it asks | At the end of the copy [W2] | During the copy | KDE |
+| Folders with the same name | They merge, with no question [W2] | It asks | They merge. Each file in them that conflicts gets a question |
+| A folder and a file with one name | Not measured | It asks | KDE |
+| No permission | Not measured | An error, and the copy stops | KDE |
+| A full disk | Not measured | An error before the copy starts | KDE |
+
+- Replace has the focus, as in Windows. Esc and the close button cancel all the work.
+- Nothing changes in a conflict before the answer. A move that skips a file keeps it
+  in the old place.
+
 ## Names and special files
 
 A disk or an archive can come from a different person. These rules are ours, not

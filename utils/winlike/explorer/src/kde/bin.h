@@ -6,6 +6,7 @@
 #include <QUrl>
 class KFileItem;
 class QWidget;
+class Files;
 struct FileInfo;
 
 namespace Bin {
@@ -21,7 +22,7 @@ class RestoreJob : public KCompositeJob
 {
 public:
     struct Step { QUrl file, to; };
-    RestoreJob(const QList<Step> &files, QWidget *window);
+    RestoreJob(const QList<Step> &steps, ::Files *files, QWidget *window);
     void start() override;
     QString errorString() const override { return m_message; }
 
@@ -33,5 +34,6 @@ private:
     void next();
     void run(KJob *job);
     QList<Step> m_files;
+    ::Files *m_source; // KJob has a different "Files"
     QString m_message;
 };

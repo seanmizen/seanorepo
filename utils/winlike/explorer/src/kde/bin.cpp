@@ -1,4 +1,5 @@
 #include "bin.h"
+#include "asking.h"
 #include "fileinfo.h"
 #include "kdefiles.h"
 #include <KFileItem>
@@ -22,8 +23,9 @@ void Bin::fill(FileInfo &file, const KFileItem &item)
     file.deleted = QDateTime::fromString(e.stringValue(KIO::UDSEntry::UDS_EXTRA + 1), Qt::ISODate).toUTC();
 }
 
-RestoreJob::RestoreJob(const QList<Step> &files, QWidget *window)
-    : m_files(files)
+RestoreJob::RestoreJob(const QList<Step> &steps, ::Files *files, QWidget *window)
+    : m_files(steps)
+    , m_source(files)
 {
     KJobWidgets::setWindow(this, window);
 }
@@ -56,7 +58,10 @@ void RestoreJob::slotResult(KJob *job)
     }
     if (m_step == Back && (error == KIO::ERR_FILE_ALREADY_EXIST || error == KIO::ERR_DIR_ALREADY_EXIST)) {
         m_step = Ask;
-        run(KIO::moveAs(file.file, file.to)); // KDE asks: replace, skip or a new name
+        auto *move = KIO::moveAs(file.file, file.to); // it asks: replace, skip or keep both
+        if (QWidget *window = KJobWidgets::window(this))
+            Asking::attach(move, m_source, window);
+        run(move);
         return;
     }
     if (error) {

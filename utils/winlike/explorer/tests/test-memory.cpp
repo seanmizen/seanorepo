@@ -17,7 +17,10 @@
 #include "selectionbox.h"
 #include "statusbar.h"
 #include "titlebar.h"
+#include "conflictdialog.h"
 #include <QInputDialog>
+#include <QCheckBox>
+#include <QLabel>
 #include <QAccessible>
 #include <QActionGroup>
 #include <QApplication>
@@ -442,6 +445,46 @@ private Q_SLOTS:
         QTRY_COMPARE(v->count(), 1);
         QVERIFY(run(w.get(), "emptyBin"));
         QTRY_COMPARE(v->count(), 0);
+    }
+    void replaceOrSkip()
+    {
+        auto w = open(Docs);
+        NameConflict c;
+        c.name = "<b>a.txt";
+        c.from = "C:\\from";
+        c.to = "D:\\to";
+        c.newSize = 2048;
+        c.oldSize = 10;
+        c.oldTime = QDateTime(QDate(2024, 1, 2), QTime(3, 4));
+        c.newTime = c.oldTime.addDays(1);
+        c.more = true;
+        QList<ConflictAnswer> got;
+        auto ask = [&] {
+            QVERIFY(m->onConflict);
+            m->onConflict(c, w.get(), [&](ConflictAnswer a) { got << a; });
+        };
+        ask();
+        QPointer<ConflictDialog> d = w->findChild<ConflictDialog *>();
+        QVERIFY(d && d->isVisible());
+        shot(d, "conflict");
+        QCOMPARE(d->focusWidget(), d->button(ConflictAnswer::Replace));
+        QStringList said;
+        for (QLabel *l : d->findChildren<QLabel *>())
+            said << l->text();
+        QVERIFY2(said.contains("The destination already has a file named \"<b>a.txt\""), qPrintable(said.join(u'|')));
+        d->forAll()->setChecked(true);
+        d->button(ConflictAnswer::KeepBoth)->click();
+        QTRY_VERIFY(!d);
+        QCOMPARE(got.size(), 1); // one answer, and none when the window goes
+        QCOMPARE(got[0].what, ConflictAnswer::KeepBoth);
+        QVERIFY(got[0].forAll);
+        c.more = false;
+        ask();
+        d = w->findChild<ConflictDialog *>();
+        QVERIFY(!d->forAll()->isVisible());
+        QTest::keyClick(d, Qt::Key_Escape);
+        QTRY_COMPARE(got.size(), 2);
+        QCOMPARE(got[1].what, ConflictAnswer::Cancel);
     }
     void newMenu()
     {

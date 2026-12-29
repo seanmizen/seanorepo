@@ -1,4 +1,5 @@
 #include "kdefiles.h"
+#include "asking.h"
 #include "bin.h"
 #include "disks.h"
 #include "guard.h"
@@ -379,6 +380,7 @@ Task *KdeFiles::rename(const FileInfo &file, const QString &name, QWidget *owner
         return refuse(why, owner);
     const QUrl target = childOf(parentOf(file.url), name);
     auto *job = KIO::moveAs(file.url, target);
+    Asking::attach(job, this, owner->window());
     KJobWidgets::setWindow(job, owner->window());
     KIO::FileUndoManager::self()->recordJob(KIO::FileUndoManager::Rename, {file.url}, target, job);
     return new JobTask(job, JobTask::Change, owner, [file, target] {
@@ -475,7 +477,7 @@ Task *KdeFiles::restore(const QList<FileInfo> &files, QWidget *owner)
     for (const FileInfo &f : files)
         if (Bin::holds(f.url) && !f.original.isEmpty())
             steps.append({f.url, f.original});
-    auto *job = new RestoreJob(steps, owner->window());
+    auto *job = new RestoreJob(steps, this, owner->window());
     auto *task = new JobTask(job, JobTask::Change, owner);
     startSoon(job);
     return task;
@@ -516,7 +518,12 @@ Task *KdeFiles::paste(const QUrl &folder, QWidget *owner)
         return refuse(why, owner);
     auto *job = KIO::paste(QApplication::clipboard()->mimeData(), folder);
     KJobWidgets::setWindow(job, owner->window());
-    connect(job, &KIO::PasteJob::copyJobStarted, job, [](KIO::CopyJob *c) { KIO::FileUndoManager::self()->recordCopyJob(c); });
+    connect(job, &KIO::PasteJob::copyJobStarted, job, [this, window = QPointer<QWidget>(owner->window())](KIO::CopyJob *c) {
+        c->setWriteIntoExistingDirectories(true);
+        if (window)
+            Asking::attach(c, this, window);
+        KIO::FileUndoManager::self()->recordCopyJob(c);
+    });
     return new JobTask(job, JobTask::Change, owner);
 }
 bool KdeFiles::canUndo() const { return KIO::FileUndoManager::self()->isUndoAvailable(); }
