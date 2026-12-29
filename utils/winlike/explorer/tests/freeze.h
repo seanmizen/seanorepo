@@ -25,7 +25,8 @@ public:
 #else
     static constexpr int Factor = 1;
 #endif
-    static constexpr int Limit = 100 * Factor; // ms
+    // A slow virtual machine can say so: WINLIKE_SLOW=4 makes the limit four times higher.
+    static int limit() { return 100 * Factor * qMax(1, qEnvironmentVariableIntValue("WINLIKE_SLOW")); } // ms
 
     // The longest stop in ms, or -1 if the action did not end.
     static qint64 longest(const std::function<void()> &act, const std::function<bool()> &done, int patience = 20000)
@@ -58,7 +59,7 @@ public:
         qInfo("%s: %lld ms", action, ms);
         if (ms < 0)
             return QStringLiteral("%1: it did not end").arg(QLatin1String(action));
-        return ms <= Limit ? QString() : QStringLiteral("%1: the window did not answer for %2 ms. The limit is %3 ms").arg(QLatin1String(action)).arg(ms).arg(Limit);
+        return ms <= limit() ? QString() : QStringLiteral("%1: the window did not answer for %2 ms. The limit is %3 ms").arg(QLatin1String(action)).arg(ms).arg(limit());
     }
 
 private:

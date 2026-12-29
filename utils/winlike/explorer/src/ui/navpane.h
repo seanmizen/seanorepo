@@ -73,6 +73,8 @@ private:
         int row = -1;     // the highlight
         QUrl folder;      // a link in this folder
     };
+    void setChildren(NavNode *parent, const QList<Crumb> &places);
+    void showPlaces();
     NavNode *addChild(NavNode *parent, const QString &name, const QUrl &url);
     void toggle(NavNode *n);
     void load(NavNode *n);

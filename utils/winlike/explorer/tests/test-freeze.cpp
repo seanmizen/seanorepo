@@ -83,14 +83,13 @@ private Q_SLOTS:
     void slowDisk()
     {
         KdeFiles files;
-        SlowDisk::slow(m_slow.toUtf8(), Freeze::Limit + 60);
+        SlowDisk::slow(m_slow.toUtf8(), Freeze::limit() + 60);
         std::unique_ptr<MainWindow> w;
-        QEXPECT_FAIL("", "The places come from the disk on the main thread.", Continue);
         ANSWERS("start", { w = std::make_unique<MainWindow>(&files, MainWindow::Theme::Dark); w->addView(Location::thisPc()); w->show(); },
                 w->view()->url() == Location::thisPc());
-        logCalls();
+        QVERIFY(SlowDisk::mainCalls().isEmpty());
         FolderView *v = w->view();
-        QEXPECT_FAIL("", "The places, the types and the watch of KDE use the disk on the main thread.", Continue);
+        QEXPECT_FAIL("", "The types and the watch of KDE use the disk on the main thread.", Continue);
         ANSWERS("open a folder", v->open(u(m_slow)), v->count() == 6);
         logCalls();
         ANSWERS("sort by date", v->list()->sortByColumn(FileTable::Modified, Qt::AscendingOrder), true);

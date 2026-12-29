@@ -136,7 +136,8 @@ explorer() {
         cd sexplorer
         cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr > /dev/null
         cmake --build build
-        ctest --test-dir build --output-on-failure
+        # A look at the clock takes 30 us in this VM, and 0.2 us on a computer.
+        WINLIKE_SLOW=4 ctest --test-dir build --output-on-failure
         sudo cmake --install build > /dev/null
         cd ../winlike-style
         cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr > /dev/null

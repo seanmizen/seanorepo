@@ -25,8 +25,7 @@ NavPane::NavPane(Files *files, QWidget *parent)
     m_quick = addChild(&m_root, m_files->toText(Location::quickAccess()), Location::quickAccess());
     m_quick->expanded = m_quick->loaded = true;
     m_pc = addChild(&m_root, m_files->toText(Location::thisPc()), Location::thisPc());
-    for (const Crumb &c : m_files->places())
-        addChild(m_pc, c.name, c.url);
+    setChildren(m_pc, m_files->places());
     m_pc->expanded = m_pc->loaded = true;
     addChild(&m_root, m_files->toText(Location::network()), Location::network())->leaf = true;
     setFrameShape(QFrame::NoFrame);
@@ -38,6 +37,7 @@ NavPane::NavPane(Files *files, QWidget *parent)
     setAccessibleName(QStringLiteral("Navigation pane"));
     usePlainStyle(this);
     layoutRows();
+    connect(m_files, &Files::placesChanged, this, &NavPane::showPlaces);
 }
 NavPane::~NavPane() = default;
 
@@ -55,23 +55,63 @@ static bool holds(const NavNode *top, const NavNode *n)
 {
     return top == n || std::any_of(top->children.begin(), top->children.end(), [n](const auto &c) { return holds(c.get(), n); });
 }
-void NavPane::setPinned(const QList<QUrl> &urls)
+// A folder that stays keeps its node, thus its open rows.
+void NavPane::setChildren(NavNode *parent, const QList<Crumb> &places)
 {
-    // A folder that stays keeps its open rows.
-    auto old = std::exchange(m_quick->children, {});
-    for (const QUrl &u : urls) {
-        const QUrl url = Location::normal(u);
-        const auto it = std::find_if(old.begin(), old.end(), [&](const auto &n) { return n && n->url == url; });
-        if (it != old.end())
-            m_quick->children.push_back(std::move(*it));
-        else
-            addChild(m_quick, m_files->crumbs(url).last().name, url)->leaf = Location::isVirtual(url);
+    auto old = std::exchange(parent->children, {});
+    for (const Crumb &c : places) {
+        const auto it = std::find_if(old.begin(), old.end(), [&](const auto &n) { return n && n->url == c.url; });
+        if (it != old.end()) {
+            (*it)->name = c.name;
+            parent->children.push_back(std::move(*it));
+        } else {
+            addChild(parent, c.name, c.url)->leaf = Location::isVirtual(c.url);
+        }
     }
     for (NavNode **n : {&m_chosen, &m_arrived})
         if (*n && !holds(&m_root, *n))
             *n = nullptr;
+}
+void NavPane::setPinned(const QList<QUrl> &urls)
+{
+    QList<Crumb> pins;
+    for (const QUrl &u : urls) {
+        const QUrl url = Location::normal(u);
+        pins.append({m_files->crumbs(url).last().name, url});
+    }
+    setChildren(m_quick, pins);
     m_down = -1;
     layoutRows();
+}
+// A drive came or went, maybe while the user looks at the pane or uses it. The
+// rows that the user sees stay where they are.
+void NavPane::showPlaces()
+{
+    const auto nodeAt = [this](int row) { return row < 0 ? nullptr : m_rows[row].node; };
+    const auto rowOf = [this](const NavNode *n) {
+        const auto it = std::find_if(m_rows.cbegin(), m_rows.cend(), [n](const Row &r) { return n && r.node == n; });
+        return it == m_rows.cend() ? -1 : int(it - m_rows.cbegin());
+    };
+    const NavNode *down = nodeAt(m_down), *drop = nodeAt(m_dropRow), *hot = nodeAt(m_hot);
+    QList<std::pair<const NavNode *, int>> seen; // from the top, because the first can go
+    for (int i = 0; i < m_rows.size(); ++i)
+        if (const int y = rowRect(i).y(); y >= 0)
+            seen.append({m_rows[i].node, y});
+
+    setChildren(m_pc, m_files->places());
+    QList<Crumb> pins; // the name of a drive can be a different one now
+    for (const QUrl &u : pinned())
+        pins.append({m_files->crumbs(u).last().name, u});
+    setChildren(m_quick, pins);
+    layoutRows();
+    m_down = rowOf(down);
+    m_dropRow = rowOf(drop);
+    m_hot = rowOf(hot);
+    for (const auto &[node, y] : std::as_const(seen))
+        if (const int row = rowOf(node); row >= 0) {
+            verticalScrollBar()->setValue(m_rows[row].y - y);
+            break;
+        }
 }
 QList<QUrl> NavPane::pinned() const
 {
