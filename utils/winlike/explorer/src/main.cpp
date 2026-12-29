@@ -2,6 +2,7 @@
 #include "kdefiles.h"
 #include "mainwindow.h"
 #include <QApplication>
+#include <QStyleHints>
 #include <QDir>
 #include <QIcon>
 
@@ -13,6 +14,8 @@ int main(int argc, char **argv)
     app.setApplicationDisplayName(QStringLiteral("sean's explorer"));
     // The taskbar finds the icon and the pinned entry with this name.
     app.setDesktopFileName(QStringLiteral("sexplorer"));
+    // As in Windows. A drag with the right button starts before the release.
+    app.styleHints()->setContextMenuTrigger(Qt::ContextMenuTrigger::Release);
     app.setWindowIcon(QIcon::fromTheme(QStringLiteral("sexplorer")));
     QFont f(QStringList{QStringLiteral("Segoe UI"), QStringLiteral("Selawik"), QStringLiteral("Open Sans")});
     f.setPixelSize(12);

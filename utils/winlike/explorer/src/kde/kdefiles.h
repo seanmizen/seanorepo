@@ -50,6 +50,11 @@ public:
     Task *makeLinks(const QList<QUrl> &places, const QUrl &folder, QWidget *owner) override;
     void drag(const QList<QUrl> &places, const QPixmap &picture, const QPoint &hotSpot, QWidget *source) override;
     QList<QUrl> draggedPlaces(const QDropEvent &event) const override;
+    bool sameDrive(const QUrl &a, const QUrl &b) const override;
+    Task *transfer(const QList<QUrl> &files, const QUrl &folder, DropAction action, QWidget *owner) override;
+    void dragFiles(const DraggedFiles &files, const QPixmap &picture, const QPoint &hotSpot, QWidget *source) override;
+    DraggedFiles draggedFiles(const QDropEvent &event) const override;
+    static QMimeData *filesData(const DraggedFiles &files); // what dragFiles() gives to each program
     static QMimeData *dragData(const QList<QUrl> &places); // what drag() gives to each program
 
     void addShadow(QWidget *window) override;
@@ -67,4 +72,5 @@ private:
 // knows the MIME type and the answers of the network.
 FileInfo infoOf(const KFileItem &item);
 KFileItem itemOf(const FileInfo &file);
+void tell(const QString &why, QWidget *window); // a message. It does not wait for the user
 QUrl childOf(const QUrl &folder, const QString &name);

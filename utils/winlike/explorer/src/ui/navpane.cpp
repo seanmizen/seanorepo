@@ -1,5 +1,6 @@
 #include "navpane.h"
 #include "draglabel.h"
+#include "dropping.h"
 #include "filelist.h"
 #include "glyphs.h"
 #include <QApplication>
@@ -417,12 +418,9 @@ void NavPane::contextMenuEvent(QContextMenuEvent *e)
 
 // The edge of a pinned row means "between two rows". Its middle means "in this
 // folder". The row "Quick access" itself takes a pin at the end.
-NavPane::Drop NavPane::dropAt(QPoint p, const QList<QUrl> &places) const
+NavPane::Drop NavPane::dropAt(QPoint p, bool canPin) const
 {
     Drop d;
-    if (places.isEmpty())
-        return d;
-    const bool canPin = !places.contains(Location::quickAccess());
     const int y = p.y() + verticalScrollBar()->value();
     int pin = 0, end = -1;
     auto between = [&](int at) {
@@ -461,8 +459,12 @@ void NavPane::dragEnterEvent(QDragEnterEvent *e) { dragMoveEvent(e); }
 void NavPane::dragMoveEvent(QDragMoveEvent *e)
 {
     const QPoint p = e->position().toPoint();
+    if (const DraggedFiles files = m_files->draggedFiles(*e); !files.isEmpty()) {
+        filesOver(e, files);
+        return;
+    }
     const QList<QUrl> places = m_files->draggedPlaces(*e);
-    const Drop d = dropAt(p, places);
+    const Drop d = places.isEmpty() ? Drop() : dropAt(p, !places.contains(Location::quickAccess()));
     m_dropRow = d.row;
     m_insertY = d.insertY;
     m_hot = -1;
@@ -487,10 +489,41 @@ void NavPane::endDrop()
     viewport()->update();
 }
 void NavPane::dragLeaveEvent(QDragLeaveEvent *) { endDrop(); }
+// Quick access takes one folder. Each other row takes the files, or nothing.
+void NavPane::filesOver(QDropEvent *e, const DraggedFiles &files)
+{
+    const QPoint p = e->position().toPoint();
+    const Drop d = dropAt(p, files.oneFolder);
+    const DropAction action = Dropping::take(m_files, files, d.folder, e);
+    const int row = d.row >= 0 ? d.row : rowAt(p);
+    const bool quick = row >= 0 && m_rows[row].node == m_quick, pin = d.pinAt >= 0;
+    if (pin)
+        e->accept();
+    if (e->type() == QEvent::Drop) {
+        endDrop();
+        if (pin)
+            Q_EMIT pinsChanged(withPin(pinned(), files.urls.first(), d.pinAt));
+        else if (e->isAccepted())
+            Q_EMIT filesDropped(files, d.folder, action, viewport()->mapToGlobal(p));
+        return;
+    }
+    m_dropRow = pin || quick || action != DropAction::None ? (d.insertY >= 0 ? -1 : row) : -1;
+    m_insertY = d.insertY;
+    m_hot = -1;
+    viewport()->update();
+    if (pin || (quick && d.insertY < 0))
+        DragLabel::put(viewport(), p, QStringLiteral("Pin to Quick access"), {}, pin ? DragLabel::Link : DragLabel::Forbidden);
+    else
+        DragLabel::put(viewport(), p, action, row >= 0 ? m_rows[row].node->name : QString());
+}
 void NavPane::dropEvent(QDropEvent *e)
 {
+    if (const DraggedFiles files = m_files->draggedFiles(*e); !files.isEmpty()) {
+        filesOver(e, files);
+        return;
+    }
     const QList<QUrl> places = m_files->draggedPlaces(*e);
-    const Drop d = dropAt(e->position().toPoint(), places);
+    const Drop d = places.isEmpty() ? Drop() : dropAt(e->position().toPoint(), !places.contains(Location::quickAccess()));
     endDrop();
     if (d.pinAt < 0 && d.folder.isEmpty())
         return;

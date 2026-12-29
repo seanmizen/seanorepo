@@ -1,6 +1,7 @@
 #include "addressbar.h"
 #include "crumbmenu.h"
 #include "draglabel.h"
+#include "dropping.h"
 #include "filelist.h"
 #include "glyphs.h"
 #include "historylist.h"
@@ -43,6 +44,7 @@ AddressBar::AddressBar(Files *files, QWidget *parent)
     usePlainStyle(m_completer->popup());
     m_edit->setTextMargins(-2, 0, 0, 0); // QLineEdit adds 2 px of its own.
     m_edit->installEventFilter(this);
+    setAcceptDrops(true);
     m_edit->hide();
     m_completer->setCompletionMode(QCompleter::UnfilteredPopupCompletion);
     m_completer->popup()->setItemDelegate(new PathDelegate(m_completer->popup()));
@@ -382,6 +384,40 @@ void AddressBar::changeEvent(QEvent *e)
     if (e->type() == QEvent::FontChange)
         layoutCrumbs();
     QWidget::changeEvent(e);
+}
+// Files can go to each folder of the path. The name lights, as below the pointer.
+void AddressBar::dragEnterEvent(QDragEnterEvent *e) { dragMoveEvent(e); }
+void AddressBar::dragMoveEvent(QDragMoveEvent *e)
+{
+    const DraggedFiles files = m_files->draggedFiles(*e);
+    if (files.isEmpty()) {
+        e->ignore();
+        return;
+    }
+    const QPoint p = e->position().toPoint();
+    const Hit h = isEditing() || m_searching ? Hit() : hitTest(p);
+    const bool name = h.part == Name;
+    const DropAction action = Dropping::take(m_files, files, name ? m_crumbs[h.i].url : QUrl(), e);
+    m_hot = action != DropAction::None ? h : Hit();
+    update();
+    DragLabel::put(this, p, action, name ? m_crumbs[h.i].name : QString());
+}
+void AddressBar::dragLeaveEvent(QDragLeaveEvent *)
+{
+    m_hot = {};
+    update();
+    DragLabel::end(this);
+}
+void AddressBar::dropEvent(QDropEvent *e)
+{
+    const DraggedFiles files = m_files->draggedFiles(*e);
+    const QPoint p = e->position().toPoint();
+    const Hit h = isEditing() || m_searching ? Hit() : hitTest(p);
+    const QUrl folder = h.part == Name ? m_crumbs[h.i].url : QUrl();
+    const DropAction action = Dropping::take(m_files, files, folder, e);
+    dragLeaveEvent(nullptr);
+    if (e->isAccepted())
+        Q_EMIT filesDropped(files, folder, action, mapToGlobal(p));
 }
 void AddressBar::leaveEvent(QEvent *)
 {

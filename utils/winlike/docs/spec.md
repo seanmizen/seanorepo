@@ -309,6 +309,57 @@ edge. The label is a part of the window, so it stays in the window. A link to a
 folder is a symbolic link, "Alpha - Shortcut". A link to Quick access is a link
 file of the desktop.
 
+## Drags of files
+
+A drag starts from the icon or the name, after 4 px. All selected files go. The
+keys count until the drop.
+
+| Keys | Same drive | Different drive |
+|---|---|---|
+| None | "Move to Beta" | "Copy to Beta" |
+| Ctrl | "Copy to Beta" | "Copy to Beta" |
+| Shift | "Move to Beta" | "Move to Beta" |
+| Alt, or Ctrl and Shift | "Create link in Beta" | "Create link in Beta" |
+
+| Drag | To | Windows |
+|---|---|---|
+| File | Its own folder, a different file, itself, the search box | No label, and a drop does nothing |
+| File, with Ctrl | Its own folder | "Copy to Alpha". The drop makes "notes - Copy.txt" and selects it |
+| Folder | Itself | No label |
+| File | "Quick access" | "Pin to Quick access" in red, with a forbidden sign |
+| File | "This PC" | A forbidden sign, and no label |
+| File | A row of the navigation pane, a name in the address bar | The label for that folder, and the row or the name lights |
+| File, right button | A folder, or its own folder | A menu: Copy here, **Move here**, Create shortcuts here, Cancel. The usual action is bold |
+
+| Part | Value |
+|---|---|
+| Label for a move | An arrow from x 2 to 14, `#0033cc` |
+| Label for a copy | A plus of 10 x 10 at 5, 5, 2 px thick, `#0033cc` |
+| Label for a drop that is not possible | A ring of 12 px with a line, and the text, `#cc0000` |
+| More than one file | The first files one behind the other, and their number: white on `#0074cc`, 15 x 15 with a white edge, in the middle |
+
+After a move, the files are gone from the list and no row is selected. Ctrl+Z
+puts them back.
+
+Ours:
+
+- All files must be on the drive of the target for a move without a key. If one is
+  on a different drive, the drop copies all of them.
+- A name in the address bar that is already the folder of the file shows no label.
+  Windows shows "Move to Alpha" there, but the files are in Alpha.
+- The program that has the files always hears "copy", also for a move. We do the
+  work, so that program must not delete a file.
+- If the other program does not permit a move, the drop copies.
+- A drop of a web address does nothing.
+- KWin draws the pointer of a drag from the cursor theme, and Breeze adds a green
+  plus to it. The plus covers a part of our sign. A cursor theme of winlike can
+  repair this.
+- Where a drop does nothing, KWin shows a forbidden sign. Windows shows the arrow.
+- Each copy in its own folder is one step of Undo.
+- A drag with a file whose name is not valid text does not start. A message tells why.
+- We do not select the copy after a drop yet. A drag near an edge does not scroll
+  yet, and a folder in the navigation pane does not open during a drag yet.
+
 ## Columns
 
 The menu of the header has Size Column to Fit, Size All Columns to Fit, the

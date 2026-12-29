@@ -1,5 +1,6 @@
 #include "folderview.h"
 #include "draglabel.h"
+#include "dropping.h"
 #include "filelist.h"
 #include "filetable.h"
 #include "glyphs.h"
@@ -134,6 +135,10 @@ void FolderView::setUpList(FileList *list)
     list->sortByColumn(FileTable::Name, Qt::AscendingOrder);
     list->installEventFilter(this);
     list->viewport()->setAcceptDrops(true);
+    connect(list, &FileList::dragWanted, this, [this, list](bool right) {
+        if (const QList<FileInfo> files = selectedItems(); !files.isEmpty())
+            DragLabel::dragFiles(m_files, files, right, list->viewport()); // can take long. This can be deleted
+    });
     list->viewport()->installEventFilter(this);
 
     connect(list, &QTreeView::activated, this, &FolderView::activate);
@@ -295,8 +300,21 @@ bool FolderView::dragEvent(FileList *list, QEvent *e)
     const QModelIndex i = list->indexAt(p);
     const auto file = i.isValid() && list->rowRect(i).contains(p) ? i.data(FileTable::FileRole).value<FileInfo>() : FileInfo();
     // The results of a search are no folder.
-    const QUrl folder = places.isEmpty() ? QUrl() : file.folder ? file.target : isSearch() ? QUrl() : m_url;
+    const QUrl target = file.folder ? file.target : isSearch() ? QUrl() : m_url;
     const bool dropped = e->type() == QEvent::Drop;
+    if (const DraggedFiles files = m_files->draggedFiles(*drop); !files.isEmpty()) {
+        const DropAction action = Dropping::take(m_files, files, target, drop);
+        list->setDropRow(action != DropAction::None && file.folder && !dropped ? i : QModelIndex());
+        if (!dropped) {
+            DragLabel::put(list->viewport(), p, action, file.folder ? file.label : m_files->crumbs(m_url).last().name);
+        } else {
+            DragLabel::end(this);
+            if (drop->isAccepted())
+                Q_EMIT filesDropped(files, target, action, list->viewport()->mapToGlobal(p));
+        }
+        return true;
+    }
+    const QUrl folder = places.isEmpty() ? QUrl() : target;
     list->setDropRow(!folder.isEmpty() && file.folder && !dropped ? i : QModelIndex());
     if (folder.isEmpty()) {
         DragLabel::end(this);

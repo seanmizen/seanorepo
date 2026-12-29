@@ -42,6 +42,7 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTimer>
 
 static const QString Ann = QStringLiteral("C:\\Users\\Ann"), Docs = Ann + QStringLiteral("\\Documents");
 
@@ -113,6 +114,27 @@ class TestMemory : public QObject
             send(to, QEvent::DragEnter, at, places);
         e->ignore();
         QApplication::sendEvent(to, e.get());
+        return e->isAccepted();
+    }
+
+    // The same for files.
+    static bool sendFiles(QWidget *to, QEvent::Type type, QPoint at, const QList<QUrl> &files, Qt::KeyboardModifiers keys = {}, const QByteArray &more = {},
+                          Qt::DropActions possible = Qt::CopyAction | Qt::MoveAction, Qt::DropAction *answer = nullptr)
+    {
+        const std::unique_ptr<QMimeData> data(MemoryFiles::filesData(files, more));
+        if (type == QEvent::Drop)
+            sendFiles(to, QEvent::DragEnter, at, files, keys, more, possible);
+        std::unique_ptr<QDropEvent> e;
+        if (type == QEvent::DragEnter)
+            e = std::make_unique<QDragEnterEvent>(at, possible, data.get(), Qt::LeftButton, keys);
+        else if (type == QEvent::DragMove)
+            e = std::make_unique<QDragMoveEvent>(at, possible, data.get(), Qt::LeftButton, keys);
+        else
+            e = std::make_unique<QDropEvent>(QPointF(at), possible, data.get(), Qt::LeftButton, keys);
+        e->ignore();
+        QApplication::sendEvent(to, e.get());
+        if (answer)
+            *answer = e->dropAction();
         return e->isAccepted();
     }
 
@@ -700,6 +722,190 @@ private Q_SLOTS:
         QCOMPARE(open(Docs)->pinned(), w->pinned()); // after a restart too
         QVERIFY(send(v, QEvent::Drop, at(2, 12), {sub}));
         QTRY_VERIFY(m->has(Ann + "\\Desktop\\Sub 2 - Shortcut"));
+    }
+    void filesStartADrag()
+    {
+        auto w = open(Docs);
+        QTRY_COMPARE(w->view()->count(), 4);
+        FileList *l = w->view()->list();
+        QWidget *v = l->viewport();
+        auto name = [&](int r) { return l->visualRect(l->model()->index(r, 0)).topLeft() + QPoint(30, 10); };
+        auto pull = [&](int r, int far, Qt::MouseButton b, Qt::KeyboardModifiers keys = {}) {
+            m->calls.clear();
+            QTest::mousePress(v, b, keys, name(r));
+            for (int i : {1, far}) {
+                QMouseEvent e(QEvent::MouseMove, QPointF(name(r) + QPoint(i, 0)), v->mapToGlobal(QPointF(name(r) + QPoint(i, 0))), Qt::NoButton, b, keys);
+                QApplication::sendEvent(v, &e);
+            }
+            const QStringList out = m->calls.filter("drag");
+            QTest::mouseRelease(v, b, keys, name(r) + QPoint(far, 0));
+            return out;
+        };
+        const QStringList all = names(w->view());
+        auto path = [&](int r) { return Docs + '\\' + all[r]; };
+        QCOMPARE(pull(0, 3, Qt::LeftButton), QStringList()); // a click with a small move
+        QCOMPARE(chosen(l), QList<int>{0});
+        QCOMPARE(pull(2, 40, Qt::LeftButton), QStringList("drag files " + path(2)));
+        QCOMPARE(chosen(l), QList<int>{2});
+        QVERIFY(!m->lastDrag.oneFolder);
+        QCOMPARE(m->lastDrag.from, QSet<QUrl>{u(Docs)});
+        QCOMPARE(pull(0, 40, Qt::RightButton), QStringList("drag files with the right button " + path(0)));
+        QVERIFY(m->lastDrag.oneFolder);
+        // All selected files go, also with Ctrl, and they stay selected.
+        for (const Qt::KeyboardModifiers keys : {Qt::KeyboardModifiers(), Qt::KeyboardModifiers(Qt::ControlModifier)}) {
+            l->selectAll();
+            QCOMPARE(pull(1, 40, Qt::LeftButton, keys), QStringList("drag files " + path(0) + "|" + path(1) + "|" + path(2) + "|" + path(3)));
+            QCOMPARE(chosen(l), QList<int>({0, 1, 2, 3}));
+        }
+        const QImage im = m->dragPicture.toImage();
+        QCOMPARE(im.pixelColor(45, 45).name(), QString("#0074cc")); // the count
+        if (const QString d = qEnvironmentVariable("WINLIKE_SHOTS"); !d.isEmpty())
+            im.save(d + "/drag-files.png");
+        // The empty part of a row starts a box, and no drag.
+        l->clearSelection();
+        m->calls.clear();
+        dragTo(l, {l->visualRect(l->model()->index(1, 0)).right() - 5, name(1).y()}, {30, name(3).y()});
+        QVERIFY(m->calls.filter("drag").isEmpty() && !l->selectionBox().isEmpty());
+        QTest::mouseRelease(v, Qt::LeftButton, {}, {30, name(3).y()});
+    }
+    void dropsOfFiles()
+    {
+        m->put(Ann + "\\Desktop\\new.txt", "n");
+        auto w = open(Docs);
+        QTRY_COMPARE(w->view()->count(), 4);
+        FileList *l = w->view()->list();
+        QWidget *v = l->viewport();
+        const QUrl from = u(Ann + "\\Desktop\\new.txt"), inside = w->view()->list()->model()->index(2, 0).data(FileTable::FileRole).value<FileInfo>().url;
+        auto row = [&](int r) { return l->rowRect(l->model()->index(r, 0)).center(); };
+        const QPoint empty(v->width() - 20, v->height() - 20);
+        auto label = [&] { return DragLabel::of(w.get()) && DragLabel::of(w.get())->isVisible() ? DragLabel::of(w.get())->text() : QString(); };
+        const QEvent::Type move = QEvent::DragMove;
+        sendFiles(v, QEvent::DragEnter, row(0), {from});
+        QVERIFY(sendFiles(v, move, row(0), {from}));
+        QCOMPARE(label(), QString("Move to Sub 2"));
+        QCOMPARE(l->dropRow().row(), 0);
+        shot(w.get(), "drop-move");
+        QVERIFY(sendFiles(v, move, row(0), {from}, Qt::ControlModifier));
+        QCOMPARE(label(), QString("Copy to Sub 2"));
+        shot(w.get(), "drop-copy");
+        QVERIFY(sendFiles(v, move, row(0), {from}, Qt::AltModifier));
+        QCOMPARE(label(), QString("Create link in Sub 2"));
+        QVERIFY(sendFiles(v, move, row(2), {from})); // a file is a part of the folder
+        QCOMPARE(label(), QString("Move to Documents"));
+        QVERIFY(!l->dropRow().isValid());
+        // The other program never hears of a move, and one that keeps its files gets a copy.
+        Qt::DropAction answer = Qt::IgnoreAction;
+        QVERIFY(sendFiles(v, move, empty, {from}, Qt::ShiftModifier, {}, Qt::CopyAction | Qt::MoveAction, &answer));
+        QCOMPARE(answer, Qt::CopyAction);
+        QVERIFY(sendFiles(v, move, empty, {from}, {}, {}, Qt::CopyAction));
+        QCOMPARE(label(), QString("Copy to Documents"));
+        // Where a drop does nothing.
+        QVERIFY(!sendFiles(v, move, empty, {inside}));
+        QCOMPARE(label(), QString());
+        QVERIFY(!sendFiles(v, move, row(0), {u(Docs + "\\Sub 2")}, Qt::ControlModifier));
+        m->calls.clear();
+        QVERIFY(!sendFiles(v, QEvent::Drop, empty, {inside}));
+        QVERIFY(!sendFiles(v, QEvent::Drop, row(0), {u(Docs + "\\Sub 2")}));
+        QCOMPARE(m->calls, QStringList());
+        // A drop, and Undo.
+        QVERIFY(sendFiles(v, QEvent::Drop, empty, {from}));
+        QCOMPARE(m->calls.first(), "move " + Ann + "\\Desktop\\new.txt > " + Docs);
+        QTRY_COMPARE(w->view()->count(), 5);
+        QCOMPARE(label(), QString());
+        QVERIFY(run(w.get(), "undo"));
+        QTRY_COMPARE(w->view()->count(), 4);
+        QVERIFY(m->has(Ann + "\\Desktop\\new.txt"));
+        // The address bar: the name of a folder, and nothing else.
+        AddressBar *bar = w->addressRow()->bar();
+        w->view()->open(u(Docs + "\\Sub 2"));
+        QTRY_COMPARE(names(bar->crumbs()).last(), QString("Sub 2"));
+        const int last = int(bar->crumbs().size()) - 1, docs = last - 1;
+        QVERIFY(sendFiles(bar, QEvent::DragEnter, bar->nameRect(docs).center(), {from}));
+        QCOMPARE(label(), QString("Move to Documents"));
+        shot(w.get(), "drop-address");
+        QVERIFY(!sendFiles(bar, move, bar->nameRect(last).center(), {u(Docs + "\\Sub 2\\a.txt")})); // it is there already
+        QVERIFY(!sendFiles(bar, move, {bar->width() - 80, 10}, {from}));
+        QCOMPARE(label(), QString());
+        m->calls.clear();
+        QVERIFY(sendFiles(bar, QEvent::Drop, bar->nameRect(docs).center(), {from}, Qt::ControlModifier));
+        QCOMPARE(m->calls.first(), "copy " + Ann + "\\Desktop\\new.txt > " + Docs);
+    }
+    void filesInTheNavigationPane()
+    {
+        m->put("D:\\far.txt");
+        auto w = open(Docs);
+        QTRY_COMPARE(w->view()->count(), 4);
+        const QUrl desk = u(Ann + "\\Desktop"), sub = u(Docs + "\\Sub 2"), far = u("D:\\far.txt");
+        w->navPane()->pinsChanged({desk});
+        NavPane *n = w->navPane();
+        QWidget *v = n->viewport();
+        auto at = [&](int row, int y) { return QPoint(90, n->rowRect(row).y() + y); };
+        auto label = [&] { return DragLabel::of(w.get())->isVisible() ? DragLabel::of(w.get())->text() : QString(); };
+        sendFiles(v, QEvent::DragEnter, at(0, 12), {far});
+        QVERIFY(!sendFiles(v, QEvent::DragMove, at(0, 12), {far})); // Quick access takes no file, and tells it in red
+        QCOMPARE(label(), QString("Pin to Quick access"));
+        shot(w.get(), "drop-forbidden");
+        QVERIFY(sendFiles(v, QEvent::DragMove, at(1, 1), {far})); // no line between the pins for a file
+        QCOMPARE(n->insertLine(), -1);
+        QCOMPARE(label(), QString("Copy to Desktop")); // a different drive
+        QVERIFY(!sendFiles(v, QEvent::DragMove, at(2, 12), {far})); // This PC
+        QCOMPARE(label(), QString());
+        m->calls.clear();
+        QVERIFY(!sendFiles(v, QEvent::Drop, at(0, 12), {far}));
+        QVERIFY(!sendFiles(v, QEvent::Drop, at(2, 12), {far}));
+        QCOMPARE(m->calls, QStringList());
+        QVERIFY(sendFiles(v, QEvent::Drop, at(1, 12), {far}));
+        QCOMPARE(m->calls.first(), "copy D:\\far.txt > " + Ann + "\\Desktop");
+        // One folder of our own list becomes a pin.
+        QVERIFY(sendFiles(v, QEvent::DragEnter, at(0, 12), {sub}, {}, "folder"));
+        QCOMPARE(label(), QString("Pin to Quick access"));
+        QVERIFY(sendFiles(v, QEvent::Drop, at(1, 0), {sub}, {}, "folder"));
+        QCOMPARE(w->pinned(), QList<QUrl>({sub, desk}));
+    }
+    void menuOfTheRightButton()
+    {
+        auto w = open(Docs);
+        QTRY_COMPARE(w->view()->count(), 4);
+        FileList *l = w->view()->list();
+        const QUrl file = l->model()->index(2, 0).data(FileTable::FileRole).value<FileInfo>().url;
+        const QPoint sub = l->rowRect(l->model()->index(0, 0)).center(), empty(l->viewport()->width() - 20, l->viewport()->height() - 20);
+        QStringList seen;
+        auto drop = [&](QPoint at, const char *choose) {
+            m->calls.clear();
+            seen.clear();
+            if (!sendFiles(l->viewport(), QEvent::Drop, at, {file}, {}, "right"))
+                return false;
+            if (!m->calls.isEmpty()) // nothing happens before the user chooses
+                return false;
+            QTimer::singleShot(0, this, [&] {
+                auto *menu = w->findChild<QMenu *>("dropMenu");
+                if (!menu)
+                    return;
+                for (QAction *a : menu->actions())
+                    seen << (a == menu->defaultAction() ? "*" : "") + a->text();
+                shot(menu, "drop-menu");
+                for (QAction *a : menu->actions())
+                    if (a->text() == QLatin1String(choose))
+                        a->trigger();
+                menu->close();
+            });
+            QTest::qWait(100);
+            return true;
+        };
+        const QStringList want{"Copy here", "*Move here", "Create shortcuts here", "", "Cancel"};
+        QVERIFY(drop(sub, "Cancel"));
+        QCOMPARE(seen, want);
+        QCOMPARE(m->calls, QStringList());
+        QVERIFY(drop(empty, "Move here")); // it is there already
+        QCOMPARE(seen, want);
+        QCOMPARE(m->calls, QStringList());
+        QVERIFY(drop(empty, "Create shortcuts here"));
+        QVERIFY(m->calls.first().startsWith("link "));
+        QVERIFY(drop(sub, "Copy here"));
+        QVERIFY(m->calls.first().startsWith("copy "));
+        QVERIFY(drop(sub, "Move here"));
+        QVERIFY(m->calls.first().startsWith("move "));
+        QTRY_VERIFY(m->has(Docs + "\\Sub 2\\" + m->toText(file).section('\\', -1)));
     }
     void dropsInTheFilesMakeLinks()
     {
@@ -1909,6 +2115,34 @@ private Q_SLOTS:
         QCOMPARE(Location::shownText("a\nb\x1b"), QString("a\nb[U+001B]"));
         QCOMPARE(Location::shownName(Location::shownName("a\nb")), Location::shownName("a\nb"));
         QCOMPARE(Location::shownName(QString::fromUcs4(U"\U000e0041x")), QString("[U+E0041]x"));
+    }
+    // As measured on Windows (docs/spec.md, "Drags of files").
+    void ruleOfADrop()
+    {
+        MemoryFiles f;
+        const Qt::KeyboardModifiers none, ctrl = Qt::ControlModifier, shift = Qt::ShiftModifier, alt = Qt::AltModifier;
+        auto rule = [&](const QStringList &files, const char *folder, Qt::KeyboardModifiers keys) {
+            QList<QUrl> urls;
+            QSet<QUrl> from;
+            for (const QString &p : files) {
+                urls << u(p);
+                from << Location::normal(f.parentOf(u(p)));
+            }
+            return f.dropAction(DraggedFiles(urls, from), u(folder), keys);
+        };
+        using enum DropAction;
+        const QStringList file{"C:\\a\\x.txt"}, folder{"C:\\a\\b"}, two{"C:\\a\\x.txt", "D:\\y.txt"};
+        const struct { QStringList files; const char *to; Qt::KeyboardModifiers keys; DropAction want; } all[] = {
+            {file, "C:\\c", none, Move}, {file, "C:\\c", ctrl, Copy}, {file, "C:\\c", shift, Move}, {file, "C:\\c", alt, Link}, {file, "C:\\c", ctrl | shift, Link},
+            {file, "D:\\c", none, Copy}, {file, "D:\\c", shift, Move}, {file, "D:\\", ctrl, Copy},
+            {file, "C:\\a", none, None}, {file, "C:\\a", shift, None}, {file, "C:\\a", ctrl, Copy}, {file, "C:\\a", alt, Link},
+            {folder, "C:\\a\\b", none, None}, {folder, "C:\\a\\b", ctrl, None}, {folder, "C:\\a\\b", alt, None}, {folder, "C:\\a\\b\\c\\d", ctrl, None}, {folder, "C:\\a\\bb", none, Move},
+            {two, "C:\\c", none, Copy}, {two, "C:\\a", none, Copy}, {two, "C:\\a", shift, Move}, {{}, "C:\\a", ctrl, None},
+        };
+        for (const auto &x : all)
+            QVERIFY2(rule(x.files, x.to, x.keys) == x.want, qPrintable(x.files.join(' ') + " > " + x.to + QString(" %1").arg(int(x.keys))));
+        for (const QUrl &v : {Location::quickAccess(), Location::thisPc(), Location::network(), QUrl()})
+            QCOMPARE(f.dropAction(DraggedFiles({u(file[0])}, {u("C:\\a")}), v, ctrl), None);
     }
     void namesAreNeverHtml()
     {

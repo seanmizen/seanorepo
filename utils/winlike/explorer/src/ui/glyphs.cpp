@@ -15,7 +15,7 @@ static void stroke(QPainter &p, const QColor &col, double w, const QPainterPath 
     p.drawPath(path);
     p.restore();
 }
-static QPainterPath lines(std::initializer_list<QPointF> pts, QPointF c)
+static QPainterPath lines(std::initializer_list<QPointF> pts, QPointF c = {})
 {
     QPainterPath path;
     bool first = true;
@@ -189,6 +189,24 @@ void Glyphs::linkArrow(QPainter &p, QPoint at)
     hook.quadTo(5.4, 10, 6.4, 8.4);
     stroke(p, col, 1.3, hook.translated(at));
     stroke(p, col, 1.3, lines({{0.8, 0.6}, {5.4, 0.6}, {5.4, 5}}, at));
+}
+void Glyphs::moveArrow(QPainter &p)
+{
+    const QColor col(0x0033cc);
+    stroke(p, col, 1.2, lines({{2.5, 9.5}, {14, 9.5}}));
+    stroke(p, col, 1.4, lines({{8.6, 4.4}, {14, 9.5}, {8.6, 14.8}}));
+}
+void Glyphs::plus(QPainter &p)
+{
+    p.fillRect(QRect(9, 5, 2, 10), QColor(0x0033cc));
+    p.fillRect(QRect(5, 9, 10, 2), QColor(0x0033cc));
+}
+void Glyphs::forbidden(QPainter &p)
+{
+    QPainterPath ring;
+    ring.addEllipse(QPointF(10, 9.5), 5.5, 5.5);
+    stroke(p, QColor(0xcc0000), 1.3, ring);
+    stroke(p, QColor(0xcc0000), 1.3, lines({{6.2, 5.7}, {13.8, 13.3}}));
 }
 void Glyphs::details(QPainter &p, QPoint at)
 {
