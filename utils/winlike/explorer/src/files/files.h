@@ -83,6 +83,9 @@ public:
     virtual Task *list(const QUrl &folder, bool hidden, QObject *owner) = 0; // one time. No questions to the user
     virtual Watch *watch(const QUrl &folder, QWidget *owner) = 0;
     virtual void describe(FileInfo &file) const = 0; // fills the type, the icon, the attributes, the owner and the place of a link
+    // The type that the name gives, without a look at the disk, so it is fast for
+    // 40,000 files. Empty if the name does not say.
+    virtual QString typeFromName(const FileInfo &file) const = 0;
     virtual bool isRemote(const QUrl &url) const = 0; // be easy on the network
     virtual bool canSearchIn(const FileInfo &folder) const = 0; // no: it holds no files of the user
     virtual bool canSearchText(const QUrl &folder) const = 0;

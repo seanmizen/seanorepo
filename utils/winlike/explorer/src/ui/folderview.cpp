@@ -10,6 +10,7 @@
 #include <QListWidget>
 #include <QPainter>
 #include <QKeyEvent>
+#include <QScrollBar>
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QTimer>
@@ -30,7 +31,6 @@ FolderView::FolderView(Files *files, QWidget *parent)
     : QWidget(parent)
     , m_files(files)
     , m_table(new FileTable(files, false, this))
-    , m_proxy(new SortedFiles(m_table, this))
     , m_stack(new QStackedWidget(this))
     , m_list(new FileList(this))
     , m_places(new QListWidget(this))
@@ -38,13 +38,12 @@ FolderView::FolderView(Files *files, QWidget *parent)
     , m_delay(new QTimer(this))
     , m_search(new Search(files, this))
     , m_names(new FileTable(files, true, this))
-    , m_namesProxy(new SortedFiles(m_names, this))
     , m_found(new FileList(this))
     , m_text(new TextPane(files, this))
 {
-    m_list->setModel(m_proxy);
-    m_namesProxy->setShowsHidden(true); // the search leaves them out
-    m_found->setModel(m_namesProxy);
+    m_list->setModel(m_table);
+    m_names->setShowsHidden(true); // the search leaves them out
+    m_found->setModel(m_names);
     auto *box = new QVBoxLayout(this);
     box->setContentsMargins(0, 0, 0, 0);
     box->addWidget(m_split);
@@ -72,7 +71,7 @@ FolderView::FolderView(Files *files, QWidget *parent)
             selectName(m_pendingName);
         Q_EMIT countChanged();
     };
-    for (QAbstractItemModel *m : {static_cast<QAbstractItemModel *>(m_proxy), static_cast<QAbstractItemModel *>(m_namesProxy)}) {
+    for (FileTable *m : {m_table, m_names}) {
         connect(m, &QAbstractItemModel::rowsInserted, this, check);
         connect(m, &QAbstractItemModel::rowsRemoved, this, check);
         connect(m, &QAbstractItemModel::modelReset, this, check);
@@ -83,16 +82,26 @@ FolderView::FolderView(Files *files, QWidget *parent)
     connect(m_delay, &QTimer::timeout, this, &FolderView::searchNow);
     connect(m_search, &Search::namesFound, m_names, &FileTable::add);
     connect(m_search, &Search::textFound, this, [this](const QList<TextMatch> &m) {
-        m_text->results()->add(m);
+        m_text->add(m);
         showSearchState();
     });
     connect(m_search, &Search::failed, this, &FolderView::failed);
-    connect(m_search, &Search::stateChanged, this, &FolderView::showSearchState);
+    connect(m_search, &Search::stateChanged, this, [this] {
+        if (!m_search->isRunning())
+            m_names->flush();
+        showSearchState();
+    });
     connect(m_split, &QSplitter::splitterMoved, this, [this] {
         m_textHeight = m_text->height();
         Q_EMIT textPaneResized(m_textHeight);
     });
-    connect(m_text->list(), &QTreeView::activated, this, &FolderView::activate);
+    connect(m_text->list(), &QTreeView::activated, this, [this](const QModelIndex &i) {
+        TextList *l = m_text->list();
+        if (i.data(TextResults::KindRole).toInt() == TextResults::Folder) // its place is the menu
+            l->setExpanded(i, !l->isExpanded(i));
+        else
+            activate(i);
+    });
     connect(m_text->list()->selectionModel(), &QItemSelectionModel::selectionChanged, this, &FolderView::selectionChanged);
     connect(m_text->list(), &QWidget::customContextMenuRequested, this, [this](QPoint p) {
         m_textActive = true;
@@ -103,6 +112,17 @@ FolderView::FolderView(Files *files, QWidget *parent)
 }
 void FolderView::setUpList(FileList *list)
 {
+    // Files that arrive above the first visible row do not move it.
+    auto *table = static_cast<FileTable *>(list->model());
+    connect(table, &FileTable::aboutToGrow, list, [this, list] {
+        m_top = list->verticalScrollBar()->value() > 0 ? list->indexAt({1, 1}) : QModelIndex();
+        m_topAt = m_top.isValid() ? list->visualRect(m_top).y() : 0;
+    });
+    connect(table, &FileTable::grown, list, [this, list] {
+        if (m_top.isValid())
+            list->verticalScrollBar()->setValue(list->verticalScrollBar()->value() + list->visualRect(m_top).y() - m_topAt);
+        m_top = QModelIndex();
+    });
     list->setColumns(Columns::standard(list == m_found));
     list->sortByColumn(FileTable::Name, Qt::AscendingOrder);
     list->installEventFilter(this);
@@ -135,6 +155,9 @@ void FolderView::setUpList(FileList *list)
 FolderView::~FolderView()
 {
     m_search->disconnect(this);
+    // An open editor gives its text when the list goes, and then we are gone.
+    for (FileList *l : {m_list, m_found})
+        l->names()->disconnect(this);
     delete m_watch;
 }
 
@@ -211,7 +234,7 @@ void FolderView::searchNow()
         return;
     m_search->stop();
     m_names->clear();
-    m_text->results()->clear();
+    m_text->results()->clear(m_url);
     m_text->setVisible(m_files->canSearchText(m_url));
     m_found->setMarked(m_searchText);
     m_search->start(m_url, m_searchText, showsHidden());
@@ -402,6 +425,7 @@ void FolderView::show(const QUrl &url)
         // Before the first files, an empty list does not mean an empty folder.
         m_list->setMessage({});
         connect(m_watch, &Watch::reset, this, [this] { m_list->setMessage({}); });
+        connect(m_watch, &Watch::done, m_table, &FileTable::flush);
         connect(m_watch, &Watch::done, this, [this] { m_list->setMessage(QStringLiteral("This folder is empty.")); });
         connect(m_watch, &Watch::reset, m_table, &FileTable::clear);
         connect(m_watch, &Watch::added, m_table, &FileTable::add);
@@ -478,10 +502,10 @@ void FolderView::invertSelection()
 void FolderView::selectName(const QString &name)
 {
     m_pendingName = name;
-    for (int r = 0; r < m_proxy->rowCount(); ++r) {
-        if (m_proxy->at(r).name != name)
+    for (int r = 0; r < m_table->rowCount(); ++r) {
+        if (m_table->at(r).name != name)
             continue;
-        const QModelIndex i = m_proxy->index(r, 0);
+        const QModelIndex i = m_table->index(r, 0);
         const bool edit = m_pendingEdit;
         m_pendingName.clear();
         m_pendingEdit = false;
@@ -546,9 +570,7 @@ void FolderView::newFolder()
 {
     if (Location::isVirtual(m_url) || isSearch())
         return;
-    QStringList used;
-    for (const FileInfo &f : m_table->all())
-        used.append(f.name);
+    const QStringList used = m_table->names();
     QString name = QStringLiteral("New folder");
     for (int n = 2; used.contains(name, Qt::CaseInsensitive); ++n)
         name = QStringLiteral("New folder (%1)").arg(n);
@@ -595,10 +617,10 @@ void FolderView::properties()
         m_files->showProperties(items, this);
 }
 
-bool FolderView::showsHidden() const { return m_proxy->showsHidden(); }
+bool FolderView::showsHidden() const { return m_table->showsHidden(); }
 void FolderView::setShowsHidden(bool on)
 {
-    m_proxy->setShowsHidden(on);
+    m_table->setShowsHidden(on);
     if (isSearch())
         searchNow();
 }

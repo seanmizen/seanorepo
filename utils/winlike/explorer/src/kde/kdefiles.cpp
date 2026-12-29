@@ -24,6 +24,9 @@
 #include <QClipboard>
 #include <QMenu>
 #include <QMimeData>
+#include <QMimeDatabase>
+#include <QTimeZone>
+#include <sys/stat.h>
 
 FileInfo infoOf(const KFileItem &item)
 {
@@ -36,9 +39,15 @@ FileInfo infoOf(const KFileItem &item)
     f.link = item.isLink();
     f.target = item.targetUrl();
     f.size = item.size();
-    f.modified = item.time(KFileItem::ModificationTime);
-    f.created = item.time(KFileItem::CreationTime);
-    f.accessed = item.time(KFileItem::AccessTime);
+    // KFileItem::time() makes a local time, which is slow for 40,000 files.
+    const KIO::UDSEntry e = item.entry();
+    auto time = [&e](uint field) {
+        const long long t = e.numberValue(field, -1);
+        return t < 0 ? QDateTime() : QDateTime::fromSecsSinceEpoch(t, QTimeZone::UTC);
+    };
+    f.modified = time(KIO::UDSEntry::UDS_MODIFICATION_TIME);
+    f.created = time(KIO::UDSEntry::UDS_CREATION_TIME);
+    f.accessed = time(KIO::UDSEntry::UDS_ACCESS_TIME);
     f.own = QVariant::fromValue(item);
     return f;
 }
@@ -88,15 +97,63 @@ Task *KdeFiles::list(const QUrl &folder, bool hidden, QObject *owner)
     return new JobTask(job, JobTask::Read, owner);
 }
 Watch *KdeFiles::watch(const QUrl &folder, QWidget *owner) { return new KdeWatch(folder, owner); }
+
+namespace {
+struct Kind {
+    QString type; // empty: the name does not say
+    QIcon icon;
+};
+}
+static QIcon iconOf(const QString &name)
+{
+    const QIcon i = QIcon::fromTheme(name);
+    return i.isNull() ? QIcon::fromTheme(QStringLiteral("text-x-generic")) : i;
+}
+// As in Windows, the end of the name gives the type. One answer is enough for
+// each ending. The last two parts count, because of "tar.gz".
+static const Kind &kindOf(const FileInfo &file)
+{
+    static QHash<QString, Kind> known;
+    static const Kind unknown;
+    if (file.folder || file.link)
+        return unknown;
+    const qsizetype dot = file.name.lastIndexOf(QLatin1Char('.'));
+    const qsizetype before = dot > 0 ? file.name.lastIndexOf(QLatin1Char('.'), dot - 1) : -1;
+    const QString end = dot <= 0 ? file.name : file.name.mid(before > 0 ? before : dot);
+    if (const auto it = known.constFind(end); it != known.constEnd())
+        return *it;
+    if (known.size() > 5000) // names without an ending, in a very large folder
+        known.clear();
+    const QMimeType m = QMimeDatabase().mimeTypeForFile(dot <= 0 ? end : QLatin1Char('x') + end, QMimeDatabase::MatchExtension);
+    return *known.insert(end, m.isDefault() ? Kind() : Kind{m.comment(), iconOf(m.iconName())});
+}
+// KDE asks the system for the name of the user each time, for each file.
+static QString ownerOf(const KFileItem &item)
+{
+    static QHash<long long, QString> known;
+    const long long id = item.entry().numberValue(KIO::UDSEntry::UDS_LOCAL_USER_ID, -1);
+    if (id < 0)
+        return item.user();
+    QString &name = known[id];
+    if (name.isEmpty())
+        name = item.user();
+    return name;
+}
+QString KdeFiles::typeFromName(const FileInfo &file) const { return kindOf(file).type; }
 void KdeFiles::describe(FileInfo &file) const
 {
     const KFileItem item = itemOf(file);
-    file.type = item.mimeComment();
-    file.icon = QIcon::fromTheme(item.iconName(), QIcon::fromTheme(QStringLiteral("text-x-generic")));
-    file.owner = item.user();
+    const Kind kind = kindOf(file);
+    // KDE reads the file if the name does not say. A .desktop file has its own icon.
+    const bool named = !kind.type.isEmpty();
+    file.type = named ? kind.type : item.mimeComment();
+    file.icon = named && !file.name.endsWith(QLatin1String(".desktop")) ? kind.icon : iconOf(item.iconName());
+    file.owner = ownerOf(item);
     file.linkTo = item.linkDest();
     file.attributes.clear();
-    for (const auto &[has, letter] : {std::pair{!item.isWritable(), u'R'}, {file.hidden, u'H'}, {file.folder, u'D'}, {file.link, u'L'}})
+    // R is a mark on the file, as in Windows, and not "you cannot write it". That
+    // question goes to the disk each time.
+    for (const auto &[has, letter] : {std::pair{!(item.permissions() & S_IWUSR), u'R'}, {file.hidden, u'H'}, {file.folder, u'D'}, {file.link, u'L'}})
         if (has)
             file.attributes += QChar(letter);
 }

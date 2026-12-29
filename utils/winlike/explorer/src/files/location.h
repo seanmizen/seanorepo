@@ -1,6 +1,7 @@
 // What is the same for each implementation of Files: the places that are not
 // folders, and the order of names.
 #pragma once
+#include <QCollatorSortKey>
 #include <QList>
 #include <QString>
 #include <QUrl>
@@ -23,4 +24,7 @@ QUrl normal(const QUrl &url);
 // The order of names everywhere in the app: "File 2" before "File 10", in each
 // language. Less than 0 if a is first.
 int compareNames(const QString &a, const QString &b);
+// The same order, for many names: make each key one time, then compare the keys.
+// Two different names can have equal keys.
+QCollatorSortKey nameKey(const QString &name);
 }

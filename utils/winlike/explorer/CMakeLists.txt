@@ -54,10 +54,15 @@ target_link_libraries(test-window PRIVATE KF6::KIOWidgets) # to find its Propert
 # The user interface with files in memory and the paths of Windows. No KDE.
 add_executable(test-memory tests/test-memory.cpp tests/memoryfiles.cpp tests/memoryfiles.h)
 target_link_libraries(test-memory PRIVATE explorer-ui Qt6::Test)
+# Measures, does not test. Not in ctest.
+add_executable(bench-lists EXCLUDE_FROM_ALL tests/bench-lists.cpp)
+target_link_libraries(bench-lists PRIVATE explorer-ui explorer-kde)
+add_executable(test-lists tests/test-lists.cpp tests/memoryfiles.cpp tests/memoryfiles.h)
+target_link_libraries(test-lists PRIVATE explorer-ui Qt6::Test)
 add_executable(test-boundary tests/test-boundary.cpp)
 target_compile_definitions(test-boundary PRIVATE SOURCES="${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(test-boundary PRIVATE Qt6::Test)
-foreach(t addressbar search window kde memory boundary)
+foreach(t addressbar search window kde memory lists boundary)
   add_test(NAME ${t} COMMAND test-${t})
   set_tests_properties(${t} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endforeach()

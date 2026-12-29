@@ -1,6 +1,8 @@
 #include "filetable.h"
 #include "columns.h"
 #include <QLocale>
+#include <QTimerEvent>
+#include <algorithm>
 
 bool isWithin(const Files *files, const QUrl &url, const QSet<QUrl> &places)
 {
@@ -26,7 +28,16 @@ QString sizeText(quint64 bytes)
     return QLocale().toString(v, 'f', v < 10 ? 2 : v < 100 ? 1 : 0) + QLatin1Char(' ') + QLatin1String(units[unit]);
 }
 
-QString dateText(const QDateTime &t) { return QLocale().toString(t, QStringLiteral("dd/MM/yyyy HH:mm")); }
+QString dateText(const QDateTime &t) { return QLocale().toString(t.toLocalTime(), QStringLiteral("dd/MM/yyyy HH:mm")); }
+
+struct FileTable::Row {
+    FileInfo file;
+    QCollatorSortKey name;
+    int came; // the last thing that decides the order
+    qint64 number = 0; // of a date or a size
+    std::optional<QCollatorSortKey> text = {}; // of all other columns
+    int at = 0; // for reorder()
+};
 
 FileTable::FileTable(const Files *files, bool isSearch, QObject *parent)
     : QAbstractTableModel(parent)
@@ -34,27 +45,30 @@ FileTable::FileTable(const Files *files, bool isSearch, QObject *parent)
     , m_isSearch(isSearch)
 {
 }
-const FileInfo &FileTable::described(int row) const
+FileTable::~FileTable() = default;
+const FileInfo &FileTable::at(int row) const { return m_shown.at(row)->file; }
+const FileInfo &FileTable::described(const Row &row) const
 {
-    if (m_files.at(row).type.isEmpty()) {
-        FileInfo &f = m_files[row];
-        m_source->describe(f);
-    }
-    return m_files.at(row);
+    if (row.file.type.isEmpty())
+        m_source->describe(const_cast<Row &>(row).file);
+    return row.file;
 }
 QVariant FileTable::data(const QModelIndex &i, int role) const
 {
-    const FileInfo &f = m_files.at(i.row());
+    const Row &r = *m_shown.at(i.row());
     if (role == FileRole)
-        return QVariant::fromValue(f);
+        return QVariant::fromValue(r.file);
     if (role == Qt::DecorationRole && i.column() == Name)
-        return described(i.row()).icon;
-    if (role != Qt::DisplayRole)
-        return {};
-    switch (i.column()) {
+        return described(r).icon;
+    return role == Qt::DisplayRole ? text(r, i.column()) : QVariant();
+}
+QString FileTable::text(const Row &r, int column) const
+{
+    const FileInfo &f = r.file;
+    switch (column) {
     case Name: return f.label;
     case Modified: return dateText(f.modified);
-    case Type: return f.folder ? QStringLiteral("File folder") : described(i.row()).type;
+    case Type: return f.folder ? QStringLiteral("File folder") : described(r).type;
     // Windows shows whole kilobytes, rounded up, and no size for a folder.
     case Size: return f.folder ? QString() : QStringLiteral("%L1 KB").arg((f.size + 1023) / 1024);
     case Folder: {
@@ -67,13 +81,13 @@ QVariant FileTable::data(const QModelIndex &i, int role) const
     case FolderPath: return m_source->shownPath(m_source->parentOf(f.url));
     case Created: return dateText(f.created);
     case Accessed: return dateText(f.accessed);
-    case Attributes: return described(i.row()).attributes;
+    case Attributes: return described(r).attributes;
     case Extension: {
         const qsizetype dot = f.folder ? -1 : f.name.lastIndexOf(QLatin1Char('.'));
         return dot > 0 ? f.name.mid(dot) : QString();
     }
-    case LinkTarget: return described(i.row()).linkTo;
-    case Owner: return described(i.row()).owner;
+    case LinkTarget: return described(r).linkTo;
+    case Owner: return described(r).owner;
     default: return {};
     }
 }
@@ -85,84 +99,233 @@ Qt::ItemFlags FileTable::flags(const QModelIndex &i) const
 {
     return QAbstractTableModel::flags(i) | (i.column() == Name ? Qt::ItemIsEditable : Qt::NoItemFlags);
 }
-void FileTable::clear()
+
+// The order. Each row has its keys before we compare it.
+void FileTable::makeKey(Row &r) const
 {
-    if (m_files.isEmpty())
-        return;
-    beginResetModel();
-    m_files.clear();
-    endResetModel();
+    const FileInfo &f = r.file;
+    auto number = [](const QDateTime &t) { return t.isValid() ? t.toMSecsSinceEpoch() : std::numeric_limits<qint64>::min(); };
+    r.number = 0;
+    r.text.reset();
+    switch (m_column) {
+    case Name: return;
+    case Modified: r.number = number(f.modified); return;
+    case Created: r.number = number(f.created); return;
+    case Accessed: r.number = number(f.accessed); return;
+    case Size: r.number = f.folder ? 0 : qint64(f.size); return;
+    default: break;
+    }
+    // The type comes from the name, as in Windows. To read 40,000 files is slow.
+    const QString t = m_column == Type ? (f.folder ? QString() : m_source->typeFromName(f)) : text(r, m_column);
+    auto it = m_keys.constFind(t);
+    if (it == m_keys.constEnd())
+        it = m_keys.insert(t, Location::nameKey(t));
+    r.text = *it;
 }
-void FileTable::add(const QList<FileInfo> &files)
+// Folders are first. When the user reverses the order, Windows puts them last,
+// but not when the type is the order.
+bool FileTable::before(const Row *a, const Row *b) const
 {
-    if (files.isEmpty())
+    const bool up = m_order == Qt::AscendingOrder;
+    if (a->file.folder != b->file.folder)
+        return a->file.folder == (up || m_column == Type);
+    int c = a->number < b->number ? -1 : a->number > b->number;
+    if (!c && a->text && b->text)
+        c = a->text->compare(*b->text);
+    if (!c)
+        c = a->name.compare(b->name);
+    if (!c)
+        c = a->file.name.compare(b->file.name); // "a" and "A" can be two files
+    return c ? (up ? c < 0 : c > 0) : a->came < b->came;
+}
+void FileTable::sort(int column, Qt::SortOrder order)
+{
+    if (column < 0 || column >= ColumnCount)
         return;
-    beginInsertRows({}, int(m_files.size()), int(m_files.size() + files.size()) - 1);
-    m_files.append(files);
+    flush();
+    if (column != m_column) {
+        m_column = column;
+        m_keys.clear();
+        for (const auto &r : m_all)
+            makeKey(*r);
+    }
+    m_order = order;
+    reorder([this] { std::sort(m_shown.begin(), m_shown.end(), [this](auto *a, auto *b) { return before(a, b); }); });
+}
+// The rows stay, and only their order changes. The selection, the current row
+// and an open editor go with their row.
+void FileTable::reorder(const std::function<void()> &change)
+{
+    Q_EMIT layoutAboutToBeChanged({}, VerticalSortHint);
+    const QModelIndexList from = persistentIndexList();
+    QList<const Row *> rows;
+    for (const QModelIndex &i : from)
+        rows.append(m_shown.at(i.row()));
+    change();
+    for (int i = 0; i < m_shown.size(); ++i)
+        m_shown[i]->at = i;
+    QModelIndexList to;
+    for (int i = 0; i < from.size(); ++i)
+        to.append(index(rows[i]->at, from[i].column()));
+    changePersistentIndexList(from, to);
+    Q_EMIT layoutChanged({}, VerticalSortHint);
+}
+
+static constexpr int Few = 16; // so many rows can move one after the other
+void FileTable::show(QList<Row *> rows)
+{
+    if (rows.isEmpty())
+        return;
+    auto less = [this](const Row *a, const Row *b) { return before(a, b); };
+    const int old = int(m_shown.size());
+    if (old && rows.size() <= Few) {
+        for (Row *r : rows) {
+            const int to = int(std::upper_bound(m_shown.begin(), m_shown.end(), r, less) - m_shown.begin());
+            beginInsertRows({}, to, to);
+            m_shown.insert(to, r);
+            endInsertRows();
+        }
+        return;
+    }
+    // One new block at the end, then one change of the order. A view does the
+    // work two times, and not one time for each row.
+    std::sort(rows.begin(), rows.end(), less);
+    beginInsertRows({}, old, old + int(rows.size()) - 1);
+    m_shown.append(rows);
     endInsertRows();
+    if (old && less(m_shown[old], m_shown[old - 1]))
+        reorder([&] { std::inplace_merge(m_shown.begin(), m_shown.begin() + old, m_shown.end(), less); });
 }
-void FileTable::remove(const QList<QUrl> &urls)
+void FileTable::hide(const QSet<const Row *> &rows)
 {
-    const QSet<QUrl> gone(urls.begin(), urls.end());
-    auto isGone = [&](int row) { return m_isSearch ? isWithin(m_source, m_files.at(row).url, gone) : gone.contains(m_files.at(row).url); };
     // Rows that are together go together, because each removal costs time.
-    for (int last = int(m_files.size()) - 1; last >= 0; --last) {
-        if (!isGone(last))
+    for (int last = int(m_shown.size()) - 1; last >= 0; --last) {
+        if (!rows.contains(m_shown[last]))
             continue;
         int first = last;
-        while (first > 0 && isGone(first - 1))
+        while (first > 0 && rows.contains(m_shown[first - 1]))
             --first;
         beginRemoveRows({}, first, last);
-        m_files.remove(first, last - first + 1);
+        m_shown.remove(first, last - first + 1);
         endRemoveRows();
         last = first;
     }
 }
+void FileTable::setShowsHidden(bool on)
+{
+    if (on == m_hidden)
+        return;
+    flush();
+    m_hidden = on;
+    QList<Row *> rows;
+    for (const auto &r : m_all)
+        if (r->file.hidden)
+            rows.append(r.get());
+    on ? show(rows) : hide(QSet<const Row *>(rows.begin(), rows.end()));
+}
+QStringList FileTable::names()
+{
+    flush();
+    QStringList out;
+    for (const auto &r : m_all)
+        out.append(r->file.name);
+    return out;
+}
+
+void FileTable::clear()
+{
+    m_new.clear();
+    m_timer.stop();
+    m_since.invalidate();
+    if (m_all.empty())
+        return;
+    beginResetModel();
+    m_shown.clear();
+    m_all.clear();
+    m_keys.clear();
+    endResetModel();
+}
+void FileTable::add(const QList<FileInfo> &files)
+{
+    m_new.append(files);
+    if (!m_since.isValid() || m_since.elapsed() >= Together)
+        flush();
+    else if (!m_timer.isActive())
+        m_timer.start(Together - int(m_since.elapsed()), this);
+}
+void FileTable::timerEvent(QTimerEvent *e)
+{
+    if (e->timerId() == m_timer.timerId())
+        flush();
+}
+void FileTable::flush()
+{
+    m_timer.stop();
+    if (m_new.isEmpty())
+        return;
+    const QList<FileInfo> files = std::exchange(m_new, {});
+    QList<Row *> rows;
+    for (const FileInfo &f : files) {
+        m_all.push_back(std::make_unique<Row>(Row{f, Location::nameKey(f.name), m_next++}));
+        makeKey(*m_all.back());
+        if (m_hidden || !f.hidden)
+            rows.append(m_all.back().get());
+    }
+    Q_EMIT aboutToGrow();
+    show(rows);
+    Q_EMIT grown();
+    m_since.start(); // after the work, so that the window always has time
+}
+void FileTable::remove(const QList<QUrl> &urls)
+{
+    flush();
+    const QSet<QUrl> gone(urls.begin(), urls.end());
+    QSet<const Row *> rows;
+    for (const auto &r : m_all)
+        if (m_isSearch ? isWithin(m_source, r->file.url, gone) : gone.contains(r->file.url))
+            rows.insert(r.get());
+    if (rows.isEmpty())
+        return;
+    hide(rows);
+    std::erase_if(m_all, [&](const auto &r) { return rows.contains(r.get()); });
+}
 void FileTable::change(const QList<std::pair<QUrl, FileInfo>> &files)
 {
+    flush();
     QHash<QUrl, FileInfo> now;
     for (const auto &[url, file] : files)
         now.insert(url, file);
-    for (int r = 0; r < m_files.size() && !now.isEmpty(); ++r)
-        if (const auto it = now.constFind(m_files.at(r).url); it != now.constEnd()) {
-            m_files[r] = *it;
-            now.erase(it);
-            Q_EMIT dataChanged(index(r, 0), index(r, columnCount() - 1));
+    auto less = [this](const Row *a, const Row *b) { return before(a, b); };
+    const bool many = now.size() > Few;
+    for (const auto &r : m_all) {
+        const auto it = now.constFind(r->file.url);
+        if (it == now.constEnd())
+            continue;
+        const bool was = m_hidden || !r->file.hidden, is = m_hidden || !it->hidden;
+        r->file = *it;
+        r->name = Location::nameKey(r->file.name);
+        makeKey(*r);
+        if (was && !is)
+            hide({r.get()});
+        if (!was && is)
+            show({r.get()});
+        if (many || !was || !is)
+            continue;
+        // One row goes to its new place.
+        const int from = int(m_shown.indexOf(r.get()));
+        const auto begin = m_shown.begin(), here = begin + from, end = m_shown.end();
+        int to = int(std::upper_bound(begin, here, r.get(), less) - begin);
+        if (to == from)
+            to = int(std::upper_bound(here + 1, end, r.get(), less) - begin);
+        if (to != from + 1 && beginMoveRows({}, from, from, {}, to)) {
+            m_shown.move(from, to > from ? to - 1 : to);
+            endMoveRows();
         }
-}
-
-SortedFiles::SortedFiles(FileTable *table, QObject *parent)
-    : QSortFilterProxyModel(parent)
-    , m_table(table)
-{
-    setSourceModel(table);
-}
-void SortedFiles::setShowsHidden(bool on)
-{
-    m_hidden = on;
-    invalidateFilter();
-}
-// Folders are first. When the user reverses the order, Windows puts them last,
-// but not when the type is the order.
-bool SortedFiles::lessThan(const QModelIndex &l, const QModelIndex &r) const
-{
-    const FileInfo &a = m_table->at(l.row()), &b = m_table->at(r.row());
-    const int column = l.column();
-    if (a.folder != b.folder)
-        return a.folder == (column != FileTable::Type || sortOrder() == Qt::AscendingOrder);
-    int c = 0;
-    auto date = [](const QDateTime &x, const QDateTime &y) { return x < y ? -1 : x > y; };
-    if (column == FileTable::Modified)
-        c = date(a.modified, b.modified);
-    else if (column == FileTable::Created)
-        c = date(a.created, b.created);
-    else if (column == FileTable::Accessed)
-        c = date(a.accessed, b.accessed);
-    else if (column == FileTable::Size)
-        c = a.folder || a.size == b.size ? 0 : a.size < b.size ? -1 : 1;
-    else if (column == FileTable::Type)
-        c = Location::compareNames(m_table->described(l.row()).type, m_table->described(r.row()).type);
-    else if (column != FileTable::Name)
-        c = Location::compareNames(l.data().toString(), r.data().toString());
-    return (c ? c : Location::compareNames(a.name, b.name)) < 0;
+        const int row = to > from ? to - 1 : to;
+        Q_EMIT dataChanged(index(row, 0), index(row, ColumnCount - 1));
+    }
+    if (many && !m_shown.isEmpty()) {
+        reorder([&] { std::sort(m_shown.begin(), m_shown.end(), less); });
+        Q_EMIT dataChanged(index(0, 0), index(rowCount() - 1, ColumnCount - 1));
+    }
 }

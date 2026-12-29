@@ -1,5 +1,6 @@
 #include "search.h"
 #include <QRegularExpression>
+#include <QTimerEvent>
 #include <algorithm>
 
 Search::Search(Files *files, QObject *parent)
@@ -43,6 +44,7 @@ void Search::start(const QUrl &folder, const QString &text, bool hidden)
     m_hidden = hidden;
     m_full = false;
     m_nameCount = m_matchCount = 0;
+    m_given.invalidate();
     m_todo.enqueue(folder); // stop() emptied it
     m_names = true;
     m_text = m_files->canSearchText(folder);
@@ -52,9 +54,16 @@ void Search::start(const QUrl &folder, const QString &text, bool hidden)
         connect(m_textTask, &Task::lines, this, [this](const QList<TextMatch> &lines) {
             m_matchCount += int(lines.size());
             m_full = m_full || m_matchCount >= MaxMatches;
-            Q_EMIT textFound(lines);
+            m_lines.append(lines);
+            if (!m_given.isValid() || m_given.elapsed() >= Together)
+                giveLines();
+            else if (!m_timer.isActive())
+                m_timer.start(Together - int(m_given.elapsed()), this);
         });
-        connect(m_textTask, &Task::done, this, &Search::endText);
+        connect(m_textTask, &Task::done, this, [this] {
+            giveLines();
+            endText();
+        });
     }
     listMore();
     Q_EMIT stateChanged();
@@ -70,8 +79,23 @@ void Search::stop()
     if (was)
         Q_EMIT stateChanged();
 }
+void Search::timerEvent(QTimerEvent *e)
+{
+    if (e->timerId() == m_timer.timerId())
+        giveLines();
+}
+void Search::giveLines()
+{
+    m_timer.stop();
+    if (m_lines.isEmpty())
+        return;
+    Q_EMIT textFound(std::exchange(m_lines, {}));
+    m_given.start();
+}
 void Search::endText()
 {
+    m_timer.stop();
+    m_lines.clear();
     if (m_textTask)
         m_textTask->cancel();
     m_textTask = nullptr;

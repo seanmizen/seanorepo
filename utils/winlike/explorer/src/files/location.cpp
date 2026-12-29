@@ -11,7 +11,7 @@ QUrl Location::normal(const QUrl &url)
     return url.adjusted(QUrl::NormalizePathSegments | QUrl::StripTrailingSlash);
 }
 
-int Location::compareNames(const QString &a, const QString &b)
+static const QCollator &nameOrder()
 {
     static const QCollator order = [] {
         // The C locale ignores the numeric mode, so it gets English.
@@ -20,6 +20,11 @@ int Location::compareNames(const QString &a, const QString &b)
         c.setCaseSensitivity(Qt::CaseInsensitive);
         return c;
     }();
-    const int r = order.compare(a, b);
+    return order;
+}
+int Location::compareNames(const QString &a, const QString &b)
+{
+    const int r = nameOrder().compare(a, b);
     return r ? r : a.compare(b); // "a" and "A" can be two files
 }
+QCollatorSortKey Location::nameKey(const QString &name) { return nameOrder().sortKey(name); }

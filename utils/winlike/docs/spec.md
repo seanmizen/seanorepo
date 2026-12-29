@@ -347,6 +347,60 @@ numbers of the Details view.
 | Order of the results | By name | Our choice |
 | Click on the step in the address bar | Searches again | Our choice |
 
+### Text pane
+
+This pane is our own idea, so Windows has no numbers for it. It works as the
+search view of VS Code does.
+
+| Item | Behaviour |
+|---|---|
+| Rows | Folders first, then files, then the lines of each file. Each level is 10 px to the right |
+| Folder that holds only one folder | One row for both: `src/ui` |
+| Number after a name | The lines below it |
+| New rows | Open. After "Collapse all" they are closed |
+| Arrow, or Left and Right | Closes and opens a row. Left on a closed row goes to the row above it |
+| `*` | Opens all that is below the row |
+| Enter or double-click | Opens a file. Closes or opens a folder |
+| Folder and files selected together | A command uses the files only |
+
+## Speed
+
+`explorer/tests/bench-lists.cpp` measures large lists. These numbers are from a
+container with 4 processors on a busy computer, on 2026-12-29. Compare them with
+each other, not with a different computer.
+
+| 40,000 files | Before | After |
+|---|---|---|
+| First files | 75 ms | 18 ms |
+| All files | 9,700 ms | 720 ms |
+| Sort by type | 5,000 ms | 85 ms |
+| Sort by owner | 400 ms | 83 ms |
+| Sort by name, date or size | 190 to 330 ms | 29 to 107 ms |
+| One page of scrolling | 5 ms | 3 ms |
+| One page of Large icons | not there | 1.4 ms |
+
+| Search of a whole disk | Before | After |
+|---|---|---|
+| Time | 8,000 ms | 1,700 ms |
+| Processor time of the Explorer | 11,700 ms | 4,200 ms |
+| Longest time without an answer | 58 ms | 21 ms |
+
+Windows 10 on a computer with a hard disk, with the same number of files: the
+first files after about 300 ms, all after about 1,500 ms, and more than 3,500 ms
+for a sort by type. During a sort, the old rows stay on the screen.
+
+What makes the difference:
+
+- KDE needs 0.5 s to 0.7 s to list the 40,000 files. We cannot make that faster.
+- The table sorts itself, with one ready key for each name. New files show
+  together, at most each 100 ms.
+- The end of the name gives the type, as in Windows. KDE reads a file only if its
+  name does not say, and only when its row shows.
+- Dates stay in UTC until a row shows. The change to local time took about 0.012 ms
+  for each file, also for each file that a search of names only passes.
+- `ripgrep` was not the slow part: 640 ms of processor time. It has the lowest
+  priority now, and half of the processors, for a slow disk or a small computer.
+
 ## Large icons view
 
 Measured on a search result, 859 px wide. x and y count from the left and the
