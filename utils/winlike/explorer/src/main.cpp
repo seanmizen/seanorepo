@@ -3,6 +3,7 @@
 #include "mainwindow.h"
 #include <QApplication>
 #include <QDir>
+#include <QIcon>
 
 int main(int argc, char **argv)
 {
@@ -10,6 +11,9 @@ int main(int argc, char **argv)
     app.setOrganizationName(QStringLiteral("winlike"));
     app.setApplicationName(QStringLiteral("explorer"));
     app.setApplicationDisplayName(QStringLiteral("File Explorer"));
+    // The taskbar finds the icon and the pinned entry with this name.
+    app.setDesktopFileName(QStringLiteral("winlike-explorer"));
+    app.setWindowIcon(QIcon::fromTheme(QStringLiteral("winlike-explorer")));
     QFont f(QStringList{QStringLiteral("Segoe UI"), QStringLiteral("Selawik"), QStringLiteral("Open Sans")});
     f.setPixelSize(12);
     app.setFont(f);
