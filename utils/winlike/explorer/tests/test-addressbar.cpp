@@ -233,6 +233,21 @@ private Q_SLOTS:
         QTest::keyClick(l, Qt::Key_F4);
         QVERIFY(!l->isVisible() && b->isEditing());
     }
+    void historyShowsMarksAndKeepsThePath()
+    {
+        const QString path = m_docs + "/a" + QChar(0x202e) + "gpj.exe";
+        auto r = row(m_docs);
+        go(r.get(), u(path));
+        AddressBar *b = r->bar();
+        b->openHistory();
+        HistoryList *l = b->historyList();
+        QCOMPARE(l->model()->index(0, 0).data().toString(), m_docs + "/a[U+202E]gpj.exe");
+        QCOMPARE(l->place(0).name, path);
+        QTest::keyClick(l, Qt::Key_Down);
+        QTest::keyClick(l, Qt::Key_Up);
+        QCOMPARE(b->lineEdit()->text(), path);
+        l->hide();
+    }
     // Each step of this test comes from a run on Windows 10.
     void historyListAsInWindows()
     {

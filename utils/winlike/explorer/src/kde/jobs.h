@@ -4,6 +4,7 @@
 #include <KDirLister>
 #include <KUrlCompletion>
 #include <QPointer>
+#include <QTimer>
 #include <functional>
 class KJob;
 
@@ -13,7 +14,8 @@ class JobTask : public Task
 public:
     enum Kind { Read, Change };
     // `result` runs when the job ends well, and its files go to found().
-    JobTask(KJob *job, Kind kind, QObject *owner, std::function<FileInfo()> result = {});
+    // `hiddenToo` is for the list of a folder.
+    JobTask(KJob *job, Kind kind, QObject *owner, std::function<FileInfo()> result = {}, bool hiddenToo = true);
     ~JobTask() override;
 
 protected:
@@ -49,6 +51,20 @@ protected:
     void stop() override {}
 };
 
+// The answer when we refuse the work.
+class RefusedTask : public Task
+{
+    Q_OBJECT
+public:
+    RefusedTask(const QString &why, QObject *owner);
+
+protected:
+    void stop() override {}
+};
+
+// KCoreDirLister does the work, but not in a folder whose list of hidden names is
+// not a normal file: it opens that file on this thread and waits. There, a
+// simple list of the folder takes its place, new after each change.
 class KdeWatch : public Watch
 {
     Q_OBJECT
@@ -59,8 +75,14 @@ public:
     FileInfo folder() const override;
 
 private:
+    void start(bool again);
+    bool isSafe() const;
+    void listAll();
     QUrl m_folder;
     KDirLister m_lister;
+    bool m_simple = false;
+    QPointer<Task> m_list;
+    QTimer m_soon;
 };
 
 class KdeSuggestions : public Suggestions

@@ -114,7 +114,7 @@ TextResults::Node *TextResults::insert(Node *parent, std::unique_ptr<Node> n)
 QString TextResults::pathFrom(const QUrl &first, const QUrl &folder) const
 {
     const QString all = m_source->shownPath(folder), up = m_source->shownPath(m_source->parentOf(first));
-    const qsizetype at = first.fileName().isEmpty() || !all.startsWith(up) ? -1 : all.indexOf(first.fileName(), up.size());
+    const qsizetype at = first.fileName().isEmpty() || !all.startsWith(up) ? -1 : all.indexOf(Location::shownName(first.fileName()), up.size());
     return at < 0 ? all : all.mid(at);
 }
 void TextResults::setLabel(Node *n) { n->label = pathFrom(n->path[n->parent ? n->parent->path.size() : 0], n->path.last()); } // from the row above
@@ -193,7 +193,8 @@ TextResults::Node *TextResults::folder(const QUrl &url)
         n->path = path;
         n->parent = parent;
         n->file.url = n->file.target = path.last();
-        n->file.name = n->file.label = path.last().fileName();
+        n->file.name = path.last().fileName();
+        n->file.label = Location::shownName(n->file.name);
         n->file.folder = true;
         setLabel(n.get());
         return m_folderOf[path.last()] = insert(parent, std::move(n));

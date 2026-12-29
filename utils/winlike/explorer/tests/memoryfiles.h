@@ -46,7 +46,7 @@ public:
 
     QList<Crumb> places() const override;
     QList<QUrl> defaultPins() const override;
-    QString shownPath(const QUrl &url) const override { return toText(url); }
+    QString shownPath(const QUrl &url) const override { return Location::shownName(toText(url)); }
     QUrl parentOf(const QUrl &url) const override;
     QString nameError(const QString &name) const override;
     Suggestions *suggestions(QObject *owner) override;

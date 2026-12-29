@@ -12,6 +12,7 @@
 #include <QStyledItemDelegate>
 
 namespace {
+constexpr int PathRole = Qt::UserRole + 1; // the real path, for the text field
 constexpr int IconX = 1, TextX = 23, Spare = 2; // below the last row
 
 class Row : public QStyledItemDelegate
@@ -87,7 +88,7 @@ void HistoryList::setPalette10(const Palette &p)
 Crumb HistoryList::place(int row) const
 {
     const QModelIndex i = m_rows->index(row, 0);
-    return {i.data().toString(), i.data(Qt::UserRole).toUrl()};
+    return {i.data(PathRole).toString(), i.data(Qt::UserRole).toUrl()};
 }
 void HistoryList::openAt(QPoint global, int above, int width, const QList<Crumb> &places, const QUrl &current)
 {
@@ -96,7 +97,8 @@ void HistoryList::openAt(QPoint global, int above, int width, const QList<Crumb>
     for (const Crumb &c : places) {
         if (c.url == current)
             now = m_rows->rowCount();
-        auto *i = new QStandardItem(c.name);
+        auto *i = new QStandardItem(Location::shownName(c.name));
+        i->setData(c.name, PathRole);
         i->setData(c.url, Qt::UserRole);
         m_rows->appendRow(i);
     }

@@ -69,13 +69,17 @@ public:
     virtual QList<QUrl> defaultPins() const = 0; // Quick access, before the user changes it
     QList<Crumb> crumbs(const QUrl &url) const; // from This PC or Network, down to the place. Never empty
     QString toText(const QUrl &url) const; // the path, as the user writes it
-    // The same, only to read. It never has the user name of a server.
+    // The same, only to read. It never has the user name of a server, and it has
+    // the marks of Location::shownName().
     virtual QString shownPath(const QUrl &url) const = 0;
     // Accepts all that toText() gives, and a path relative to `current`. Gives
     // an invalid URL if it does not understand.
     QUrl fromText(const QString &text, const QUrl &current) const;
     virtual QUrl parentOf(const QUrl &url) const = 0; // the folder on the disk. crumbs() can go another way
     virtual QString nameError(const QString &name) const = 0; // why a file cannot have this name. Empty: it can
+    // Why no command can use this file, for the user. Empty: it can. Each
+    // function below that opens or changes a file obeys this without a question.
+    virtual QString problemOf(const QUrl &) const { return {}; }
     virtual Suggestions *suggestions(QObject *owner) = 0;
 
     // Read.

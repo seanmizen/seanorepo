@@ -15,6 +15,7 @@ class Search : public QObject
     Q_OBJECT
 public:
     static constexpr int MaxNames = 10000, MaxMatches = 2000, MaxText = 300;
+    static inline int maxWaiting = 200000; // folders that the search did not enter yet. A test makes it small
     static constexpr int Together = 100; // ms. Lines come at most this often, all together
 
     explicit Search(Files *files, QObject *parent = nullptr);

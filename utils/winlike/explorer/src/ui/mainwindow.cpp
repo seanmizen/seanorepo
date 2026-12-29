@@ -477,7 +477,8 @@ void MainWindow::fillMenu(QMenu *menu, bool onFile, bool more)
 }
 void MainWindow::showError(const QString &message)
 {
-    auto *b = new QMessageBox(QMessageBox::Warning, QStringLiteral("sean's explorer"), message, QMessageBox::Ok, this);
+    auto *b = new QMessageBox(QMessageBox::Warning, QStringLiteral("sean's explorer"), Location::shownText(message), QMessageBox::Ok, this);
+    b->setTextFormat(Qt::PlainText); // a path can look like HTML
     b->setAttribute(Qt::WA_DeleteOnClose);
     b->open();
 }

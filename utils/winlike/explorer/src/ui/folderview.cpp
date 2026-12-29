@@ -373,10 +373,11 @@ void FolderView::arriveAt(const QUrl &input, const QString &select)
         }
     });
     connect(m_look, &Task::done, this, [this, url](Task::End end) {
-        if (end != Task::End::Good)
-            Q_EMIT stayed();
-        if (end != Task::End::Good)
-            Q_EMIT failed(QStringLiteral("Cannot find '%1'. Check the spelling and try again.").arg(m_files->toText(url)));
+        if (end == Task::End::Good)
+            return;
+        Q_EMIT stayed();
+        const QString why = m_files->problemOf(url);
+        Q_EMIT failed(why.isEmpty() ? QStringLiteral("Cannot find '%1'. Check the spelling and try again.").arg(m_files->toText(url)) : why);
     });
 }
 void FolderView::goToStep(int index)
@@ -454,7 +455,7 @@ void FolderView::showPlaces()
         for (const QUrl &u : m_pins)
             all.append(m_files->crumbs(u).last());
     for (const Crumb &c : all) {
-        auto *i = new QListWidgetItem(iconOf(c.url), c.name, m_places);
+        auto *i = new QListWidgetItem(iconOf(c.url), Location::shownName(c.name), m_places);
         i->setData(Qt::UserRole, c.url);
         if (c.url == current)
             m_places->setCurrentItem(i, selected ? QItemSelectionModel::ClearAndSelect : QItemSelectionModel::NoUpdate);

@@ -1,6 +1,7 @@
 #include "filelist.h"
 #include "filetable.h"
 #include "glyphs.h"
+#include "plaintext.h"
 #include "search.h"
 #include "selectionbox.h"
 #include <QHash>
@@ -268,13 +269,13 @@ bool FileDelegate::helpEvent(QHelpEvent *e, QAbstractItemView *v, const QStyleOp
     if (layout.look.view != View::Details) {
         bool all = true;
         nameLines(i, v->font(), o.rect.width(), &all);
-        QToolTip::showText(e->globalPos(), all ? QString() : display(i), v);
+        QToolTip::showText(e->globalPos(), all ? QString() : tipText(display(i)), v);
         return true;
     }
     // Only for a text that does not fit. Else it repeats what the user sees.
     const int space = o.rect.width() - (i.column() == FileTable::Name ? NameInset : 14);
     const QString text = display(i);
-    QToolTip::showText(e->globalPos(), v->fontMetrics().horizontalAdvance(text) > space ? text : QString(), v);
+    QToolTip::showText(e->globalPos(), v->fontMetrics().horizontalAdvance(text) > space ? tipText(text) : QString(), v);
     return true;
 }
 QWidget *FileDelegate::createEditor(QWidget *parent, const QStyleOptionViewItem &, const QModelIndex &) const

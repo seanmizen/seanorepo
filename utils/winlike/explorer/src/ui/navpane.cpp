@@ -44,7 +44,7 @@ NavPane::~NavPane() = default;
 NavNode *NavPane::addChild(NavNode *parent, const QString &name, const QUrl &url)
 {
     auto n = std::make_unique<NavNode>();
-    n->name = name;
+    n->name = Location::shownName(name);
     n->url = url;
     n->parent = parent;
     n->depth = parent->depth + 1;

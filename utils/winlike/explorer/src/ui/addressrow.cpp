@@ -150,7 +150,7 @@ void AddressRow::mousePressEvent(QMouseEvent *e)
     else if (e->button() == Qt::LeftButton && buttonAt(p) == 2 && enabled(2)) {
         QMenu m(this);
         for (int i = int(m_steps.size()) - 1; i >= 0; --i) {
-            QAction *a = m.addAction(m_files->crumbs(m_steps[i]).last().name, this, [this, i] { Q_EMIT step(i); });
+            QAction *a = m.addAction(m_files->crumbs(m_steps[i]).last().name.replace(QLatin1Char('&'), QStringLiteral("&&")), this, [this, i] { Q_EMIT step(i); });
             a->setCheckable(true);
             a->setChecked(i == m_at);
         }

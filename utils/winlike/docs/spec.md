@@ -322,6 +322,23 @@ Files on Linux do not give them without an indexer.
 Ours: all folders share one set of columns and one sort order. Windows keeps them
 for each folder.
 
+## Names and special files
+
+A disk or an archive can come from a different person. These rules are ours, not
+those of Windows. The tests are in `explorer/tests/test-hostile.cpp`.
+
+| Item | Rule |
+|---|---|
+| A character that nobody sees, or that turns the text around | It shows as a mark, "[U+202E]". The name does not change, and a rename starts with the real name |
+| A name that looks like HTML | It shows as it is, also in a tooltip and in a message |
+| A name that is not valid UTF-8 | KDE gives two such files the same address. The file shows, and each command refuses it with a message |
+| A pipe, a socket or a device | It shows. Open refuses it with a message |
+| `.hidden` that is not a normal file, or larger than 1 MB | It hides nothing. KDE opens it and can wait for ever, so a simple list of the folder takes the place of the one of KDE |
+| `.hidden` in a search | It hides the same files as in the folder |
+| A network share that is mounted as a folder | A search does not enter it, except if the search starts there |
+| A line of text with many matches | Only the matches in the text that shows count |
+| Folders that wait in a search | At most 200,000. The search leaves out the others |
+
 ## Search
 
 The results have their own layout, which is remembered. It is the Content view

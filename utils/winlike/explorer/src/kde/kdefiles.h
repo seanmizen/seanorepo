@@ -17,6 +17,7 @@ public:
     QString shownPath(const QUrl &url) const override;
     QUrl parentOf(const QUrl &url) const override;
     QString nameError(const QString &name) const override;
+    QString problemOf(const QUrl &url) const override;
     Suggestions *suggestions(QObject *owner) override;
 
     Task *look(const QUrl &url, QWidget *owner) override;

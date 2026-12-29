@@ -114,7 +114,8 @@ FileInfo MemoryFiles::info(const Node &n) const
 {
     FileInfo f;
     f.url = f.target = u(n.path);
-    f.name = f.label = f.url.fileName();
+    f.name = f.url.fileName();
+    f.label = Location::shownName(f.name);
     f.folder = n.folder;
     f.hidden = n.hidden;
     f.size = quint64(n.text.size());
