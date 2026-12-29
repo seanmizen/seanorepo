@@ -178,6 +178,52 @@ application-x-source-rpm = "package"
 "application-vnd.flatpak.ref" = "package"
 "application-vnd.snap" = "package"
 
+[actions]
+# Pictures in colour
+archive-insert = "archive-add"
+configure = "settings"
+document-new = "new-file"
+document-open = "open-file"
+document-print = "print"
+edit-copy = "copy"
+edit-copy-path = "copy-path"
+edit-cut = "cut"
+edit-delete = "delete"
+edit-entry = "pencil"
+edit-move = "move"
+edit-paste = "paste"
+edit-redo = "redo"
+edit-rename = "rename"
+edit-select-all = "select-all"
+edit-undo = "undo"
+go-home = "home"
+help-about = "info"
+help-contents = "question"
+# Lines, in the colour of the text
+go-down = "arrow-down"
+go-next = "arrow-right"
+go-previous = "arrow-left"
+go-up = "arrow-up"
+list-add = "plus"
+list-remove = "minus"
+notification-active = "messages-new"
+notification-disabled = "messages-off"
+notification-inactive = "messages"
+notifications = "messages"
+notifications-disabled = "messages-off"
+view-hidden = "eye-off"
+view-visible = "eye"
+view-sort-ascending = "sort-up"
+view-sort-descending = "sort-down"
+
+[status]
+dialog-information = "info"
+dialog-question = "question"
+
+[emblems]
+emblem-shared = "shared"
+emblem-symbolic-link = "shortcut"
+
 [apps]
 ark = "app"
 "com.mitchellh.ghostty" = "app"
