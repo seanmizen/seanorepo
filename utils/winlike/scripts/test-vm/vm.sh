@@ -131,14 +131,32 @@ explorer() {
         dpkg-query -W libkf6kio-dev ninja-build g++ cmake extra-cmake-modules > /dev/null 2>&1 ||
             sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -q cmake g++ ninja-build qt6-base-dev libkf6kio-dev extra-cmake-modules
         cd winlike-explorer
-        cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release > /dev/null
+        cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr > /dev/null
         cmake --build build
         ctest --test-dir build --output-on-failure
+        sudo cmake --install build > /dev/null
         cd ../winlike-style
         cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr > /dev/null
         cmake --build build
         ctest --test-dir build --output-on-failure
         sudo cmake --install build' < /dev/null
+    pin
+}
+# Adds the Explorer to the taskbar of the running desktop. The other entries stay.
+pin() {
+    vm_ssh 'cat > ~/pin.js' << 'JS'
+const entry = "applications:winlike-explorer.desktop";
+const first = "applications:systemsettings.desktop,applications:org.kde.discover.desktop,preferred://filemanager,preferred://browser";
+for (const panel of panels()) for (const w of panel.widgets("org.kde.plasma.icontasks")) {
+    w.currentConfigGroup = ["General"];
+    const list = String(w.readConfig("launchers", first) || first).split(",");
+    if (!list.includes(entry)) w.writeConfig("launchers", [entry].concat(list));
+}
+JS
+    # shellcheck disable=SC2016  # The VM expands this text.
+    vm_ssh 'export DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus
+        kbuildsycoca6 > /dev/null 2>&1 || true
+        qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "$(cat ~/pin.js)"' < /dev/null
 }
 
 stop() {

@@ -27,6 +27,11 @@ target_link_libraries(explorer PUBLIC Qt6::Widgets KF6::KIOCore KF6::KIOGui KF6:
 add_executable(winlike-explorer src/main.cpp)
 target_link_libraries(winlike-explorer PRIVATE explorer)
 
+include(GNUInstallDirs)
+install(TARGETS winlike-explorer)
+install(FILES data/winlike-explorer.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+install(FILES data/winlike-explorer.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
+
 enable_testing()
 foreach(t addressbar window)
   add_executable(test-${t} tests/test-${t}.cpp)
