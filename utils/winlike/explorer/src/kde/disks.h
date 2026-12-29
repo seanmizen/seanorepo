@@ -6,7 +6,9 @@
 #pragma once
 #include <QList>
 #include <QObject>
+#include <QString>
 #include <memory>
+class QThread;
 
 class Disks : public QObject
 {
@@ -21,8 +23,15 @@ public:
         QString name; // the label, or its size: "1.8 TiB Hard Drive"
         QString type, icon;
         bool ejects = false;
+        bool empty = false; // an optical drive without a disc
         bool operator==(const Disk &) const = default;
     };
+    // Solid also calls a disk "ignored" when it is not mounted at a place of the
+    // user. Thus that answer says nothing about a disk that is not mounted.
+    static bool isHidden(const QString &path, bool ignoredVolume, bool ignoredAccess)
+    {
+        return ignoredVolume || (ignoredAccess && !path.isEmpty() && path != QLatin1String("/"));
+    }
     QList<Disk> all(); // the first call starts the thread
     int mount(const QString &id); // the number of the answer
     int eject(const QString &id); // the same
@@ -41,4 +50,6 @@ private:
     int m_next = 0;
     bool m_started = false;
     std::shared_ptr<Link> m_link;
+    static constexpr int LastWait = 2000; // ms, only for a service that does not answer
+    QThread *m_thread = nullptr;
 };

@@ -78,6 +78,15 @@ private Q_SLOTS:
         QCOMPARE(find(all, "stick1")->type, QString("USB Drive"));
         QCOMPARE(find(all, "dvd")->type, QString("CD Drive"));
     }
+    // What Solid says about real disks. The made-up computer cannot say it.
+    void whichDisksHide()
+    {
+        QVERIFY(!Disks::isHidden({}, false, true)); // not mounted
+        QVERIFY(!Disks::isHidden("/", false, true));
+        QVERIFY(!Disks::isHidden("/media/ann/Films", false, false));
+        QVERIFY(Disks::isHidden("/boot/efi", false, true));
+        QVERIFY(Disks::isHidden({}, true, true)); // swap
+    }
     void mountAndEject()
     {
         Disks d(nullptr);
@@ -131,6 +140,9 @@ private Q_SLOTS:
         QTRY_VERIFY(!item(files, "Films").isNull());
         const FileInfo films = item(files, "Films");
         QVERIFY(films.place && films.target.isEmpty());
+        QCOMPARE(films.note, QString("Not mounted"));
+        QCOMPARE(item(files, "DVD Drive").note, QString("No disc"));
+        QVERIFY(item(files, "File system").note.isEmpty());
         QVERIFY(item(files, "File system").target == QUrl::fromLocalFile("/"));
         for (const Crumb &c : files.places()) // the address bar shows only what opens now
             QVERIFY(c.name != "Films");

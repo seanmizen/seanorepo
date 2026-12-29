@@ -129,6 +129,7 @@ programs, KDE sets the order of the buttons. It also copies our button pictures,
 but only for the GTK theme Breeze, and it makes them square.
 
 `docs/spec.md` gives the sizes, and shows which values are not measured.
+`docs/linux-and-windows.md` lists where Linux and Windows differ, and what we do.
 
 ## Packages
 

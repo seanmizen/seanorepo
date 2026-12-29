@@ -66,6 +66,7 @@ QList<FileInfo> KdeFiles::computer() const
         f.type = d.type;
         f.icon = QIcon::fromTheme(d.icon, QIcon::fromTheme(QStringLiteral("drive-harddisk")));
         f.ejects = d.ejects;
+        f.note = d.empty ? QStringLiteral("No disc") : QStringLiteral("Not mounted");
         f.own = d.id;
         out.append(f);
     }

@@ -4,18 +4,15 @@
 #include <QMutex>
 #include <QSet>
 #include <QThread>
-#include <QWaitCondition>
 #include <Solid/Device>
 #include <Solid/DeviceNotifier>
 #include <Solid/OpticalDrive>
 #include <Solid/StorageAccess>
 #include <Solid/StorageDrive>
 #include <Solid/StorageVolume>
-#include <thread>
 
 struct Disks::Link {
     QMutex lock;
-    QWaitCondition ended;
     Disks *disks;             // null after its end
     Worker *worker = nullptr; // only while its thread runs
     QEventLoop *loop = nullptr;
@@ -40,7 +37,7 @@ public:
             auto *access = d.as<Solid::StorageAccess>();
             const auto *volume = d.as<Solid::StorageVolume>();
             // Solid knows which ones the user must not see, a part for the start of the computer for example.
-            if (!access || access->isIgnored() || (volume && volume->isIgnored()))
+            if (!access || isHidden(access->isAccessible() ? access->filePath() : QString(), volume && volume->isIgnored(), access->isIgnored()))
                 continue;
             if (!m_known.contains(d.udi())) { // the signal comes from this object, so we keep it
                 m_known.insert(d.udi(), d);
@@ -52,11 +49,11 @@ public:
             if (optical)
                 drives.insert(up.udi());
             out.append({d.udi(), access->isAccessible() ? access->filePath() : QString(), d.displayName(),
-                        optical ? QStringLiteral("CD Drive") : loose ? QStringLiteral("USB Drive") : QStringLiteral("Local Disk"), d.icon(), optical || loose});
+                        optical ? QStringLiteral("CD Drive") : loose ? QStringLiteral("USB Drive") : QStringLiteral("Local Disk"), d.icon(), optical || loose, false});
         }
         for (const Solid::Device &d : Solid::Device::listFromType(Solid::DeviceInterface::OpticalDrive))
             if (!drives.contains(d.udi()))
-                out.append({d.udi(), {}, QStringLiteral("DVD Drive"), QStringLiteral("CD Drive"), QStringLiteral("drive-optical"), true});
+                out.append({d.udi(), {}, QStringLiteral("DVD Drive"), QStringLiteral("CD Drive"), QStringLiteral("drive-optical"), true, true});
         const QMutexLocker l(&m_link->lock);
         if (m_link->disks)
             QMetaObject::invokeMethod(m_link->disks, [to = m_link->disks, out] { to->take(out); }, Qt::QueuedConnection);
@@ -139,20 +136,23 @@ Disks::Disks(QObject *parent)
 }
 Disks::~Disks()
 {
-    // The thread normally ends at once. We do not wait for a service that does
-    // not answer.
-    const QMutexLocker l(&m_link->lock);
-    m_link->disks = nullptr;
-    if (m_link->worker) {
-        QMetaObject::invokeMethod(m_link->worker, [loop = m_link->loop] { loop->quit(); }, Qt::QueuedConnection);
-        m_link->ended.wait(&m_link->lock, QDeadlineTimer(200));
+    {
+        const QMutexLocker l(&m_link->lock);
+        m_link->disks = nullptr;
+        if (m_link->worker)
+            QMetaObject::invokeMethod(m_link->worker, [loop = m_link->loop] { loop->quit(); }, Qt::QueuedConnection);
     }
+    // The data of Solid for this thread goes last, and it uses D-Bus. The program
+    // must not end before that, so an own signal from the thread is too early.
+    // After a service that does not answer we leave the thread as it is.
+    if (m_thread && m_thread->wait(LastWait))
+        delete m_thread;
 }
 QList<Disks::Disk> Disks::all()
 {
     if (std::exchange(m_started, true))
         return m_disks;
-    std::thread([link = m_link] {
+    m_thread = QThread::create([link = m_link] {
         Worker w(link);
         QEventLoop loop;
         {
@@ -166,8 +166,8 @@ QList<Disks::Disk> Disks::all()
         loop.exec();
         const QMutexLocker l(&link->lock);
         link->worker = nullptr;
-        link->ended.wakeAll();
-    }).detach();
+    });
+    m_thread->start();
     return m_disks;
 }
 void Disks::take(const QList<Disk> &now)

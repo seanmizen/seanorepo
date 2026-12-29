@@ -82,6 +82,9 @@ each other, each as wide as its longest name or its title, and they have no arro
 A file in a closed section is never selected, but for a chosen header: then all
 files of the section are selected, and the header shows it.
 
+A disk that is not mounted is pale and says "Not mounted". An optical drive without
+a disc says "No disc" (`FileInfo::note`). See `linux-and-windows.md`.
+
 ## Not there yet
 
 - "Group by" for normal folders.

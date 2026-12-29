@@ -142,7 +142,7 @@ void FileDelegate::paintPicture(QPainter *p, const QRect &r, const QModelIndex &
     const auto file = i.data(FileTable::FileRole).value<FileInfo>();
     static const QString Folder = QStringLiteral("folder");
     p->save();
-    if (file.hidden)
+    if (file.hidden || !file.note.isEmpty())
         p->setOpacity(0.5);
     if (const QIcon icon = file.place || !file.folder ? i.data(Qt::DecorationRole).value<QIcon>() : QIcon(); file.place && !icon.isNull()) {
         // The small icons of a theme have one dark colour, so a large one gets smaller.
@@ -172,7 +172,7 @@ void FileDelegate::paintItem(QPainter *p, const QRect &item, const QModelIndex &
     if (layout.look.view == View::Tiles) {
         // A folder has its name only.
         const auto file = i.data(FileTable::FileRole).value<FileInfo>();
-        const QStringList more = file.total ? QStringList{QString(), spaceText(file)} : file.folder ? QStringList() : QStringList{i.siblingAtColumn(FileTable::Type).data().toString(), sizeText(file.size)};
+        const QStringList more = file.total ? QStringList{QString(), spaceText(file)} : !file.note.isEmpty() ? QStringList{file.note} : file.folder ? QStringList() : QStringList{i.siblingAtColumn(FileTable::Type).data().toString(), sizeText(file.size)};
         const int lines = int(more.size()) + 1;
         line = ViewLayout::tileLine(item, 0, lines);
         p->setPen(pal->detail);
@@ -228,6 +228,8 @@ void FileDelegate::paintContent(QPainter *p, const QRect &item, const QModelInde
         put(path, ContentBase2, row.right() - 8, {}, spaceText(file));
         return;
     }
+    if (!file.note.isEmpty())
+        put(path, ContentBase3, row.right() - 8, {}, file.note);
     if (!results && !file.modified.isValid())
         return;
     if (!results) {

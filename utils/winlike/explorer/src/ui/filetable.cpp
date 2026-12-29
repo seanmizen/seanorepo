@@ -68,7 +68,10 @@ QString FileTable::text(const Row &r, int column) const
     switch (column) {
     case Name: return f.label;
     case Modified: return dateText(f.modified);
-    case Type: return f.folder && !f.place ? QStringLiteral("File folder") : described(r).type;
+    case Type:
+        if (!f.note.isEmpty())
+            return QStringLiteral("%1 (%2)").arg(f.type, f.note.toLower()); // "Local Disk (not mounted)"
+        return f.folder && !f.place ? QStringLiteral("File folder") : described(r).type;
     // Windows shows whole kilobytes, rounded up, and no size for a folder.
     case Size: return f.folder ? QString() : QStringLiteral("%L1 KB").arg((f.size + 1023) / 1024);
     case Folder: {
