@@ -116,6 +116,11 @@ public:
     // Change. The system asks the questions, shows the progress and the errors
     // of rename, remove and paste, and keeps the steps for Undo.
     virtual Task *makeFolder(const QUrl &folder, const QString &name, QWidget *owner) = 0; // shows no error
+    // What "New" can make, as known now. `label` is for the menu, `name` is the first
+    // name of the new file, and `url` is the file to copy. No URL: an empty file.
+    virtual QList<FileInfo> templates() const = 0;
+    virtual void refreshTemplates() {} // looks again. templatesChanged() tells the answer
+    virtual Task *makeFile(const QUrl &folder, const FileInfo &from, const QString &name, QWidget *owner) = 0; // shows no error
     virtual Task *rename(const FileInfo &file, const QString &name, QWidget *owner) = 0; // found() has the file with its new name
     // The same for many files, one after the other, and one step for Undo. It stops at
     // the first file that fails. found() then has the files before it, in this order.
@@ -154,6 +159,7 @@ Q_SIGNALS:
     void placesChanged(); // places() gives something different, thus crumbs() too
     void clipboardChanged();
     void undoChanged();
+    void templatesChanged();
 
 protected:
     // The same, but never for the places of location.h or for an empty text.

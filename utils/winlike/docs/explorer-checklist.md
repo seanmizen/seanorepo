@@ -53,7 +53,7 @@ and to be checked before we call the list complete.
 | Organise | Delete (menu: recycle, delete permanently, show confirmation) | Planned | |
 | Organise | Rename | Done | F2, for many files too. Tab goes to the next file |
 | New | New folder | Done | Ctrl+Shift+N |
-| New | New item | Planned | |
+| New | New item | Done | In the menu of the empty part: Folder, Shortcut, Text Document, and the templates of the user |
 | New | Easy access | Dropped | Windows features only |
 | Open | Properties | Done | Alt+Enter |
 | Open | Open (menu: Open with) | Planned | |

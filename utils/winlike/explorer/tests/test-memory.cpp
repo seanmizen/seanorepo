@@ -17,6 +17,7 @@
 #include "selectionbox.h"
 #include "statusbar.h"
 #include "titlebar.h"
+#include <QInputDialog>
 #include <QAccessible>
 #include <QActionGroup>
 #include <QApplication>
@@ -373,6 +374,51 @@ private Q_SLOTS:
         QCOMPARE(go("v1.2", {"a/", "b/"}), QString("v1.2 (1)|v1.2 (2)"));
         QCOMPARE(go("x", {"README", ".profile", "A.TXT", "b.txt"}, {"X (1).txt"}), QString("x (1)|x (2)|x (2).TXT|x (3).txt"));
         QCOMPARE(go("%1 %3.txt", {"a.txt"}), QString("%1 %3 (1).txt"));
+    }
+    void newMenu()
+    {
+        const QString dir = "C:\\made";
+        m->putFolder(dir);
+        m->put(dir + "\\new text document.txt"); // one name in Windows
+        auto w = open(dir);
+        QTRY_COMPARE(w->view()->count(), 1);
+        QMenu menu;
+        w->fillMenu(&menu, false, false);
+        QMenu *make = nullptr;
+        for (QAction *a : menu.actions())
+            if (a->text() == QLatin1String("New"))
+                make = a->menu();
+        QVERIFY(make && make->isEnabled());
+        QCOMPARE(texts(*make), QString("Folder|Shortcut|-|Text Document|Letter && envelope"));
+        auto editor = [&] { return w->view()->list()->viewport()->findChild<QLineEdit *>(); };
+        make->actions()[3]->trigger();
+        QTRY_VERIFY(editor());
+        QCOMPARE(editor()->text(), QString("New Text Document (2).txt"));
+        QTRY_COMPARE(editor()->selectedText(), QString("New Text Document (2)"));
+        QTest::keyClick(editor(), Qt::Key_Escape);
+        QVERIFY(m->has(dir + "\\New Text Document (2).txt"));
+        QVERIFY(run(w.get(), "undo"));
+        QTRY_VERIFY(!m->has(dir + "\\New Text Document (2).txt"));
+        // A shortcut asks for the place.
+        for (const char *text : {"C:\\Users", "no such file"}) {
+            make->actions()[1]->trigger();
+            QInputDialog *d = nullptr;
+            QTRY_VERIFY((d = w->findChild<QInputDialog *>()));
+            d->setTextValue(QString::fromLatin1(text));
+            d->accept();
+            QTRY_VERIFY(!w->findChild<QInputDialog *>());
+        }
+        QTRY_COMPARE(w->view()->count(), 2);
+        QMessageBox *box = nullptr;
+        QTRY_VERIFY((box = w->findChild<QMessageBox *>()));
+        QVERIFY(box->text().contains("no such file"));
+        box->close();
+        // This PC holds no new files.
+        w->view()->open(Location::thisPc());
+        QMenu pc;
+        w->fillMenu(&pc, false, false);
+        for (QAction *a : pc.actions())
+            QVERIFY(a->text() != QLatin1String("New") || !a->isEnabled());
     }
     void renameManyAndTab()
     {

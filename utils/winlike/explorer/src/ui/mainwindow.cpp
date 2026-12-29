@@ -13,7 +13,9 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QLineEdit>
+#include <QInputDialog>
 #include <QMenu>
+#include <functional>
 #include <QMessageBox>
 #include <QMouseEvent>
 #include <QPainter>
@@ -452,6 +454,40 @@ QString MainWindow::statusText() const { return m_status->parts().join(QStringLi
 
 // The order of Windows: open, the entries of other programs, the clipboard,
 // change, Properties. The look comes from the style of the desktop.
+void MainWindow::askShortcut()
+{
+    auto *d = new QInputDialog(this);
+    d->setAttribute(Qt::WA_DeleteOnClose);
+    d->setWindowTitle(QStringLiteral("Create Shortcut"));
+    d->setLabelText(QStringLiteral("Type the location of the item:"));
+    connect(d, &QInputDialog::textValueSelected, this, [this, folder = view()->url()](const QString &text) {
+        const QUrl to = m_files->fromText(text, folder);
+        const QString wrong = QStringLiteral("Cannot find '%1'. Check the spelling and try again.").arg(Location::shownName(text));
+        if (!to.isValid() || to.isEmpty())
+            return showError(wrong);
+        if (Location::isVirtual(to))
+            return makeLinks({to}, folder);
+        connect(m_files->look(to, this), &Task::done, this, [this, to, folder, wrong](Task::End end) {
+            if (end == Task::End::Good)
+                makeLinks({to}, folder);
+            else if (end == Task::End::Failed)
+                showError(wrong);
+        });
+    });
+    d->open();
+}
+void MainWindow::fillNew(QMenu *menu)
+{
+    menu->clear();
+    auto add = [menu](const QIcon &icon, QString text, const std::function<void()> &run) {
+        menu->addAction(icon, text.replace(QLatin1Char('&'), QStringLiteral("&&")), run);
+    };
+    add(QIcon::fromTheme(QStringLiteral("folder")), QStringLiteral("Folder"), [this] { m_commands->run(QStringLiteral("newFolder")); });
+    add(QIcon::fromTheme(QStringLiteral("emblem-symbolic-link")), QStringLiteral("Shortcut"), [this] { askShortcut(); });
+    menu->addSeparator();
+    for (const FileInfo &f : m_files->templates())
+        add(f.icon, f.label, [this, f] { view()->newFile(f); });
+}
 void MainWindow::showMenu(QPoint global, bool onFile)
 {
     QMenu m(this);
@@ -529,7 +565,12 @@ void MainWindow::fillMenu(QMenu *menu, bool onFile, bool more)
             put("undo");
         put("terminal");
         menu->addSeparator();
-        put("newFolder");
+        QMenu *make = menu->addMenu(QStringLiteral("New"));
+        make->setEnabled(m_commands->isEnabled(QStringLiteral("newFolder")));
+        fillNew(make);
+        // The answer comes before the user is at this entry.
+        connect(make, &QMenu::aboutToShow, this, [this, make] { fillNew(make); });
+        m_files->refreshTemplates();
     }
     menu->addSeparator();
     put("properties");

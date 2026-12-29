@@ -61,6 +61,8 @@ private:
     void dropFiles(const DraggedFiles &files, const QUrl &folder, DropAction action, QPoint global);
     void transfer(const QList<QUrl> &files, const QUrl &folder, DropAction action);
     void makeLinks(const QList<QUrl> &places, const QUrl &folder);
+    void askShortcut();
+    void fillNew(QMenu *menu);
     // Quick access is one list for all windows. These two change it for all.
     void changePins(const QList<QUrl> &urls);
     void setPins(const QList<QUrl> &urls);

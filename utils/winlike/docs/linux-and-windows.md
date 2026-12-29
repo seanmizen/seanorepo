@@ -30,6 +30,8 @@ The useful part of it is the disks that are not mounted, and This PC shows those
 | Subject | Windows | Ours | Reason |
 |---|---|---|---|
 | Hidden files | An attribute | A name that starts with a dot | Linux |
+| Types in the New menu | Each program adds its own | Text Document, and the files in the Templates folder of the user | Linux |
+| New, Shortcut | A wizard with two pages and Browse | One question for the location | Choice |
 
 ## Mouse
 

@@ -456,6 +456,27 @@ Task *MemoryFiles::makeFolder(const QUrl &folder, const QString &name, QWidget *
         return QList<FileInfo>();
     });
 }
+QList<FileInfo> MemoryFiles::templates() const
+{
+    FileInfo text, letter;
+    text.label = QStringLiteral("Text Document");
+    text.name = QStringLiteral("New Text Document.txt");
+    letter.label = QStringLiteral("Letter & envelope");
+    letter.name = QStringLiteral("Letter & envelope.odt");
+    letter.url = u(QStringLiteral("C:\\Templates\\Letter & envelope.odt"));
+    return {text, letter};
+}
+Task *MemoryFiles::makeFile(const QUrl &folder, const FileInfo &from, const QString &name, QWidget *owner)
+{
+    calls << QStringLiteral("makeFile ") + from.label;
+    const QString path = pathOf(u(pathOf(folder) + Slash + name));
+    return change(owner, [this, path] {
+        put(path);
+        m_undo.append([this, path] { take(path); });
+        Q_EMIT undoChanged();
+        return QList<FileInfo>();
+    });
+}
 Task *MemoryFiles::rename(const FileInfo &file, const QString &name, QWidget *owner)
 {
     const QString from = pathOf(file.url), to = pathOf(u(parentPath(from) + Slash + name));
