@@ -653,8 +653,8 @@ does the same, and we use its list of file types. The rules below are ours.
   old work.
 - The picture is in the middle, whole, and never larger than the original.
 - An empty file, a folder and a disk keep their icon.
-- Three files at a time, so one bad file does not stop the others. KDE waits 20 s
-  for a bad PDF file.
+- KDE does one file at a time, and can wait 20 s for a bad PDF file. So PDF and
+  PostScript files are last.
 - All the work with the disk is on a different thread. On the main thread, a slow
   disk stopped the window for 7 s.
 - "Always show icons, never thumbnails" is in Options, View.
