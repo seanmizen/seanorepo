@@ -8,22 +8,25 @@ struct Palette {
     QColor editEdge, editButton, selection;
     QColor clear; // the cross of the search box
     QColor busy, busyBack, busyEdge; // the bar while a search runs
+    QColor arrowHot, arrowHotEdge, arrowDown, arrowDownEdge, arrowOpen, arrowOpenEdge; // of the history
 
     static const Palette &dark()
     {
         static const Palette p{0x191919, 0x535353, 0xffffff, 0x808080, 0x6d6d6d, 0x939393, 0xffffff, 0x8c8c8c,
                                0x434343, 0x212121, 0x212121, 0x131313,
                                0x535353, 0x212121, 0x0078d7, 0x9a9a9a,
-                               0x0f651f, 0x808080, 0x888888};
+                               0x0f651f, 0x808080, 0x888888,
+                               0x1b2931, 0x227299, 0x1c3947, 0x26a0da, 0x434343, 0x838383};
         return p;
     }
     static const Palette &light()
     {
-        // The three busy colours are not measured in light mode.
+        // The colours from busy on are not measured in light mode.
         static const Palette p{0xffffff, 0xd9d9d9, Qt::black, 0x808080, 0x6d6d6d, 0x787878, 0x808080, 0xdfdfdf,
                                0xe5f3ff, 0xcce8ff, 0xcce8ff, 0x99d1ff,
                                0x0078d7, 0xffffff, 0x0078d7, 0x707070,
-                               0x8fdc9c, 0xffffff, 0xd9d9d9};
+                               0x8fdc9c, 0xffffff, 0xd9d9d9,
+                               0xe5f3ff, 0x99d1ff, 0xcce8ff, 0x26a0da, 0xe5e5e5, 0x999999};
         return p;
     }
 };

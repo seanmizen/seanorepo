@@ -154,6 +154,38 @@ Limits of the theme engine (Aurorae):
 | The last folder has no subfolders | It has no chevron | From Sean |
 | The path is too long | The first chevron changes to an overflow menu | From memory |
 
+### History list
+
+The list of the arrow at the right end of the bar. We measured it in dark mode.
+
+| Part | Value |
+|---|---|
+| Position | Below the bar, from its left edge to the right edge of the arrow |
+| Border | `#0078d7`, 1 px |
+| Row | 16 high, icon 16 x 16, text 24 px from the left edge of the list |
+| Rows that show | 14, then a scroll bar. It is light in dark mode too: `#f0f0f0`, `#cdcdcd`, arrows `#606060` |
+| Current row | `#0078d7` with white text |
+| Arrow, hover | `#1b2931`, edge `#227299` |
+| Arrow, pressed | `#1c3947`, edge `#26a0da` |
+| Arrow, list open | `#434343`, edge `#838383` |
+
+| Action | Windows 10, tested | Ours |
+|---|---|---|
+| Click on the arrow | Opens when the button goes up. All the text is selected, and the open place is the current row | Yes |
+| Click on the arrow again, F4 | Closes the list. The text state stays | Yes |
+| F4, list closed | As the arrow, but the cursor is at the end | Yes |
+| Alt+Down in the text | Opens the list | Yes |
+| Pointer on a row | The row is current. The text does not change. The row stays when the pointer leaves | Yes |
+| Wheel | Three rows. The row below the pointer is current | Yes |
+| Down, Up, Home, End, Page Down | Moves the row. The text and the icon of the bar follow | Yes |
+| Esc | Closes the list and puts the text back. A second Esc shows the folders | Yes |
+| Tab | Closes the list | Yes |
+| Alt+Up | Closes the list and goes to the parent folder | Only closes the list |
+| A letter | Goes to the text. The list stays, with no current row | Yes |
+| Click outside | Closes the list. The text state stays | Yes |
+| The text changed | Refresh becomes an arrow, "Go" | Yes |
+| The icons | One for each kind of place | A folder for each folder |
+
 ### Folder menu
 
 The menu is light in dark mode too. We copy that.
@@ -310,11 +342,11 @@ those of Windows. The tests are in `explorer/tests/test-hostile.cpp`.
 ## Search
 
 The results have their own layout, which is remembered. It is the Content view
-until the user chooses Details or Large icons. The layout of the folders does not change. x
+until the user chooses another view. The view of the folders does not change. x
 counts from the left of the list, which is 859 px wide in the captures. y counts
 from the top of a row.
 
-| Content view | Value |
+| Content view of the results | Value |
 |---|---|
 | Row | 48 high, the first one 7 px below the address row |
 | Line between rows | y 47, `#dcdcdc`, from x 19 to 10 px before the right edge. None after the last row |
@@ -397,7 +429,8 @@ each other, not with a different computer.
 | Sort by owner | 400 ms | 83 ms |
 | Sort by name, date or size | 190 to 330 ms | 29 to 107 ms |
 | One page of scrolling | 5 ms | 3 ms |
-| One page of Large icons | not there | 1.4 ms |
+| One page of a view | not there | 1 ms to 8 ms. Medium icons is the slowest, with the most names |
+| Change to another view | not there | 4 ms to 25 ms |
 
 | Search of a whole disk | Before | After |
 |---|---|---|
@@ -421,23 +454,71 @@ What makes the difference:
 - `ripgrep` was not the slow part: 640 ms of processor time. It has the lowest
   priority now, and half of the processors, for a slow disk or a small computer.
 
-## Large icons view
+## The eight views
 
-Measured on a search result, 859 px wide. x and y count from the left and the
-top of the list. The first name line of a match gives the places of its box.
+Measured on a folder of six files, in a list that is 859 x 519. x and y count
+from the left and the top of the list. `src/ui/viewlayout.cpp` has these numbers,
+and no other file has them.
 
-| Part | Value |
+| View | Picture | Highlight | From one file to the next | Name, from the highlight |
+|---|---|---|---|---|
+| Extra large icons | 256 | 271 x 276 | 275 to the right, 277 down | Below the picture, in the centre |
+| Large icons | 96 | 105 x 116 | 120 to the right | Below the picture, in the centre |
+| Medium icons | 48 | 74 x 68 | 76 to the right | Below the picture, in the centre |
+| Small icons | 16 | 308 x 20 | 309 to the right, 21 down | x 20, 202 wide |
+| List | 16 | 20 high. Width: longest name + 24 | 21 down. Then right | x 20 |
+| Details | 16 | See the Details view | 21 down | |
+| Tiles | 48 | 250 x 52 | 254 to the right, 56 down | x 55, 191 wide |
+| Content | 32 | 49 high, up to the right edge | 48 down | x 43, 15 px font |
+
+- The first highlight is at 15, 6 in all views but Details.
+- In the icon views the picture is 2 below the top of the highlight, and the name
+  is 2 below the picture. Each line of a name is 15 high. A second line makes the
+  highlight 15 higher.
+- Tiles: a file has its name, its type and its size, at y 2, 18 and 34. A folder
+  has only its name, at y 9.
+- Content: "Date modified:" and "Size:" start 298 from the right edge, with base
+  lines at y 21 and 38 of the row. A folder has no size. The line between two rows
+  is the one of the search results.
+- We measured the List view with one column. In This PC, columns have different
+  widths, 8 apart.
+
+Ctrl and the wheel change the view, one step for each notch. Up goes through
+Content, Tiles, Details, List and Small icons. Then only the size of the picture
+changes, and each step is about 7% larger:
+
+```text
+16 18 20 22 23 25 27 29 31 | 33 35 38 41 44 47 50 54 58 62 67 72 77 83 89 95 102
+110 118 126 136 145 156 168 180 193 207 223 239 256
+```
+
+Up to 32 the name is at the right of the picture, and then it is below it. From
+Large icons (96), up gives 102 and down gives 89. The wheel stops at both ends.
+
+| Large icons, a name with a match | Value |
 |---|---|
-| Column header | None |
-| Cell | 120 wide, the first one at x 7 |
-| Picture | 96 x 96, at 12, 8 of the cell |
-| Name | First line at y 104, 15 px for each line |
-| Name with a match | Starts at x 27 of the cell, and does not move to the centre |
-| Box of a match | 16 high. Colours of the Details view |
+| Start of the name | x 19 of the highlight. It does not move to the centre |
+| Box of the match | 16 high. Colours of the Details view |
 
-Ours, not measured: the cell is 142 high, a name has two lines at most, a name
-without a match is in the centre, the highlight is 118 x 138, and Page Up and
-Page Down move by whole rows.
+Ours, not measured:
+
+- The width of an icon view between two measured sizes. We use the line between
+  them.
+- A row is as high as its longest name, and 1 px more. Windows showed this for one
+  row, not for two rows with names of different lengths.
+- A name has two lines at most.
+- A name with a match is in the centre, in all icon sizes but 96.
+- In the List view, each column is as wide as its own longest name, and the wheel
+  scrolls sideways.
+- Page Up and Page Down move by whole rows, or by one column in the List view.
+- After a change of the view, the file under the pointer stays there. If there is
+  none, the current file stays in view, and else the first one.
+- For an icon size without a name, no line of the menu has the mark, and no button
+  of the status bar is on.
+
+The keys are Ctrl+Shift+1 to 8, in the order of the table. Shift changes a digit to
+another character on most keyboards, so ours looks at the key and not at the
+character.
 
 ## Selection box
 
@@ -485,7 +566,7 @@ Until we measure these, our version is the nearest measured value or our choice:
 - The colours of the address bar during a search in light mode.
 - The position of "This folder is empty.".
 - The pointer on the cross of the search box.
-- The Content view with a different width.
+- The Content view of the results with a different width.
 - The Stop symbol in place of Refresh.
 - The preview pane and the details pane: width, colours, and text when no file is
   selected.

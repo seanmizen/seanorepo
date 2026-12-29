@@ -11,7 +11,7 @@ ViewButton::ViewButton(Picture picture, const QString &name, const QString &tip,
     setFocusPolicy(Qt::TabFocus); // a click keeps the focus in the files
     setAttribute(Qt::WA_Hover);
 }
-// Qt keeps one button of a group on, but in the Content view both are off.
+// Qt keeps one button of a group on, but in the other views both are off.
 void ViewButton::setOn(bool on)
 {
     setAutoExclusive(false);
@@ -20,7 +20,7 @@ void ViewButton::setOn(bool on)
     setFocusPolicy(Qt::TabFocus);
 }
 // Qt takes the focus away from a button that is off. Then the keys could reach
-// none of them in the Content view.
+// none of them in the other views.
 void ViewButton::focusInEvent(QFocusEvent *e)
 {
     QRadioButton::focusInEvent(e);
