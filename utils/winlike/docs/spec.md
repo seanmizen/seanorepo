@@ -655,6 +655,9 @@ folder. `icons/make-theme.py` makes the theme.
 - KDE makes a name shorter before it asks the parent theme. So "folder-new" would
   give a plain folder. The theme has a link to Breeze for each such command.
 
+The Start button is an S of one line. It is in the same theme, under the names that
+Plasma uses. A change to the theme Breeze thus brings back the logo of Plasma.
+
 ## Thumbnails
 
 KDE makes them, in a program of its own, and keeps them for all programs. Dolphin

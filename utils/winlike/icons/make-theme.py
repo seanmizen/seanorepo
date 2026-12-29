@@ -38,6 +38,11 @@ ALSO = {
     "folder-documents": [], "folder-download": ["folder-downloads"], "folder-music": ["folder-sound"],
     "folder-pictures": ["folder-image", "folder-images", "folder-picture"], "folder-videos": ["folder-video"],
 }
+# The Start button. The style gives it the colour of the text, as in Breeze. Plasma
+# asks for these names, so a change to the theme Breeze brings its logo back.
+START = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"><defs><style type="text/css" id="current-color-scheme">.ColorScheme-Text{color:#232629;}</style></defs><path class="ColorScheme-Text" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" d="M17.500 6.800C16 4.600 13.800 4 12 4 9 4 6.800 5.500 6.800 8c0 5.200 10.700 2.900 10.700 8 0 2.500-2.500 4-5.500 4-2.200 0-4.500-.800-5.700-3"/></svg>
+"""
+START_NAMES = ["start-here", "start-here-kde", "start-here-kde-plasma"]
 INDEX = """[Icon Theme]
 Name=winlike
 Comment=Folders as in Windows 10. Breeze gives all other icons
@@ -81,6 +86,10 @@ def main() -> None:
             text = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {box} {box}" width="{box}" height="{box}">{folder}{symbol}</svg>\n'
             for n in [name, *also]:
                 wanted[f"places/{size}/{n}.svg"] = text
+    for name in START_NAMES:
+        for end in ("", "-symbolic"):
+            for size in ("16", "scalable"):
+                wanted[f"places/{size}/{name}{end}.svg"] = START
     # The commands, and the line drawings that take the colour of the text.
     ours = {Path(p).stem for p in wanted}
     groups = sections((breeze / "index.theme").read_text())
