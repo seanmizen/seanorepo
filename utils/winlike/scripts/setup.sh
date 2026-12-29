@@ -7,7 +7,7 @@
 #        changes nothing.
 #
 # What it does, in this order:
-#   1. KDE Plasma (Wayland), Dolphin, Konsole, Spectacle, Baloo and FSearch
+#   1. KDE Plasma (Wayland), Dolphin, Ghostty, Spectacle, Baloo and FSearch
 #   2. British locale, dates and keyboard layout
 #   3. a backup of the KDE config files, before the first change
 #   4. the KDE settings
@@ -39,9 +39,9 @@ STATE="${XDG_STATE_HOME:-$HOME/.local/state}/winlike"
 #------------------------------------------------------------------------------
 PACKAGES=(
     kde-plasma-desktop kwin-wayland kwin-common sddm plasma-systemmonitor
-    dolphin konsole kde-spectacle ark kio-extras ffmpegthumbs
+    dolphin kde-spectacle ark kio-extras ffmpegthumbs
     baloo6 fsearch ripgrep
-    fonts-open-sans locales
+    fonts-open-sans locales wget
 )
 missing=()
 for p in "${PACKAGES[@]}"; do
@@ -50,8 +50,47 @@ done
 log "Packages: ${#PACKAGES[@]} wanted, ${#missing[@]} missing"
 if [ "${#missing[@]}" -gt 0 ]; then
     sudo apt-get update -q
-    sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -q "${missing[@]}"
+    # "konsole-" keeps Konsole out. The desktop recommends it.
+    sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -q "${missing[@]}" konsole-
     changed "installed ${missing[*]}"
+fi
+
+# Ghostty, the only terminal program. Debian 13 does not have it, so this takes
+# the package that ghostty.org names. To update: change the version and both sums.
+GHOSTTY=1.4.0-0~ppa2
+if [ "$(dpkg-query -W -f='${db:Status-Status} ${Version}' ghostty 2> /dev/null)" != "installed $GHOSTTY" ]; then
+    arch="$(dpkg --print-architecture)"
+    case "$arch" in
+        amd64) sum=82cae2f554a6a666ac9a79095f32d1e9f100a000aa4ba5d45cfea22e1e16c2b6 ;;
+        arm64) sum=ceaf126fb1714427e910dddb2a5bc4062128415092da7b0a50cd7610d04e8ec3 ;;
+        *) die "there is no Ghostty package for $arch" ;;
+    esac
+    tmp="$(mktemp -d)"
+    deb="$tmp/ghostty.deb"
+    wget -q -O "$deb" "https://github.com/mkasberg/ghostty-ubuntu/releases/download/${GHOSTTY//\~/-}/ghostty_${GHOSTTY/\~/.}_${arch}_trixie.deb" ||
+        die "cannot download Ghostty $GHOSTTY"
+    echo "$sum  $deb" | sha256sum --check --quiet || die "the Ghostty package has a wrong checksum"
+    chmod 755 "$tmp" # apt reads the file as a different user
+    sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -q "$deb"
+    rm -- "$deb"
+    rmdir -- "$tmp"
+    changed "installed ghostty $GHOSTTY"
+fi
+if [ "$(dpkg-query -W -f='${db:Status-Status}' konsole 2> /dev/null)" = installed ]; then
+    sudo env DEBIAN_FRONTEND=noninteractive apt-get remove -y -q konsole
+    changed "removed konsole"
+fi
+# Ghostty needs OpenGL 4.3. The graphics of a virtual machine can have less, so
+# there the processor draws. A program or a service can start it.
+if systemd-detect-virt --quiet --vm; then
+    # root_file FILE TEXT [MODE]
+    root_file() {
+        [ "$(cat "$1" 2> /dev/null)" != "$2" ] || return 0
+        echo "$2" | sudo install -D -m "${3:-644}" /dev/stdin "$1"
+        changed "$1"
+    }
+    root_file /usr/local/bin/ghostty $'#!/bin/sh\nLIBGL_ALWAYS_SOFTWARE=1 exec /usr/bin/ghostty "$@"' 755
+    root_file /etc/systemd/user/app-com.mitchellh.ghostty.service.d/software.conf $'[Service]\nEnvironment=LIBGL_ALWAYS_SOFTWARE=1'
 fi
 
 #------------------------------------------------------------------------------
@@ -96,6 +135,9 @@ log "KDE settings"
 setting kxkbrc Layout LayoutList gb
 setting kxkbrc Layout Use true bool
 setting kdeglobals KDE SingleClick false bool
+# "Open in Terminal" uses this. Its own process, so that it opens in the folder.
+setting kdeglobals General TerminalApplication "ghostty --gtk-single-instance=false"
+setting kdeglobals General TerminalService com.mitchellh.ghostty.desktop
 # Baloo keeps file names only, so search is quick and the index stays small.
 setting baloofilerc "Basic Settings" Indexing-Enabled true bool
 setting baloofilerc General "only basic indexing" true bool
