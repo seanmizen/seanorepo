@@ -78,9 +78,17 @@ ripgrep and fd are not file explorers, but they show how to walk fast:
 We found no public report about rich text in the tooltip of a file manager. We tested
 it on Qt, and it works (see the next section).
 
-## Problems in our code now
+## Problems in our code, now repaired
 
-These are real, and we did not repair them. The order is by importance.
+The research found these in our own code. The Explorer has a repair and a test for
+each one. The checks are in `src/kde/guard.h`, most tests are in
+`tests/test-hostile.cpp`, and the rules are in `spec.md`. The table shows the code
+as it was, so the line numbers are old. The order is by importance.
+
+Two small parts stay open:
+
+- `.hidden` can still become a pipe between our check and the moment that KDE reads it.
+- The dialogs of KDE itself, such as Properties, show a name in the way of KDE.
 
 | # | Problem | Where | Known by |
 |---|---|---|---|
@@ -96,7 +104,7 @@ These are real, and we did not repair them. The order is by importance.
 | 10 | **The search shows files that the folder hides.** The folder obeys `.hidden`, but `KIO::listDir` does not | `src/ui/search.cpp:111` | Tested |
 | 11 | A line break in a name can put a cell on two lines, and `&` in a folder name becomes a shortcut mark in the history menu | `filelist.cpp:102`, `addressrow.cpp:147` | Reading |
 
-What is good now: no shell runs, a double click on a script does not run it
+What was good before: no shell runs, a double click on a script does not run it
 ([KDE turns this off][k-exec] and we do not turn it on), the list never reads the
 contents of a `.desktop` file, and a search never enters a link.
 
@@ -259,7 +267,7 @@ and we must measure it.
 
 ### The order of the work
 
-1. Repair the problems 1 to 7 of our code. They do not need the reader.
+1. Repair the problems of our code. Done.
 2. `NameMatcher` and `searchNames` with `KioNameSearch` only. No change for the user.
 3. The differential test and the tree of odd cases.
 4. `LocalWalk`, with the tests T1 to T14, then `LocalNameSearch`.
