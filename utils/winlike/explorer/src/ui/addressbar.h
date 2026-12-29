@@ -9,6 +9,8 @@
 #pragma once
 #include "files.h"
 #include "palette.h"
+#include <QBasicTimer>
+#include <QElapsedTimer>
 #include <QPointer>
 #include <QStringListModel>
 #include <QWidget>
@@ -35,8 +37,12 @@ public:
     void edit();        // Ctrl+L, Alt+D: text state, all text selected
     void openHistory(); // F4: text state, cursor at the end, history list open
     void cancelEdit();
-    void setBusy(bool on) { m_busy = on; update(); } // Refresh becomes Stop
+    void setBusy(bool on); // Refresh becomes Stop, and then a bar moves
     bool isBusy() const { return m_busy; }
+    static constexpr int BusyDelay = 300, BusyStep = 33, BusyRound = 1800; // ms
+    bool showsBusy() const; // not at once: a fast search shows no bar
+    bool isMoving() const { return m_busyTimer.isActive(); }
+    QRect busyRect(qint64 ms) const; // the coloured part, at this time
     QRect refreshRect() const;
     QRect iconRect() const; // the user can drag it
 
@@ -69,6 +75,9 @@ protected:
     void contextMenuEvent(QContextMenuEvent *) override;
     void leaveEvent(QEvent *) override;
     void changeEvent(QEvent *) override;
+    void timerEvent(QTimerEvent *) override;
+    void showEvent(QShowEvent *) override;
+    void hideEvent(QHideEvent *) override;
     bool eventFilter(QObject *, QEvent *) override;
 
 private:
@@ -86,7 +95,10 @@ private:
     void accept(const QString &text);
     void suggest(const QString &text);
     QRect historyRect() const;
+    void moveBusy(); // the timer runs only while the bar is visible
     bool m_busy = false, m_searching = false;
+    QBasicTimer m_busyTimer;
+    QElapsedTimer m_busySince;
     QPoint m_downAt;
 
     Files *m_files;

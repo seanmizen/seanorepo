@@ -7,6 +7,7 @@
 #include "glyphs.h"
 #include "navpane.h"
 #include "options.h"
+#include "results.h"
 #include "statusbar.h"
 #include "titlebar.h"
 #include <QApplication>
@@ -113,6 +114,8 @@ int MainWindow::addView(const QUrl &url)
         Q_EMIT m_commands->changed();
     }));
     v->setTextPaneHeight(settings().value(QStringLiteral("textPaneHeight"), v->textPaneHeight()).toInt());
+    v->textPane()->setFlat(settings().value(QStringLiteral("textFlat"), false).toBool());
+    connect(v->textPane(), &TextPane::flatChanged, this, [](bool on) { settings().setValue(QStringLiteral("textFlat"), on); });
     connect(v, &FolderView::textPaneResized, this, [this, v](int h) {
         settings().setValue(QStringLiteral("textPaneHeight"), h);
         for (FolderView *other : m_views)

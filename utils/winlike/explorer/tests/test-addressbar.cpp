@@ -335,6 +335,43 @@ private Q_SLOTS:
         b->edit();
         shot("edit");
     }
+    void aBarMovesDuringASearch()
+    {
+        AddressBar bar(&m_files);
+        bar.resize(600, AddressBar::Height);
+        bar.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&bar));
+        auto colours = [&] {
+            QSet<QRgb> out;
+            const QImage i = bar.grab().toImage();
+            for (int x = 0; x < i.width(); ++x)
+                out.insert(i.pixel(x, 2));
+            return out;
+        };
+        const QRgb green = Palette::dark().busy.rgb(), back = Palette::dark().busyBack.rgb();
+        bar.setPalette10(Palette::dark());
+        bar.setBusy(true);
+        QVERIFY(!bar.showsBusy()); // a fast search shows nothing
+        QVERIFY(!colours().contains(back));
+        QTRY_VERIFY(bar.showsBusy());
+        QTRY_VERIFY(colours().contains(green) && colours().contains(back));
+        if (const QString d = qEnvironmentVariable("WINLIKE_SHOTS"); !d.isEmpty())
+            bar.grab().save(d + "/busy.png");
+        // It starts and ends outside, and is always in the bar.
+        QVERIFY(bar.busyRect(0).isEmpty());
+        for (int t = 0; t < 2 * AddressBar::BusyRound; t += 50)
+            QVERIFY(bar.rect().contains(bar.busyRect(t)) || bar.busyRect(t).isEmpty());
+        bar.edit(); // the text state has no bar
+        QVERIFY(!bar.showsBusy());
+        bar.cancelEdit();
+        bar.hide();
+        QVERIFY(!bar.isMoving());
+        bar.show();
+        QVERIFY(bar.isMoving());
+        bar.setBusy(false);
+        QVERIFY(!bar.isMoving() && !bar.showsBusy());
+        QVERIFY(!colours().contains(back));
+    }
 };
 
 QTEST_MAIN(TestAddressBar)
