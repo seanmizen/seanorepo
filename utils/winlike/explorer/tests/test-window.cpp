@@ -380,7 +380,14 @@ private Q_SLOTS:
         auto is = [&](int x, int y, const char *c) {
             QVERIFY2(im.pixelColor(x, y) == QColor(QLatin1String(c)), qPrintable(QString("%1,%2 is %3, not %4").arg(x).arg(y).arg(im.pixelColor(x, y).name(), c)));
         };
-        is(0, 300, "#333739");
+        // The border lets a part of the desktop through.
+        const QColor edge = im.pixelColor(0, 300), want = w->isActiveWindow() ? QColor(58, 58, 58, 168) : QColor(86, 86, 86, 128);
+        QCOMPARE(edge.alpha(), want.alpha());
+        QVERIFY(qAbs(edge.red() - want.red()) <= 1);
+        QCOMPARE(im.pixelColor(0, 0).alpha(), want.alpha());
+        for (int x = 1; x < 1085; x += 4) // nothing else does
+            for (int y = 1; y < 632; y += 4)
+                QCOMPARE(im.pixelColor(x, y).alpha(), 255);
         is(500, 5, "#000000");
         is(31, 15, "#4f4f4f");
         is(101, 15, "#4f4f4f");

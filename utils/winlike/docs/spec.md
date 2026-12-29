@@ -13,7 +13,7 @@ All sizes are in pixels. `x` and `y` start at the top left of the window.
 
 | Part | y | Height | Dark | Light |
 |---|---|---|---|---|
-| Window border (all edges) | 0 | 1 | `#333739` | not visible on white |
+| Window border (all edges) | 0 | 1 | see "Window border" | the same |
 | Title bar | 1 | 30 | `#000000` | `#ffffff` |
 | Ribbon tabs | 31 | 23 | `#000000` | `#ffffff` |
 | Line | 54 | 1 | `#2b2b2b` | `#dadbdc` |
@@ -23,8 +23,39 @@ All sizes are in pixels. `x` and `y` start at the top left of the window.
 | File list | 182 | 427 | `#202020` | `#ffffff` |
 | Status bar | 609 | 23 | `#333333` | `#ffffff` |
 
-The window border is partly transparent, so its colour depends on what is
-behind the window. The dark value is one sample.
+### Window border
+
+It is 1 px wide, and partly transparent, so the desktop shows through it. We
+measured it on a white and on a black picture.
+
+| Window | Dark | Light |
+|---|---|---|
+| With the focus | `#3a3a3a`, 66% | `#ffffff`, 100% |
+| Without the focus | `#565656`, 50% | the same |
+
+Without the focus, the title bar is `#2b2b2b` in dark mode and `#ffffff` in
+light mode.
+
+### Window shadow
+
+It is black, and the same in dark and light mode. It is not the same on each
+side. Two soft shadows give it to 2 of 255. `Grow` makes the shadow larger than
+the window on all sides.
+
+| Window | Opacity | Sigma | Right | Down | Grow |
+|---|---|---|---|---|---|
+| With the focus | 14.7% | 2.185 | 0.25 | 0.32 | -0.15 |
+| | 24.2% | 7.935 | 2 | 3.1 | 2.66 |
+| Without the focus | 16.8% | 2.678 | 1.95 | 2.93 | -0.31 |
+| | 16.9% | 5.879 | 0 | -0.13 | 1.37 |
+
+`measure/compare.py` compares our window with Windows on the same picture:
+
+| Area, on white | Equal | Within 1 of 255 | Largest difference |
+|---|---|---|---|
+| Border | 100% | 100% | 0 |
+| Shadow, with the focus | 73% | 99.9% | 2 |
+| Shadow, without the focus | 89% | 99.9% | 2 |
 
 ## Title bar
 
@@ -60,18 +91,16 @@ These values are our choice, because no capture shows them:
 | Inactive text and symbols | `#aaaaaa` | `#999999` |
 | Pressed minimise and maximise | `#333333` | `#cccccc` |
 | Pressed close | `#f1707a` | `#f1707a` |
-| Window border | `#333739` (one sample) | `#aaaaaa` |
 | Restore symbol | two outlines of 8 x 8 | the same |
 | Minimise hover fill | 46 x 29 | the same |
 | Icon and title | x 11, then 7 px of space | the same |
-| Shadow | 16 px, 30% black at the window | the same |
 
 Limits of the theme engine (Aurorae):
 
-- The border is one solid colour. The border of Windows is partly transparent.
 - The colours of a theme are fixed. A theme cannot follow the colour scheme, so there are
   two themes, and `setup.sh` selects one.
-- The shadow is the same for active and inactive windows.
+- The shadow along an edge cannot fade near a corner. So about 4% of the pixels at the
+  corners are too dark, by 31 of 255 at most. Our Explorer does not have this limit.
 
 ## Address row
 
@@ -229,7 +258,7 @@ value or our choice:
 Other parts:
 
 Ribbon buttons (captured, not measured), the maximised window, the inactive window, pressed caption
-buttons, minimise hover, close hover in dark mode, the window shadow, row hover in light
+buttons, minimise hover, close hover in dark mode, row hover in light
 mode (we use `#e5f3ff`, the hover colour of the address bar), scroll bar states, and other scaling values.
 
 ## How close the address row is

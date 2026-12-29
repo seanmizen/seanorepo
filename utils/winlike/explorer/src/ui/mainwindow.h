@@ -66,6 +66,7 @@ private:
     TitleBar *m_title;
     AddressRow *m_row;
     NavPane *m_nav;
+    const struct WindowPalette *m_pal = nullptr;
     QSplitter *m_split;
     QStackedWidget *m_stack;
     StatusBar *m_status;

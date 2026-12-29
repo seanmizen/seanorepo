@@ -47,8 +47,9 @@ int TitleBar::partAt(QPoint p) const
 void TitleBar::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
-    p.fillRect(rect(), m_pal->title);
-    const QColor ink = window()->isActiveWindow() ? m_pal->titleText : m_pal->titleOff;
+    const bool on = window()->isActiveWindow();
+    p.fillRect(rect(), on ? m_pal->title : m_pal->titleBack);
+    const QColor ink = on ? m_pal->titleText : m_pal->titleOff;
     Glyphs::folder(p, QRect(10, 6, 16, 16));
     auto line = [&](int x) {
         if (m_pal->isDark) {

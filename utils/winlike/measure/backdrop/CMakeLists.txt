@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.25)
+project(winlike-backdrop LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 20)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Gui)
+add_executable(winlike-backdrop main.cpp)
+target_link_libraries(winlike-backdrop PRIVATE Qt6::Gui)

@@ -76,6 +76,7 @@ MainWindow::MainWindow(Files *files, Theme theme)
     , m_status(new StatusBar(this))
 {
     setWindowFlag(Qt::FramelessWindowHint);
+    setAttribute(Qt::WA_TranslucentBackground); // for the border only. The parts inside fill all their pixels
     setMinimumSize(500, 260);
     addCommands();
 
@@ -399,14 +400,14 @@ void MainWindow::applyTheme()
     m_split->setStyleSheet(QStringLiteral("QSplitter::handle{background:%1}").arg(p.line.name()));
     for (FolderView *v : m_views)
         v->setPalette10(p);
-    QPalette own = palette();
-    own.setColor(QPalette::Window, p.edge);
-    setPalette(own);
+    m_pal = &p;
+    update();
 }
 void MainWindow::paintEvent(QPaintEvent *)
 {
-    if (!isMaximized())
-        QPainter(this).fillRect(rect(), palette().color(QPalette::Window)); // the 1 px border
+    QPainter p(this);
+    p.setCompositionMode(QPainter::CompositionMode_Source); // the alpha must reach the screen
+    p.fillRect(rect(), isActiveWindow() ? m_pal->edge : m_pal->edgeOff); // only the 1 px border stays visible
 }
 void MainWindow::changeEvent(QEvent *e)
 {
@@ -415,7 +416,7 @@ void MainWindow::changeEvent(QEvent *e)
         layout()->setContentsMargins(b, b, b, b);
     }
     if (e->type() == QEvent::ActivationChange || e->type() == QEvent::WindowStateChange)
-        m_title->update();
+        update(); // the border and the title bar
     QWidget::changeEvent(e);
 }
 void MainWindow::closeEvent(QCloseEvent *e)

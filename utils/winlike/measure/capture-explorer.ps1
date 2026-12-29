@@ -20,11 +20,15 @@
 # -Part feel captures drags, the navigation pane and the column chooser. It
 # needs a hidden ribbon. It cancels each drag with Esc.
 #
+# -Part parity puts a white and a black picture behind the window, for its
+# shadow. -Part views tries the views of the search results.
+# -Part fade times the highlight of a match.
+#
 # Do not use the mouse or the keyboard while it runs. Before each key or click,
 # the script checks that its own Explorer window has the focus, and that a click
 # is on that window. If not, it stops.
 param([string]$Out = 'D:\winlike-ref\out', [string]$Tree = 'D:\winlike-ref\tree',
-      [ValidateSet('window', 'menus', 'search', 'keys', 'feel')][string]$Part = 'window')
+      [ValidateSet('window', 'menus', 'search', 'keys', 'feel', 'parity', 'views', 'fade')][string]$Part = 'window')
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
 Add-Type @'
@@ -255,6 +259,60 @@ function FeelPart {
     ShotBox 'columns-dialog' $r.L $r.T ($r.Rt - $r.L) ($r.B - $r.T); Note "columns dialog $($r.Rt - $r.L)x$($r.B - $r.T): $(Who)"; Esc }
 }
 
+# The window on a full screen white picture, then on a black one. Two known
+# backgrounds give the exact colour and alpha of each pixel outside the window.
+function Backdrop($color) {
+  $file = "$Out\backdrop-$($color.Name).png"; $b = New-Object System.Drawing.Bitmap 1920, 1080
+  $g = [System.Drawing.Graphics]::FromImage($b); $g.Clear($color); $g.Dispose(); $b.Save($file); $b.Dispose()
+  $f = New-Object System.Windows.Forms.Form; $f.FormBorderStyle = 'None'; $f.StartPosition = 'Manual'; $f.ShowInTaskbar = $false
+  $f.Bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $f.BackgroundImage = [System.Drawing.Image]::FromFile($file); $f.BackgroundImageLayout = 'None'
+  $f.Show(); # not TopMost: it must stay behind the test window when it has the focus
+  [System.Windows.Forms.Application]::DoEvents(); $f }
+function ParityPart {
+  foreach ($c in [System.Drawing.Color]::White, [System.Drawing.Color]::Black) {
+    $f = Backdrop $c
+    try { foreach ($t in @(@('dark', 0), @('light', 1))) {
+      SetTheme $t[1]; Start-Sleep -Milliseconds 1200; $f.Activate(); [System.Windows.Forms.Application]::DoEvents()
+      [void][W]::SetWindowPos($script:h, [IntPtr](-1), 200, 120, 1100, 640, 0x40); [void][W]::SetCursorPos(1900, 1000); Focus; Start-Sleep -Milliseconds 500
+      $o = Bounds; $n = "parity-$($t[0])-$($c.Name.ToLower())"
+      ShotBox "$n-active" ($o.L - 64) ($o.T - 64) ($o.Rt - $o.L + 128) ($o.B - $o.T + 128)
+      $f.Activate(); [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 600
+      Note "$n inactive: explorer in front $([W]::GetForegroundWindow() -eq $script:h)"
+      ShotBox "$n-inactive" ($o.L - 64) ($o.T - 64) ($o.Rt - $o.L + 128) ($o.B - $o.T + 128)
+      Note "$n window $($o.Rt - $o.L)x$($o.B - $o.T), 64 px around it"
+    } } finally { $f.Close(); $f.Dispose() }
+  }
+}
+# The highlight of a match, in time from the last key. One pixel beside the
+# text gives the fill, and one on the edge gives the edge.
+function FadePart {
+  foreach ($t in @(@('dark', 0), @('light', 1))) {
+    SetTheme $t[1]; Start-Sleep -Milliseconds 900; Focus; $o = Bounds; Keys '^e'; Guard
+    [System.Windows.Forms.SendKeys]::SendWait('needle'); $w = [Diagnostics.Stopwatch]::StartNew(); $last = ''
+    $b = New-Object System.Drawing.Bitmap 1, 24; $g = [System.Drawing.Graphics]::FromImage($b)
+    while ($w.ElapsedMilliseconds -lt 7000) {
+      $g.CopyFromScreen($o.L + 336, $o.T + 99, 0, 0, $b.Size); $c = (0..23 | ForEach-Object { $b.GetPixel(0, $_).Name.Substring(2) } | Select-Object -Unique) -join ' '
+      if ($c -ne $last) { Note "$($t[0]) $($w.ElapsedMilliseconds) ms: $c"; $last = $c }
+      Start-Sleep -Milliseconds 15 }
+    $g.Dispose(); $b.Dispose(); Shot "fade-$($t[0])-end"; Focus; Keys '^e'; Keys '^a'; Keys '{DEL}'; Keys '{ESC}'
+  }
+}
+
+# The views of the search results.
+function ViewsPart {
+  # Does Windows remember the view of the search results? Content is put back.
+  SetTheme 0; Focus; $o = Bounds
+  function Find($name) { Focus; Keys '^e'; Keys 'needle'; Start-Sleep -Milliseconds 2500; Shot $name }
+  function EndFind { Focus; Keys '^e'; Keys '^a'; Keys '{DEL}'; Keys '{ESC}'; Start-Sleep -Milliseconds 600 }
+  # The buttons in the status bar give Details and Large icons. The View tab
+  # gives the others. With a hidden ribbon, the tab opens above the files.
+  function Press($x, $y, $name) { Focus; Point ($o.L + $x) ($o.T + $y); Guard; [W]::mouse_event(2,0,0,0,[IntPtr]::Zero); [W]::mouse_event(4,0,0,0,[IntPtr]::Zero); Start-Sleep -Milliseconds 900; if ($name) { Shot $name } }
+  Find 'results-1-first'; Press 1047 620 'results-2-details'; EndFind
+  Find 'results-3-again'; Press 1070 620 'results-4-large-icons'
+  Press 200 43 'results-5-view-tab'; Press 366 112 'results-6-content'; EndFind
+  Find 'results-7-again'; EndFind; Shot 'results-8-folder'
+}
+
 try {
   if ($Part -eq 'search') {
     foreach ($f in 'needle one.txt', 'Beta\needle two.txt', 'Gamma\Needle three.csv') { if (-not (Test-Path "$Tree\Alpha\$f")) { Set-Content "$Tree\Alpha\$f" 'a line with the word winlike in it' } }
@@ -270,7 +328,7 @@ try {
   [void][W]::SetWindowPos($script:h, [IntPtr](-1), 200, 120, 1100, 640, 0x40)
   Start-Sleep -Milliseconds 700
 
-  if ($Part -eq 'menus') { RibbonPart } elseif ($Part -eq 'search') { SearchPart } elseif ($Part -eq 'keys') { KeysPart } elseif ($Part -eq 'feel') { FeelPart }
+  if ($Part -eq 'menus') { RibbonPart } elseif ($Part -eq 'search') { SearchPart } elseif ($Part -eq 'keys') { KeysPart } elseif ($Part -eq 'feel') { FeelPart } elseif ($Part -eq 'parity') { ParityPart } elseif ($Part -eq 'views') { ViewsPart } elseif ($Part -eq 'fade') { FadePart }
   else { foreach ($t in @(@('dark', 0), @('light', 1))) {
     $n = $t[0]; SetTheme $t[1]; Focus; Guard
     $o = Bounds
