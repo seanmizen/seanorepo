@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(winlike-explorer VERSION 0.1.0 LANGUAGES CXX)
+project(sexplorer VERSION 0.1.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -36,13 +36,13 @@ target_include_directories(explorer-kde PUBLIC src/kde)
 target_link_libraries(explorer-kde PUBLIC explorer-files
   PRIVATE Qt6::Widgets KF6::KIOCore KF6::KIOGui KF6::KIOWidgets KF6::KIOFileWidgets KF6::WindowSystem)
 
-add_executable(winlike-explorer src/main.cpp)
-target_link_libraries(winlike-explorer PRIVATE explorer-ui explorer-kde)
+add_executable(sexplorer src/main.cpp)
+target_link_libraries(sexplorer PRIVATE explorer-ui explorer-kde)
 
 include(GNUInstallDirs)
-install(TARGETS winlike-explorer)
-install(FILES data/winlike-explorer.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
-install(FILES data/winlike-explorer.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
+install(TARGETS sexplorer)
+install(FILES data/sexplorer.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+install(FILES data/sexplorer.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
 
 enable_testing()
 # The user interface with the real files of KDE, and KDE alone.

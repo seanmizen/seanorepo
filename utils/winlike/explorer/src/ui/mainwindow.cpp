@@ -62,7 +62,7 @@ static QString sizeText(quint64 bytes)
     return QLocale().toString(v, 'f', v < 10 ? 2 : v < 100 ? 1 : 0) + QLatin1Char(' ') + QLatin1String(units[unit]);
 }
 
-static QSettings settings() { return QSettings(QStringLiteral("winlike"), QStringLiteral("explorer")); }
+static QSettings settings() { return QSettings(QStringLiteral("sexplorer"), QStringLiteral("sexplorer")); }
 
 MainWindow::MainWindow(Files *files, Theme theme)
     : m_files(files)
@@ -382,7 +382,7 @@ void MainWindow::fillMenu(QMenu *menu, bool onFile, bool more)
 }
 void MainWindow::showError(const QString &message)
 {
-    auto *b = new QMessageBox(QMessageBox::Warning, QStringLiteral("File Explorer"), message, QMessageBox::Ok, this);
+    auto *b = new QMessageBox(QMessageBox::Warning, QStringLiteral("sean's explorer"), message, QMessageBox::Ok, this);
     b->setAttribute(Qt::WA_DeleteOnClose);
     b->open();
 }

@@ -1,10 +1,11 @@
-# winlike
+# Sean's Distro
 
 A desktop for Debian 13 that looks and works like Windows 10. It uses KDE
-Plasma on Wayland, themes of our own, and an Explorer of our own.
+Plasma on Wayland, themes of our own, and an Explorer of our own. The code name,
+and the name of this directory, is winlike.
 
-**Status:** at the start. The test VM, the setup script, the window of the
-Explorer and the menu style exist. There are no themes yet.
+**Status:** at the start. The test VM, the setup script, the Explorer, the menu
+style and the title bars exist.
 
 ## Rules
 
@@ -58,8 +59,8 @@ install a real computer.
 
 ## Explorer
 
-`explorer/` is a C++ program with Qt Widgets. On Linux, KIO does the file work. The window, the address
-row, the Details view and the navigation pane work. The search box finds
+`explorer/` is sean's explorer. The program is `sexplorer`, a C++ program with
+Qt Widgets. On Linux, KIO does the file work. The window, the address row, the Details view and the navigation pane work. The search box finds
 names in the folder and its subfolders. At the same time, ripgrep finds text in
 local files, and a second pane shows it. The ribbon and the preview pane are not
 there yet. [`docs/explorer-checklist.md`](docs/explorer-checklist.md)
@@ -69,7 +70,7 @@ lists each Windows 10 item, and what we do with it.
 sudo apt-get install -y cmake g++ ninja-build qt6-base-dev libkf6kio-dev extra-cmake-modules ripgrep
 cmake -S explorer -B explorer/build -G Ninja && cmake --build explorer/build
 ctest --test-dir explorer/build --output-on-failure
-explorer/build/winlike-explorer ~/Documents   # --light, --dark, or as the desktop
+explorer/build/sexplorer ~/Documents   # --light, --dark, or as the desktop
 ```
 
 `-DSANITIZE=ON` adds the memory checks. Use it for the tests.

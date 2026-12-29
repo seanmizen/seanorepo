@@ -126,13 +126,14 @@ push() { # SRC DEST
 
 explorer() {
     # A source file that moved must not stay at its old place in the VM.
-    vm_ssh 'rm -rf -- winlike-explorer/src winlike-explorer/tests'
-    push "$HERE/../../explorer" winlike-explorer
+    # winlike-explorer is the old name of the whole directory.
+    vm_ssh 'rm -rf -- sexplorer/src sexplorer/tests winlike-explorer'
+    push "$HERE/../../explorer" sexplorer
     push "$HERE/../../style" winlike-style
     vm_ssh 'set -e
         dpkg-query -W ripgrep libkf6kio-dev ninja-build g++ cmake extra-cmake-modules > /dev/null 2>&1 ||
             sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -q ripgrep cmake g++ ninja-build qt6-base-dev libkf6kio-dev extra-cmake-modules
-        cd winlike-explorer
+        cd sexplorer
         cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr > /dev/null
         cmake --build build
         ctest --test-dir build --output-on-failure
@@ -142,12 +143,13 @@ explorer() {
         cmake --build build
         ctest --test-dir build --output-on-failure
         sudo cmake --install build' < /dev/null
+    vm_ssh 'bash -s' < "$HERE/../rename-explorer.sh"
     pin
 }
 # Adds the Explorer to the taskbar of the running desktop. The other entries stay.
 pin() {
     vm_ssh 'cat > ~/pin.js' << 'JS'
-const entry = "applications:winlike-explorer.desktop";
+const entry = "applications:sexplorer.desktop";
 const first = "applications:systemsettings.desktop,applications:org.kde.discover.desktop,preferred://filemanager,preferred://browser";
 for (const panel of panels()) for (const w of panel.widgets("org.kde.plasma.icontasks")) {
     w.currentConfigGroup = ["General"];
@@ -182,7 +184,7 @@ case "${1:-}" in
     autologin) autologin ;;
     explorer) explorer ;;
     # systemd-run gives the program the environment of the desktop session.
-    demo) vm_ssh "export XDG_RUNTIME_DIR=/run/user/\$(id -u); systemd-run --user --quiet --collect --working-directory=\$HOME \$HOME/winlike-explorer/build/winlike-explorer ${2:-Documents}" ;;
+    demo) vm_ssh "export XDG_RUNTIME_DIR=/run/user/\$(id -u); systemd-run --user --quiet --collect --working-directory=\$HOME \$HOME/sexplorer/build/sexplorer ${2:-Documents}" ;;
     shot)
         [ $# -eq 2 ] || die "usage: vm.sh shot FILE"
         vbox controlvm "$VM" screenshotpng "$(wslpath -w "$DIR")\\shot.png"
