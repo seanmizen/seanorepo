@@ -26,10 +26,11 @@ public:
     explicit FolderView(Files *files, QWidget *parent = nullptr);
     ~FolderView() override;
 
-    // How the files show. A normal folder has only Details now. The results of a
-    // search have their own choice.
-    enum class View { Details, Content };
-    View view() const { return isSearch() ? m_resultsView : View::Details; }
+    // How the files show. The folders have one choice, and the results of a
+    // search have their own.
+    enum class View { Details, Content, LargeIcons };
+    View view() const { return isSearch() ? m_resultsView : m_folderView; }
+    void setFolderView(View v);
     View resultsView() const { return m_resultsView; }
     void setResultsView(View v);
 
@@ -98,6 +99,7 @@ protected:
 
 private:
     void setUpList(FileList *list);
+    void showViews();
     void showPlaces();
     bool dragEvent(FileList *list, QEvent *e);
     void removeResults(const QList<QUrl> &urls);
@@ -114,7 +116,7 @@ private:
     QPointer<Task> m_look;
     QUrl m_url;
     QList<QUrl> m_pins;
-    View m_resultsView = View::Content;
+    View m_folderView = View::Details, m_resultsView = View::Content;
     QList<QUrl> m_steps;
     QStringList m_stepSearch; // the search that was open in each step
     int m_at = -1;

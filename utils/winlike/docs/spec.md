@@ -280,7 +280,7 @@ for each folder.
 ## Search
 
 The results have their own layout, which is remembered. It is the Content view
-until the user chooses Details. The layout of the folders does not change. x
+until the user chooses Details or Large icons. The layout of the folders does not change. x
 counts from the left of the list, which is 859 px wide in the captures. y counts
 from the top of a row.
 
@@ -333,6 +333,62 @@ numbers of the Details view.
 | Path and size in a list of another width | They move with the width | Our choice |
 | Order of the results | By name | Our choice |
 | Click on the step in the address bar | Searches again | Our choice |
+
+## Large icons view
+
+Measured on a search result, 859 px wide. x and y count from the left and the
+top of the list. The first name line of a match gives the places of its box.
+
+| Part | Value |
+|---|---|
+| Column header | None |
+| Cell | 120 wide, the first one at x 7 |
+| Picture | 96 x 96, at 12, 8 of the cell |
+| Name | First line at y 104, 15 px for each line |
+| Name with a match | Starts at x 27 of the cell, and does not move to the centre |
+| Box of a match | 16 high. Colours of the Details view |
+
+Ours, not measured: the cell is 142 high, a name has two lines at most, a name
+without a match is in the centre, the highlight is 118 x 138, and Page Up and
+Page Down move by whole rows.
+
+## Selection box
+
+From a screen capture of Windows Explorer in dark mode.
+
+| Part | Value |
+|---|---|
+| Edge | `#0078d7`, 1 px, 100%, square corners |
+| Fill | `#0066cc`, one third (85 of 255). On `#202020` it gives `#153759` |
+
+The winlike Qt style draws it. The desktop of Plasma, the file dialogs and our
+Explorer all ask the style for it (`CE_RubberBand`). Light mode uses the same
+numbers. We did not measure them there.
+
+A drag draws the box, but not a drag from the icon or the name of a file. The
+files that it touches are selected at once. Ctrl changes the state of each file,
+and Shift adds files. The list scrolls when the pointer is above or below it.
+
+## Status bar
+
+The buttons hold on to the right edge. The texts end before them, with an
+ellipsis if it is necessary.
+
+| Part | Value |
+|---|---|
+| Large icons button | 22 x 23, 4 px from the right side of the bar |
+| Details button | 22 x 23, against the other button |
+| Picture of a button | Details: 16 x 13 at 3, 4. Large icons: 14 x 11 at 4, 5. One px lower and to the right when it is on |
+| On | dark `#666666`, edge `#838383`. Light `#cbe8f6`, edge `#26a0da` |
+
+Ours, not measured: the colours below the pointer, the focus frame, and the
+texts of the tooltips.
+
+## Long menus
+
+A menu is never higher than the screen. Ours, not measured: the arrows are 16 px
+high, and a notch of the wheel moves three items. A letter goes to the next item
+that starts with it. If an item has that letter underlined, that item runs.
 
 ## Not measured yet
 

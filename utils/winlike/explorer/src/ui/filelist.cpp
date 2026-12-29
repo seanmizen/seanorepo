@@ -2,13 +2,16 @@
 #include "filetable.h"
 #include "glyphs.h"
 #include "search.h"
+#include "selectionbox.h"
 #include <QLineEdit>
 #include <QMouseEvent>
 #include <QApplication>
 #include <QHelpEvent>
 #include <QMenu>
 #include <QPainter>
+#include <QScrollBar>
 #include <QStyleFactory>
+#include <QTextLayout>
 #include <QToolTip>
 
 // Measured on Windows 10 at 100% (docs/spec.md).
@@ -19,6 +22,9 @@ static constexpr int HeaderHeight = 25, RowInset = 14, IconInset = 18, NameInset
 static constexpr int ContentIconX = 48, ContentIconY = 8, ContentTextX = 87, ContentLineX = 19, ContentLineEnd = 10;
 static constexpr int ContentBase1 = 20, ContentBase2 = 38, ContentBase3 = 21, ContentNameSize = 15;
 static constexpr double ContentPathX = 387 / 859.0, ContentSizeX = 561 / 859.0;
+// The Large icons view, from the left of the list and from the top of a cell.
+// A name with a match starts at a fixed place, and other names are centred.
+static constexpr int CellsLeft = 7, PictureX = 12, PictureY = 8, LabelY = 104, LabelLine = 15, LabelWidth = 112, MarkedX = 27, MarkedWidth = 86;
 
 FileHeader::FileHeader(QWidget *parent)
     : QHeaderView(Qt::Horizontal, parent)
@@ -87,7 +93,8 @@ void FileDelegate::paint(QPainter *p, const QStyleOptionViewItem &o, const QMode
         r.adjust(6, 0, -8, 0);
     }
     if (name) {
-        paintName(p, r, o.fontMetrics.elidedText(display(i), Qt::ElideRight, r.width()), 2, 3, 16);
+        const QString text = o.fontMetrics.elidedText(display(i), Qt::ElideRight, r.width());
+        paintName(p, r, text, Search::marks(text, marked), 2, 3, 16);
         return;
     }
     p->setPen(pal->detail);
@@ -96,11 +103,11 @@ void FileDelegate::paint(QPainter *p, const QStyleOptionViewItem &o, const QMode
 }
 // The name, and a box behind each match. The box starts `before` px left of the
 // text, is `after` px longer than it, and ends 1 px above the end of the row.
-void FileDelegate::paintName(QPainter *p, const QRect &r, const QString &text, int before, int after, int height) const
+void FileDelegate::paintName(QPainter *p, const QRect &r, const QString &text, const Marks &marks, int before, int after, int height) const
 {
     const QFontMetrics fm(p->font());
     const int top = r.center().y() - height / 2 + 1;
-    for (const auto &[at, n] : Search::marks(text, marked)) {
+    for (const auto &[at, n] : marks) {
         const int x = fm.horizontalAdvance(text.left(at)), end = fm.horizontalAdvance(text.left(at + n));
         const QRectF box = QRectF(r.x() + x - before, top, end - x + after, height).adjusted(0.5, 0.5, -0.5, -0.5);
         p->save();
@@ -148,7 +155,8 @@ void FileDelegate::paintContent(QPainter *p, const QRect &row, const QModelIndex
     const QFontMetrics fm(large);
     // The rectangle is as high as the font, so its base line is at ContentBase1.
     const QRect name(text, row.y() + ContentBase1 - fm.ascent(), path - text - 10, fm.height());
-    paintName(p, name, fm.elidedText(display(i), Qt::ElideRight, name.width()), 1, 4, 21);
+    const QString shown = fm.elidedText(display(i), Qt::ElideRight, name.width());
+    paintName(p, name, shown, Search::marks(shown, marked), 1, 4, 21);
     p->setFont(normal);
 
     const QFontMetrics small(normal);
@@ -164,6 +172,62 @@ void FileDelegate::paintContent(QPainter *p, const QRect &row, const QModelIndex
     if (!file.folder)
         put(size, ContentBase3, row.right() - 8, QStringLiteral("Size: "), sizeText(file.size));
 }
+QList<FileDelegate::Line> FileDelegate::nameLines(const QString &name, const QFont &font, int width, bool *all) const
+{
+    QTextOption o;
+    o.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+    QTextLayout layout(name, font);
+    layout.setTextOption(o);
+    QList<Line> out;
+    layout.beginLayout();
+    if (all)
+        *all = true;
+    for (QTextLine l = layout.createLine(); l.isValid(); l = layout.createLine()) {
+        l.setLineWidth(width);
+        out.append({name.mid(l.textStart(), l.textLength()), l.textStart()});
+        if (out.size() < 2 || l.textStart() + l.textLength() == name.size())
+            continue;
+        out.last().text = QFontMetrics(font).elidedText(name.mid(l.textStart()), Qt::ElideRight, width);
+        if (all)
+            *all = false;
+        break;
+    }
+    layout.endLayout();
+    return out;
+}
+void FileDelegate::paintLargeIcon(QPainter *p, const QRect &cell, const QModelIndex &i) const
+{
+    const auto file = i.data(FileTable::FileRole).value<FileInfo>();
+    const QRect picture(cell.x() + PictureX, cell.y() + PictureY, PictureSize, PictureSize);
+    p->save();
+    if (file.hidden)
+        p->setOpacity(0.5);
+    // A thumbnail goes here, in the place of the icon, when we have them.
+    if (!file.folder) {
+        i.data(Qt::DecorationRole).value<QIcon>().paint(p, picture);
+    } else if (QIcon::hasThemeIcon(QStringLiteral("folder"))) {
+        QIcon::fromTheme(QStringLiteral("folder")).paint(p, picture);
+    } else {
+        p->translate(picture.topLeft());
+        p->scale(PictureSize / 16.0, PictureSize / 16.0);
+        Glyphs::folder(*p, QRect(0, 0, 16, 16));
+    }
+    p->restore();
+
+    const QString name = display(i);
+    const Marks marks = Search::marks(name, marked);
+    const QFontMetrics fm(p->font());
+    int y = cell.y() + LabelY;
+    for (const Line &line : nameLines(name, p->font(), marks.isEmpty() ? LabelWidth : MarkedWidth)) {
+        Marks here; // the part of each match that is on this line
+        for (const auto &[at, n] : marks)
+            if (const int a = qMax(at - line.from, 0), b = qMin(at + n - line.from, int(line.text.size())); a < b)
+                here.append({a, b - a});
+        const int x = marks.isEmpty() ? (CellWidth - fm.horizontalAdvance(line.text.trimmed())) / 2 : MarkedX;
+        paintName(p, {cell.x() + x, y, CellWidth, LabelLine}, line.text, here, 2, 3, 16);
+        y += LabelLine;
+    }
+}
 int FileDelegate::fitWidth(const QModelIndex &i, const QFontMetrics &fm) const
 {
     return fm.horizontalAdvance(display(i)) + (i.column() == FileTable::Name ? NameInset + 8 : 15);
@@ -172,6 +236,13 @@ bool FileDelegate::helpEvent(QHelpEvent *e, QAbstractItemView *v, const QStyleOp
 {
     if (content)
         return false;
+    if (largeIcons) {
+        const QString name = display(i);
+        bool all = true;
+        nameLines(name, v->font(), Search::marks(name, marked).isEmpty() ? LabelWidth : MarkedWidth, &all);
+        QToolTip::showText(e->globalPos(), all ? QString() : name, v);
+        return true;
+    }
     // Only for a text that does not fit. Else it repeats what the user sees.
     const int space = o.rect.width() - (i.column() == FileTable::Name ? NameInset : 14);
     const QString text = display(i);
@@ -204,7 +275,9 @@ void FileDelegate::setModelData(QWidget *editor, QAbstractItemModel *, const QMo
 }
 void FileDelegate::updateEditorGeometry(QWidget *editor, const QStyleOptionViewItem &o, const QModelIndex &) const
 {
-    if (content)
+    if (largeIcons)
+        editor->setGeometry(QRect(o.rect.x() + 1, o.rect.y() + LabelY - 3, CellWidth - 2, 21));
+    else if (content)
         editor->setGeometry(QRect(o.rect.x() + ContentTextX - 4, o.rect.y() + 2, qRound(o.rect.width() * ContentPathX) - ContentTextX, 22));
     else
         editor->setGeometry(o.rect.adjusted(NameInset - 4, 0, -4, 0));
@@ -278,6 +351,17 @@ void FileList::rowsInserted(const QModelIndex &parent, int first, int last)
 }
 void FileList::timerEvent(QTimerEvent *e)
 {
+    if (e->timerId() == m_boxTimer.timerId()) {
+        // Faster, when the pointer is farther from the edge.
+        auto step = [](int at, int size) { return at < 0 ? qMax(-60, at / 2 - 4) : at >= size ? qMin(60, (at - size) / 2 + 4) : 0; };
+        const int x = step(m_pointer.x(), viewport()->width()), y = step(m_pointer.y(), viewport()->height());
+        if (x || y) {
+            horizontalScrollBar()->setValue(horizontalScrollBar()->value() + x);
+            verticalScrollBar()->setValue(verticalScrollBar()->value() + y);
+            moveBox();
+        }
+        return;
+    }
     if (e->timerId() != m_fade.timerId()) {
         QTreeView::timerEvent(e);
         return;
@@ -391,46 +475,250 @@ void FileList::fillHeaderMenu(QMenu *menu, int column)
     menu->addSeparator();
     menu->addAction(QStringLiteral("More..."), this, [this, column] { chooseColumns(column); });
 }
-void FileList::setContent(bool on)
+void FileList::setLook(Look look)
 {
-    if (on == isContent())
+    if (look == m_look)
         return;
-    m_delegate->content = m_header->content = on;
+    m_look = look;
+    m_delegate->content = m_header->content = isContent();
+    m_delegate->largeIcons = look == Look::LargeIcons;
+    m_header->setHidden(look == Look::LargeIcons);
     applyColumns();
     m_header->updateGeometry();
     updateGeometries();
     doItemsLayout();
+    // The file that the user works with stays in view.
+    if (const QModelIndex i = currentIndex(); i.isValid() && selectionModel()->isRowSelected(i.row(), {}))
+        scrollTo(i);
+}
+
+// The layout of the Large icons view.
+int FileList::cellsInRow() const { return qMax(1, (viewport()->width() - CellsLeft) / FileDelegate::CellWidth); }
+QRect FileList::visualRect(const QModelIndex &i) const
+{
+    if (m_look != Look::LargeIcons)
+        return QTreeView::visualRect(i);
+    if (!i.isValid())
+        return {};
+    const int n = cellsInRow();
+    return {CellsLeft + i.row() % n * FileDelegate::CellWidth, i.row() / n * FileDelegate::CellHeight - verticalOffset(), FileDelegate::CellWidth, FileDelegate::CellHeight};
+}
+QModelIndex FileList::indexAt(const QPoint &p) const
+{
+    if (m_look != Look::LargeIcons)
+        return QTreeView::indexAt(p);
+    const int x = p.x() - CellsLeft, y = p.y() + verticalOffset(), n = cellsInRow();
+    if (!model() || x < 0 || y < 0 || x >= n * FileDelegate::CellWidth)
+        return {};
+    const QModelIndex i = model()->index(y / FileDelegate::CellHeight * n + x / FileDelegate::CellWidth, FileTable::Name);
+    return i.isValid() && rowRect(i).contains(p) ? i : QModelIndex(); // there is a space between two cells
+}
+void FileList::scrollTo(const QModelIndex &index, ScrollHint hint)
+{
+    if (m_look != Look::LargeIcons) {
+        QTreeView::scrollTo(index, hint);
+        return;
+    }
+    if (!index.isValid())
+        return;
+    const QRect r = visualRect(index);
+    const int space = viewport()->height() - r.height(), now = verticalScrollBar()->value();
+    if (hint == PositionAtCenter)
+        verticalScrollBar()->setValue(now + r.y() - space / 2);
+    else if (hint == PositionAtTop || (hint == EnsureVisible && (r.y() < 0 || space < 0)))
+        verticalScrollBar()->setValue(now + r.y());
+    else if (hint == PositionAtBottom || r.y() > space)
+        verticalScrollBar()->setValue(now + r.y() - space);
+}
+QModelIndex FileList::moveCursor(CursorAction action, Qt::KeyboardModifiers modifiers)
+{
+    if (m_look != Look::LargeIcons)
+        return QTreeView::moveCursor(action, modifiers);
+    const int count = model() ? model()->rowCount() : 0, n = cellsInRow(), page = n * qMax(1, viewport()->height() / FileDelegate::CellHeight);
+    if (!count)
+        return {};
+    const int at = currentIndex().row();
+    int to = at;
+    switch (action) {
+    case MoveLeft: case MovePrevious: to = at - 1; break;
+    case MoveRight: case MoveNext: to = at + 1; break;
+    case MoveUp: to = at >= n ? at - n : at; break;
+    case MoveDown: to = at / n < (count - 1) / n ? at + n : at; break;
+    case MovePageUp: to = at >= page ? at - page : at % n; break;
+    case MovePageDown: to = at + page; break;
+    case MoveHome: to = 0; break;
+    case MoveEnd: to = count - 1; break;
+    }
+    return model()->index(at < 0 && action != MoveEnd ? 0 : qBound(0, to, count - 1), FileTable::Name);
+}
+// Qt gives a point, or for Shift a rectangle from the first file to the last
+// one. Windows selects all files between them in the order of the list.
+void FileList::setSelection(const QRect &rect, QItemSelectionModel::SelectionFlags command)
+{
+    if (m_look != Look::LargeIcons) {
+        QTreeView::setSelection(rect, command);
+        return;
+    }
+    const QModelIndex a = indexAt(rect.topLeft()), b = indexAt(rect.bottomRight());
+    QItemSelection s;
+    if (a.isValid() && b.isValid())
+        s.select(model()->index(qMin(a.row(), b.row()), 0), model()->index(qMax(a.row(), b.row()), 0));
+    selectionModel()->select(s, command | QItemSelectionModel::Rows);
+}
+QRegion FileList::visualRegionForSelection(const QItemSelection &s) const
+{
+    return m_look == Look::LargeIcons ? QRegion(viewport()->rect()) : QTreeView::visualRegionForSelection(s);
+}
+void FileList::updateGeometries()
+{
+    if (m_look != Look::LargeIcons) {
+        QTreeView::updateGeometries();
+        return;
+    }
+    setViewportMargins(0, 0, 0, 0);
+    const int n = cellsInRow(), count = model() ? model()->rowCount() : 0, high = viewport()->height();
+    verticalScrollBar()->setPageStep(high);
+    verticalScrollBar()->setSingleStep(FileDelegate::CellHeight / 3); // a notch of the wheel: one row
+    verticalScrollBar()->setRange(0, qMax(0, (count + n - 1) / n * FileDelegate::CellHeight - high));
+    horizontalScrollBar()->setRange(0, 0);
+    QAbstractItemView::updateGeometries();
+}
+void FileList::scrollContentsBy(int dx, int dy)
+{
+    if (m_look != Look::LargeIcons)
+        QTreeView::scrollContentsBy(dx, dy);
+    if (m_look == Look::LargeIcons || m_boxOn) // the box does not move with the rows
+        viewport()->update();
+}
+void FileList::paintLargeIcons(const QRect &part)
+{
+    QPainter p(viewport());
+    p.fillRect(part, m_pal->list);
+    p.setFont(font());
+    const int n = cellsInRow(), count = model() ? model()->rowCount() : 0;
+    const int first = qMax(0, part.top() + verticalOffset()) / FileDelegate::CellHeight * n;
+    const int end = qMin(count, ((part.bottom() + verticalOffset()) / FileDelegate::CellHeight + 1) * n);
+    for (int r = first; r < end; ++r) {
+        const QModelIndex i = model()->index(r, FileTable::Name);
+        paintBack(&p, i);
+        m_delegate->paintLargeIcon(&p, visualRect(i), i);
+    }
+}
+
+// The selection box.
+bool FileList::isOnFile(QPoint p) const
+{
+    // Right of the last column there is only the background.
+    return indexAt(p).isValid() && (m_look != Look::Details || p.x() <= header()->length() - horizontalOffset());
+}
+bool FileList::isOnName(QPoint p) const
+{
+    const QModelIndex i = isOnFile(p) ? indexAt(p) : QModelIndex();
+    if (!i.isValid() || m_look != Look::Details)
+        return i.isValid();
+    const QRect name = visualRect(i.siblingAtColumn(FileTable::Name)); // the icon and the text, not the space after it
+    const int end = NameInset + fontMetrics().horizontalAdvance(m_delegate->display(i.siblingAtColumn(FileTable::Name))) + 4;
+    return p.x() >= name.x() + IconInset && p.x() < name.x() + qMin(name.width(), end);
+}
+QRect FileList::selectionBox() const
+{
+    if (!m_boxOn)
+        return {};
+    // The pointer can be outside, but the box ends at the edge.
+    const QRect v = viewport()->rect();
+    const QPoint to(qBound(v.left(), m_pointer.x(), v.right()), qBound(v.top(), m_pointer.y(), v.bottom()));
+    const QPoint from = m_from - QPoint(horizontalOffset(), verticalOffset());
+    return QRect(QPoint(qMin(from.x(), to.x()), qMin(from.y(), to.y())), QPoint(qMax(from.x(), to.x()), qMax(from.y(), to.y())));
+}
+void FileList::moveBox()
+{
+    viewport()->update();
+    const QRect box = selectionBox().translated(0, verticalOffset());
+    const int count = model()->rowCount();
+    const bool icons = m_look == Look::LargeIcons;
+    const int high = icons ? FileDelegate::CellHeight : m_delegate->rowHeight(), n = icons ? cellsInRow() : 1;
+    int left = 0, right = 0;
+    int top = box.top() / high, bottom = qMin(box.bottom() / high, (count - 1) / n);
+    bool any = count > 0 && top <= bottom;
+    if (icons) { // the spaces between the cells do not count
+        left = qMax(0, (box.left() - CellsLeft + 1) / FileDelegate::CellWidth);
+        right = qMin(n - 1, qMax(-1, box.right() - CellsLeft - 1 + FileDelegate::CellWidth) / FileDelegate::CellWidth - 1);
+        top = (box.top() + 2) / high;
+        bottom = qMin(bottom, (box.bottom() - 2 + high) / high - 1);
+        any = any && left <= right && top <= bottom;
+    } else if (any) {
+        const QRect row = rowRect(model()->index(0, 0));
+        any = box.right() >= row.left() && box.left() <= row.right();
+    }
+    const QRect cells = any ? QRect(QPoint(left, top), QPoint(right, bottom)) : QRect();
+    if (cells == m_boxCells)
+        return;
+    m_boxCells = cells;
+    QItemSelection now;
+    auto add = [&](int a, int b) {
+        if (b = qMin(b, count - 1); a <= b)
+            now.select(model()->index(a, 0), model()->index(b, model()->columnCount() - 1));
+    };
+    if (any && left == 0 && right == n - 1)
+        add(top * n, bottom * n + right); // one part, because each part costs time
+    else if (any)
+        for (int r = top; r <= bottom; ++r)
+            add(r * n + left, r * n + right);
+    if (m_boxKeys) {
+        QItemSelection all = m_before;
+        all.merge(now, m_boxKeys & Qt::ControlModifier ? QItemSelectionModel::Toggle : QItemSelectionModel::Select);
+        now = all;
+    }
+    selectionModel()->select(now, QItemSelectionModel::ClearAndSelect);
 }
 
 void FileList::paintEvent(QPaintEvent *e)
 {
-    QTreeView::paintEvent(e);
+    if (m_look == Look::LargeIcons)
+        paintLargeIcons(e->rect());
+    else
+        QTreeView::paintEvent(e);
+    QPainter p(viewport());
+    if (const QRect box = selectionBox(); !box.isEmpty())
+        drawSelectionBox(p, box);
     if (m_message.isEmpty() || !model() || model()->rowCount() > 0)
         return;
-    QPainter p(viewport());
     p.setPen(m_pal->message);
-    p.drawText(QRect(0, isContent() ? 5 : 14, viewport()->width(), 22), Qt::AlignCenter, m_message);
+    p.drawText(QRect(0, isContent() ? 5 : m_look == Look::LargeIcons ? 12 : 14, viewport()->width(), 22), Qt::AlignCenter, m_message);
 }
 QRect FileList::rowRect(const QModelIndex &index) const
 {
+    if (m_look == Look::LargeIcons)
+        return visualRect(index).adjusted(1, 2, -1, -2);
     if (isContent()) // 1 px more at the top: it covers the line of the row above
         return {RowInset + 1, visualRect(index.siblingAtColumn(FileTable::Name)).y() - 1, viewport()->width() - RowInset - 1, FileDelegate::ContentHeight + 1};
     const QRect first = visualRect(index.siblingAtColumn(header()->logicalIndex(0)));
     return {first.x() + RowInset, first.y(), header()->length() - RowInset - 4, 22};
 }
-void FileList::drawRow(QPainter *p, const QStyleOptionViewItem &o, const QModelIndex &i) const
+// The highlight of a file.
+void FileList::paintBack(QPainter *p, const QModelIndex &i) const
 {
-    // The highlight is 22 high and the rows are 21 apart, so each one covers
-    // the first line of the next row.
     const QRect r = rowRect(i);
-    const bool on = selectionModel()->isRowSelected(i.row(), i.parent()) || (m_drop.isValid() && m_drop.row() == i.row());
-    if (on || m_hot.row() == i.row()) {
+    if (isBright(i) || m_hot.row() == i.row()) {
+        const bool on = isBright(i);
         p->fillRect(r, on ? m_pal->rowSelectedEdge : m_pal->rowHoverEdge);
         p->fillRect(r.adjusted(1, 1, -1, -1), on ? m_pal->rowSelected : m_pal->rowHover);
     } else if (m_keys && hasFocus() && currentIndex().row() == i.row()) {
         p->setPen(m_pal->rowSelected);
         p->drawRect(r.adjusted(0, 0, -1, -1));
     }
+}
+bool FileList::isBright(const QModelIndex &i) const
+{
+    return selectionModel()->isRowSelected(i.row(), i.parent()) || (m_drop.isValid() && m_drop.row() == i.row());
+}
+void FileList::drawRow(QPainter *p, const QStyleOptionViewItem &o, const QModelIndex &i) const
+{
+    // The highlight is 22 high and the rows are 21 apart, so each one covers
+    // the first line of the next row.
+    const QRect r = rowRect(i);
+    const bool on = isBright(i);
+    paintBack(p, i);
     if (isContent()) {
         const int right = viewport()->width() - ContentLineEnd;
         auto line = [&](int y, const QColor &c) { p->fillRect(QRect(ContentLineX, y, right - ContentLineX, 1), c); };
@@ -452,12 +740,43 @@ void FileList::drawRow(QPainter *p, const QStyleOptionViewItem &o, const QModelI
 }
 void FileList::mouseMoveEvent(QMouseEvent *e)
 {
-    const QModelIndex i = indexAt(e->position().toPoint());
+    const QPoint p = e->position().toPoint();
+    const QModelIndex i = m_boxOn ? QModelIndex() : indexAt(p);
     if (i.row() != m_hot.row()) {
         m_hot = i;
         viewport()->update();
     }
-    QTreeView::mouseMoveEvent(e);
+    if (!(e->buttons() & Qt::LeftButton) || m_press == Press::None) {
+        QTreeView::mouseMoveEvent(e);
+        return;
+    }
+    if (m_press == Press::Name) // the drag of a file, which we do not have yet
+        return;
+    m_pointer = p;
+    const QPoint from = m_from - QPoint(horizontalOffset(), verticalOffset());
+    if (!m_boxOn && (p - from).manhattanLength() < QApplication::startDragDistance())
+        return;
+    if (!std::exchange(m_boxOn, true)) {
+        m_boxCells = QRect(-1, -1, 1, 1); // not a value that moveBox() can find
+        m_boxTimer.start(30, this);
+    }
+    moveBox();
+}
+void FileList::mouseReleaseEvent(QMouseEvent *e)
+{
+    m_press = Press::None;
+    m_boxTimer.stop();
+    if (e->button() != Qt::LeftButton || !std::exchange(m_boxOn, false)) {
+        QTreeView::mouseReleaseEvent(e);
+        return;
+    }
+    viewport()->update();
+    m_before.clear();
+    // The keys continue from a file of the box.
+    if (!m_boxCells.isNull()) {
+        const int n = m_look == Look::LargeIcons ? cellsInRow() : 1;
+        selectionModel()->setCurrentIndex(model()->index(qMin(m_boxCells.top() * n + m_boxCells.left(), model()->rowCount() - 1), 0), QItemSelectionModel::NoUpdate);
+    }
 }
 void FileList::leaveEvent(QEvent *e)
 {
@@ -465,11 +784,25 @@ void FileList::leaveEvent(QEvent *e)
     viewport()->update();
     QTreeView::leaveEvent(e);
 }
+void FileList::mouseDoubleClickEvent(QMouseEvent *e)
+{
+    // QTreeView looks for the row in its own layout.
+    m_look == Look::LargeIcons ? QAbstractItemView::mouseDoubleClickEvent(e) : QTreeView::mouseDoubleClickEvent(e);
+}
 void FileList::mousePressEvent(QMouseEvent *e)
 {
     m_keys = false;
-    // A click right of the last column is a click on the background.
-    if (e->position().x() > header()->length() && !(e->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier)))
+    m_boxOn = false;
+    m_boxTimer.stop();
+    const QPoint p = e->position().toPoint();
+    const Qt::KeyboardModifiers keys = e->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier);
+    m_press = e->button() != Qt::LeftButton ? Press::None : isOnName(p) ? Press::Name : Press::Box;
+    if (m_press == Press::Box) {
+        m_from = p + QPoint(horizontalOffset(), verticalOffset());
+        m_boxKeys = keys;
+        m_before = keys ? selectionModel()->selection() : QItemSelection();
+    }
+    if (!isOnFile(p) && !keys)
         clearSelection();
     QTreeView::mousePressEvent(e);
 }

@@ -196,6 +196,18 @@ void Glyphs::details(QPainter &p, QPoint at)
         p.fillRect(QRect(o + QPoint(12, 2), QSize(4, 1)), QColor(0x767676));
     }
 }
+void Glyphs::largeIcons(QPainter &p, QPoint at)
+{
+    p.fillRect(QRect(at, QSize(14, 11)), QColor(0xa5a5a5));
+    p.fillRect(QRect(at + QPoint(1, 1), QSize(12, 9)), Qt::white);
+    // Our own small picture: the sky, a hill and the water.
+    const QPoint o = at + QPoint(2, 2);
+    p.fillRect(QRect(o, QSize(10, 2)), QColor(0x6da5fe));
+    p.fillRect(QRect(o + QPoint(0, 2), QSize(10, 2)), QColor(0xcfe6fd));
+    p.fillRect(QRect(o + QPoint(0, 3), QSize(6, 2)), QColor(0x5f8a7a));
+    p.fillRect(QRect(o + QPoint(6, 4), QSize(4, 1)), QColor(0x8fb0a6));
+    p.fillRect(QRect(o + QPoint(0, 5), QSize(10, 2)), QColor(0x5584b4));
+}
 void Glyphs::ofPlace(QPainter &p, const QRect &r, const QUrl &url)
 {
     if (!Location::isVirtual(url))

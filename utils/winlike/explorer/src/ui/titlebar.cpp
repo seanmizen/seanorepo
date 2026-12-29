@@ -23,10 +23,11 @@ TitleBar::TitleBar(Commands *commands, QWidget *parent)
 }
 void TitleBar::setButtons(const QStringList &ids)
 {
-    m_ids.clear();
+    QStringList known; // `ids` can be m_ids itself
     for (const QString &id : ids) // An old settings file can name a removed command.
-        if (m_commands->find(id) && !m_ids.contains(id))
-            m_ids.append(id);
+        if (m_commands->find(id) && !known.contains(id))
+            known.append(id);
+    m_ids = known;
     update();
 }
 QRect TitleBar::buttonRect(int i) const { return {FirstButton + i * ButtonWidth, 0, ButtonWidth, Height}; }
@@ -124,19 +125,35 @@ void TitleBar::windowMenu(QPoint global)
 void TitleBar::customiseMenu(QPoint global)
 {
     QMenu m(this);
-    m.addSection(QStringLiteral("Customise Quick Access Toolbar"));
-    for (const QString &id : m_commands->ids()) {
-        QAction *a = m.addAction(m_commands->find(id)->text);
+    fillCustomiseMenu(&m);
+    m.exec(global);
+}
+// The items of Windows. Two of them are for the ribbon, and Redo is not there,
+// because KIO cannot do it. The Options window has all the other commands.
+void TitleBar::fillCustomiseMenu(QMenu *menu)
+{
+    QStringList ids{QStringLiteral("undo"), QStringLiteral("delete"), QStringLiteral("properties"), QStringLiteral("newFolder"), QStringLiteral("rename")};
+    for (const QString &id : std::as_const(m_ids)) // and those that the user added
+        if (!ids.contains(id))
+            ids.append(id);
+    menu->addSection(QStringLiteral("Customise Quick Access Toolbar"));
+    for (const QString &id : std::as_const(ids)) {
+        const Command *c = m_commands->find(id);
+        if (!c)
+            continue;
+        QAction *a = menu->addAction(c->label());
+        c->describe(a);
         a->setCheckable(true);
         a->setChecked(m_ids.contains(id));
         connect(a, &QAction::triggered, this, [this, id](bool on) {
-            QStringList ids = m_ids;
-            on ? ids.append(id) : void(ids.removeAll(id));
-            setButtons(ids);
+            QStringList now = m_ids;
+            on ? now.append(id) : void(now.removeAll(id));
+            setButtons(now);
             Q_EMIT buttonsChanged(m_ids);
         });
     }
-    m.exec(global);
+    menu->addSeparator();
+    menu->addAction(QStringLiteral("More commands..."), this, &TitleBar::moreCommandsWanted);
 }
 void TitleBar::mousePressEvent(QMouseEvent *e)
 {
@@ -205,7 +222,7 @@ bool TitleBar::event(QEvent *e)
         const auto *h = static_cast<QHelpEvent *>(e);
         const int i = partAt(h->pos());
         if (i >= 0 && i < m_ids.size())
-            QToolTip::showText(h->globalPos(), m_commands->find(m_ids[i])->text, this);
+            QToolTip::showText(h->globalPos(), m_commands->find(m_ids[i])->label(), this);
         else
             QToolTip::hideText();
         return true;

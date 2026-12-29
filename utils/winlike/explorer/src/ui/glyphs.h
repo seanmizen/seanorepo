@@ -32,6 +32,8 @@ void results(QPainter &p, const QRect &r);
 void linkArrow(QPainter &p, QPoint at);
 // The Details button of the status bar. 16 x 13, from this point.
 void details(QPainter &p, QPoint at);
+// The Large icons button of the status bar. 14 x 11, from this point.
+void largeIcons(QPainter &p, QPoint at);
 // The symbol of a place: a virtual place has its own, and all others are folders.
 void ofPlace(QPainter &p, const QRect &r, const QUrl &place);
 void magnifier(QPainter &p, QPointF c, const QColor &col);

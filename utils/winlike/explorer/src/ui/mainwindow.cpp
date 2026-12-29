@@ -6,6 +6,8 @@
 #include "folderview.h"
 #include "glyphs.h"
 #include "navpane.h"
+#include "options.h"
+#include "statusbar.h"
 #include "titlebar.h"
 #include <QApplication>
 #include <QClipboard>
@@ -22,51 +24,10 @@
 #include <QVBoxLayout>
 #include <QWindow>
 
-class StatusBar : public QWidget
-{
-public:
-    explicit StatusBar(QWidget *parent)
-        : QWidget(parent)
-    {
-        setFixedHeight(23);
-    }
-    const WindowPalette *pal = &WindowPalette::dark();
-    QStringList parts;
-    bool detailsOn = true;
-    std::function<void()> chooseDetails;
-    // Windows has a button for large icons after it. We have no such view yet.
-    QRect detailsRect() const { return {width() - 48, 0, 22, height()}; }
-
-protected:
-    void mouseReleaseEvent(QMouseEvent *e) override
-    {
-        if (e->button() == Qt::LeftButton && detailsRect().contains(e->position().toPoint()))
-            chooseDetails();
-    }
-    void paintEvent(QPaintEvent *) override
-    {
-        QPainter p(this);
-        p.fillRect(rect(), pal->status);
-        int x = 14;
-        for (const QString &t : parts) {
-            const int w = fontMetrics().horizontalAdvance(t);
-            p.setPen(pal->statusText);
-            p.drawText(QRect(x, 0, w + 1, height()), Qt::AlignVCenter, t);
-            x += w + 9;
-            p.fillRect(x, 6, 1, 11, QColor(0xf7f7f7));
-            x += 10;
-        }
-        const QRect b = detailsRect();
-        if (detailsOn) {
-            p.fillRect(b, pal->viewOnEdge);
-            p.fillRect(b.adjusted(1, 1, -1, -1), pal->viewOn);
-        }
-        Glyphs::details(p, b.topLeft() + (detailsOn ? QPoint(4, 5) : QPoint(3, 4))); // a button that is on is pressed
-    }
-};
-
-static const QString PinsKey = QStringLiteral("pinned"), SortKey = QStringLiteral("sort"), ResultsKey = QStringLiteral("resultsView");
+static const QString PinsKey = QStringLiteral("pinned"), SortKey = QStringLiteral("sort"), ResultsKey = QStringLiteral("resultsView"), ViewKey = QStringLiteral("view"), TitleBarKey = QStringLiteral("titleBar");
 static QString columnsKey(bool results) { return results ? QStringLiteral("resultsColumns") : QStringLiteral("columns"); }
+// The names go in the settings file, so they never change.
+static const std::pair<const char *, FolderView::View> ViewNames[] = {{"details", FolderView::View::Details}, {"content", FolderView::View::Content}, {"largeIcons", FolderView::View::LargeIcons}};
 static QSettings settings() { return QSettings(QStringLiteral("sexplorer"), QStringLiteral("sexplorer")); }
 
 MainWindow::MainWindow(Files *files, Theme theme)
@@ -103,15 +64,17 @@ MainWindow::MainWindow(Files *files, Theme theme)
     resize(s.value(QStringLiteral("size"), QSize(1086, 633)).toSize());
     const int nav = s.value(QStringLiteral("navWidth"), 224).toInt();
     m_split->setSizes({nav, width() - nav});
-    m_title->setButtons(s.value(QStringLiteral("titleBar"), QStringList{QStringLiteral("properties"), QStringLiteral("newFolder")}).toStringList());
-    connect(m_title, &TitleBar::buttonsChanged, this, [](const QStringList &ids) { settings().setValue(QStringLiteral("titleBar"), ids); });
+    m_title->setButtons(s.value(TitleBarKey, TitleBar::standardButtons()).toStringList());
+    connect(m_title, &TitleBar::buttonsChanged, this, &MainWindow::changeToolbar);
+    connect(m_title, &TitleBar::moreCommandsWanted, this, &MainWindow::showOptions);
     setPins(s.contains(PinsKey) ? QUrl::fromStringList(s.value(PinsKey).toStringList()) : files->defaultPins());
 
     connect(m_nav, &NavPane::navigate, this, [this](const QUrl &u) { view()->open(u); });
     connect(m_nav, &NavPane::openInNewWindow, this, &MainWindow::openWindow);
     connect(m_nav, &NavPane::pinsChanged, this, &MainWindow::changePins);
     connect(m_nav, &NavPane::linksWanted, this, &MainWindow::makeLinks);
-    m_status->chooseDetails = [this] { m_commands->run(QStringLiteral("viewDetails")); };
+    connect(m_status->details(), &QAbstractButton::clicked, this, [this] { m_commands->run(QStringLiteral("viewDetails")); });
+    connect(m_status->largeIcons(), &QAbstractButton::clicked, this, [this] { m_commands->run(QStringLiteral("viewLargeIcons")); });
     connect(m_row, &AddressRow::navigate, this, [this](const QUrl &u) { view()->open(u); view()->setFocus(); });
     connect(m_row, &AddressRow::step, this, [this](int i) { view()->goToStep(i); });
     connect(m_row, &AddressRow::up, this, [this] { view()->up(); });
@@ -173,8 +136,12 @@ int MainWindow::addView(const QUrl &url)
     }
     if (const int c = Columns::fromId(sort.first()); c >= 0)
         v->folderList()->sortByColumn(c, sort.last() == QLatin1String("down") ? Qt::DescendingOrder : Qt::AscendingOrder);
-    if (settings().value(ResultsKey).toString() == QLatin1String("details"))
-        v->setResultsView(FolderView::View::Details);
+    for (auto [name, which] : ViewNames) {
+        if (settings().value(ResultsKey).toString() == QLatin1String(name))
+            v->setResultsView(which);
+        if (settings().value(ViewKey).toString() == QLatin1String(name))
+            v->setFolderView(which);
+    }
     connect(v, &FolderView::menuRequested, this, &MainWindow::showMenu);
     v->setShowsHidden(settings().value(QStringLiteral("hidden"), false).toBool());
     v->setShowsExtensions(settings().value(QStringLiteral("extensions"), true).toBool());
@@ -226,8 +193,8 @@ void MainWindow::addCommands()
     auto one = [this] { return view() && view()->selectedItems().size() == 1; };
     auto real = [this] { return view() && !view()->url().isEmpty() && !Location::isVirtual(view()->url()); };
     auto add = [this](const char *id, const char *text, QList<QKeySequence> keys, std::function<void()> run,
-                      std::function<bool()> enabled = [] { return true; }, std::function<bool()> checked = {}) {
-        m_commands->add({QString::fromLatin1(id), QString::fromUtf8(text), keys, run, enabled, checked});
+                      std::function<bool()> enabled = [] { return true; }, std::function<bool()> checked = {}, const char *group = "") {
+        m_commands->add({QString::fromLatin1(id), QString::fromUtf8(text), keys, run, enabled, checked, QString::fromLatin1(group)});
         for (const QKeySequence &k : keys)
             connect(new QShortcut(k, this), &QShortcut::activated, this, [this, id = QString::fromLatin1(id)] { m_commands->run(id); });
     };
@@ -280,19 +247,26 @@ void MainWindow::addCommands()
     for (auto [id, text, column] : {std::tuple{"sortName", "Name", int(FileTable::Name)}, {"sortDate", "Date modified", int(FileTable::Modified)},
                                     {"sortType", "Type", int(FileTable::Type)}, {"sortSize", "Size", int(FileTable::Size)}})
         add(id, text, {}, [this, column = column] { sortBy(column, view()->list()->header()->sortIndicatorOrder()); }, real,
-            [this, column = column] { return view()->list()->header()->sortIndicatorSection() == column; });
+            [this, column = column] { return view()->list()->header()->sortIndicatorSection() == column; }, "Sort by");
     for (auto [id, text, order] : {std::tuple{"sortUp", "Ascending", Qt::AscendingOrder}, {"sortDown", "Descending", Qt::DescendingOrder}})
         add(id, text, {}, [this, order = order] { sortBy(view()->list()->header()->sortIndicatorSection(), order); }, real,
-            [this, order = order] { return view()->list()->header()->sortIndicatorOrder() == order; });
-    for (auto [id, text, which] : {std::tuple{"viewDetails", "Details", FolderView::View::Details}, {"viewContent", "Content", FolderView::View::Content}})
-        add(id, text, {},
+            [this, order = order] { return view()->list()->header()->sortIndicatorOrder() == order; }, "Sort by");
+    // A folder and the results of a search each keep their own view.
+    using View = FolderView::View;
+    for (auto [id, text, key, which] : {std::tuple{"viewLargeIcons", "Large icons", Qt::Key_2, View::LargeIcons}, {"viewDetails", "Details", Qt::Key_6, View::Details},
+                                        {"viewContent", "Content", Qt::Key_8, View::Content}})
+        add(id, text, {Qt::CTRL | Qt::SHIFT | key},
             [this, which = which] {
-                settings().setValue(ResultsKey, which == FolderView::View::Details ? QStringLiteral("details") : QStringLiteral("content"));
+                const bool results = view()->isSearch();
+                for (auto [name, v] : ViewNames)
+                    if (v == which)
+                        settings().setValue(results ? ResultsKey : ViewKey, QString::fromLatin1(name));
                 for (FolderView *v : m_views)
-                    v->setResultsView(which);
+                    results ? v->setResultsView(which) : v->setFolderView(which);
                 Q_EMIT m_commands->changed();
             },
-            [this] { return view() && view()->isSearch(); }, [this, which = which] { return view()->view() == which; });
+            [this, real, which = which] { return real() && (which != View::Content || view()->isSearch()); }, // a folder has no Content view yet
+            [this, which = which] { return view()->view() == which; }, "View");
     auto details = [this, real] { return real() && view()->view() == FolderView::View::Details; };
     add("fitColumns", "Size all columns to fit", {}, [this] { view()->list()->fitAllColumns(); }, details);
     add("chooseColumns", "Choose columns...", {}, [this] { view()->list()->chooseColumns(); }, details);
@@ -320,6 +294,7 @@ void MainWindow::addCommands()
     add("openFileLocation", "Open file location", {}, [this] { view()->openFileLocation(); }, [this, one] { return one() && view()->isSearch(); });
     add("newWindow", "Open new window", {Qt::CTRL | Qt::Key_N}, [this] { openWindow(view()->url()); });
     add("close", "Close", {Qt::CTRL | Qt::Key_W}, [this] { closeView(m_current); });
+    add("options", "Change folder and search options", {}, [this] { showOptions(); });
     // Tested on Windows 10: Ctrl+L and Alt+D select all the text. F4 opens the
     // history. Ctrl+E, Ctrl+F and F3 go to the search box.
     add("address", "Edit address", {Qt::CTRL | Qt::Key_L, Qt::ALT | Qt::Key_D}, [this] { m_row->bar()->edit(); });
@@ -344,9 +319,9 @@ void MainWindow::addCommands()
                 t += QStringLiteral("  ") + sizeText(bytes);
             parts.append(t);
         }
-        m_status->parts = parts;
-        m_status->detailsOn = view()->view() == FolderView::View::Details;
-        m_status->update();
+        m_status->setParts(parts);
+        m_status->details()->setOn(view()->view() == FolderView::View::Details);
+        m_status->largeIcons()->setOn(view()->view() == FolderView::View::LargeIcons);
     });
 }
 void MainWindow::openWindow(const QUrl &url)
@@ -380,7 +355,22 @@ void MainWindow::changePins(const QList<QUrl> &urls)
         if (auto *other = qobject_cast<MainWindow *>(w); other && other->m_files == m_files)
             other->setPins(urls);
 }
-QRect MainWindow::detailsButton() const { return m_status->detailsRect().translated(m_status->pos()); }
+QRect MainWindow::detailsButton() const { return m_status->details()->geometry().translated(m_status->pos()); }
+void MainWindow::changeToolbar(const QStringList &ids)
+{
+    settings().setValue(TitleBarKey, ids);
+    for (QWidget *w : QApplication::topLevelWidgets())
+        if (auto *other = qobject_cast<MainWindow *>(w); other && other->m_files == m_files)
+            other->m_title->setButtons(ids);
+}
+void MainWindow::showOptions()
+{
+    auto *d = new OptionsDialog(this);
+    d->setAttribute(Qt::WA_DeleteOnClose);
+    auto *bar = new ToolbarPage(m_commands, m_title->buttons(), TitleBar::standardButtons());
+    d->addPage(QStringLiteral("Quick Access Toolbar"), bar, [this, bar] { changeToolbar(bar->ids()); });
+    d->open();
+}
 void MainWindow::saveSort()
 {
     if (view()->isSearch()) // the results have their own order
@@ -394,7 +384,7 @@ void MainWindow::sortBy(int column, Qt::SortOrder order)
     saveSort();
     Q_EMIT m_commands->changed();
 }
-QString MainWindow::statusText() const { return m_status->parts.join(QStringLiteral(" | ")); }
+QString MainWindow::statusText() const { return m_status->parts().join(QStringLiteral(" | ")); }
 
 // The order of Windows: open, the entries of other programs, the clipboard,
 // change, Properties. The look comes from the style of the desktop.
@@ -409,6 +399,7 @@ void MainWindow::fillMenu(QMenu *menu, bool onFile, bool more)
     auto putIn = [this](QMenu *m, const char *id) {
         const Command *c = m_commands->find(QString::fromLatin1(id));
         QAction *a = m->addAction(c->text, this, [this, id] { m_commands->run(QString::fromLatin1(id)); });
+        c->describe(a);
         a->setEnabled(c->enabled());
         if (c->checked) {
             a->setCheckable(true);
@@ -439,11 +430,11 @@ void MainWindow::fillMenu(QMenu *menu, bool onFile, bool more)
         put("rename");
     } else {
         QMenu *show = menu->addMenu(QStringLiteral("View"));
-        if (view()->isSearch()) {
-            putIn(show, "viewDetails");
+        putIn(show, "viewLargeIcons");
+        putIn(show, "viewDetails");
+        if (view()->isSearch())
             putIn(show, "viewContent");
-            show->addSeparator();
-        }
+        show->addSeparator();
         putIn(show, "extensions");
         putIn(show, "hidden");
         QMenu *sort = menu->addMenu(QStringLiteral("Sort by"));
@@ -486,8 +477,7 @@ void MainWindow::applyTheme()
     m_title->setPalette10(p);
     m_row->setPalette10(dark ? Palette::dark() : Palette::light());
     m_nav->setPalette10(p);
-    m_status->pal = &p;
-    m_status->update();
+    m_status->setPalette10(p);
     m_split->setStyleSheet(QStringLiteral("QSplitter::handle{background:%1}").arg(p.line.name()));
     for (FolderView *v : m_views)
         v->setPalette10(p);

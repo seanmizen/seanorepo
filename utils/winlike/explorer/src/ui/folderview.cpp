@@ -66,7 +66,7 @@ FolderView::FolderView(Files *files, QWidget *parent)
 
     setUpList(m_list);
     setUpList(m_found);
-    m_found->setContent(m_resultsView == View::Content);
+    showViews();
     auto check = [this] {
         if (!m_pendingName.isEmpty())
             selectName(m_pendingName);
@@ -112,8 +112,7 @@ void FolderView::setUpList(FileList *list)
     connect(list, &QTreeView::activated, this, &FolderView::activate);
     connect(list->selectionModel(), &QItemSelectionModel::selectionChanged, this, &FolderView::selectionChanged);
     connect(list, &QWidget::customContextMenuRequested, this, [this, list](QPoint p) {
-        const QModelIndex i = list->indexAt(p);
-        const bool onFile = i.isValid() && p.x() <= list->header()->length();
+        const bool onFile = list->isOnFile(p);
         if (!onFile)
             list->clearSelection();
         Q_EMIT menuRequested(list->viewport()->mapToGlobal(p), onFile);
@@ -191,8 +190,19 @@ void FolderView::setResultsView(View v)
     if (v == m_resultsView)
         return;
     m_resultsView = v;
-    m_found->setContent(v == View::Content);
+    showViews();
     Q_EMIT searchStateChanged();
+}
+void FolderView::setFolderView(View v)
+{
+    m_folderView = v;
+    showViews();
+}
+void FolderView::showViews()
+{
+    auto look = [](View v) { return v == View::Content ? FileList::Look::Content : v == View::LargeIcons ? FileList::Look::LargeIcons : FileList::Look::Details; };
+    m_list->setLook(look(m_folderView));
+    m_found->setLook(look(m_resultsView));
 }
 void FolderView::searchNow()
 {
