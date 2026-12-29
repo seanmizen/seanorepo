@@ -1,0 +1,57 @@
+# preseed.cfg.in: installer answers for the winlike TEST VM only.
+#
+# It erases /dev/sda and does not ask. Never use it on a real computer.
+# create-vm.sh replaces @SSH_KEY@. VirtualBox replaces the VBOX_INSERT names.
+d-i debian-installer/locale string en_GB.UTF-8
+d-i keyboard-configuration/xkb-keymap select gb
+d-i console-setup/ask_detect boolean false
+
+d-i netcfg/choose_interface select auto
+d-i netcfg/get_hostname string @@VBOX_INSERT_HOSTNAME_WITHOUT_DOMAIN@@
+d-i netcfg/get_domain string local
+
+d-i mirror/country string manual
+d-i mirror/http/hostname string deb.debian.org
+d-i mirror/http/directory string /debian
+d-i mirror/http/proxy string
+d-i apt-setup/cdrom/set-first boolean false
+d-i apt-setup/disable-cdrom-entries boolean true
+d-i apt-setup/services-select multiselect security, updates
+
+d-i passwd/root-login boolean false
+d-i passwd/user-fullname string @@VBOX_INSERT_USER_FULL_NAME@@
+d-i passwd/username string @@VBOX_INSERT_USER_LOGIN@@
+d-i passwd/user-password-crypted password @@VBOX_INSERT_USER_PASSWORD_SHACRYPT512@@
+
+d-i clock-setup/utc boolean true
+d-i time/zone string Europe/London
+d-i clock-setup/ntp boolean true
+
+d-i partman-auto/disk string /dev/sda
+d-i partman-auto/method string regular
+d-i partman-auto/choose_recipe select atomic
+d-i partman-partitioning/confirm_write_new_label boolean true
+d-i partman/choose_partition select finish
+d-i partman/confirm boolean true
+d-i partman/confirm_nooverwrite boolean true
+
+# No desktop: setup.sh must work on a bare Debian.
+tasksel tasksel/first multiselect standard, ssh-server
+d-i pkgsel/include string openssh-server sudo
+d-i pkgsel/upgrade select full-upgrade
+popularity-contest popularity-contest/participate boolean false
+
+d-i grub-installer/only_debian boolean true
+d-i grub-installer/bootdev string /dev/sda
+d-i finish-install/reboot_in_progress note
+d-i debian-installer/exit/poweroff boolean true
+
+# SSH with the key of this VM, and sudo without a password. dpkg does not wait
+# for the disk, so packages install faster. This is safe only for a test VM.
+d-i preseed/late_command string \
+  in-target install -d -m 700 -o @@VBOX_INSERT_USER_LOGIN@@ -g @@VBOX_INSERT_USER_LOGIN@@ /home/@@VBOX_INSERT_USER_LOGIN@@/.ssh ; \
+  echo '@SSH_KEY@' > /target/home/@@VBOX_INSERT_USER_LOGIN@@/.ssh/authorized_keys ; \
+  in-target chown @@VBOX_INSERT_USER_LOGIN@@: /home/@@VBOX_INSERT_USER_LOGIN@@/.ssh/authorized_keys ; \
+  echo '@@VBOX_INSERT_USER_LOGIN@@ ALL=(ALL) NOPASSWD: ALL' > /target/etc/sudoers.d/winlike-test-vm ; \
+  chmod 440 /target/etc/sudoers.d/winlike-test-vm ; \
+  echo force-unsafe-io > /target/etc/dpkg/dpkg.cfg.d/winlike-test-vm

@@ -1,0 +1,116 @@
+#!/bin/bash
+# setup.sh: changes a Debian 13 machine into the winlike desktop.
+#
+# Where: on the target machine, as your normal user. It uses sudo for the steps
+#        that need root. It does not run in WSL.
+# When:  on a new machine, and again whenever this file changes. A second run
+#        changes nothing.
+#
+# What it does, in this order:
+#   1. KDE Plasma (Wayland), Dolphin, Konsole, Spectacle, Baloo and FSearch
+#   2. British locale, dates and keyboard layout
+#   3. a backup of the KDE config files, before the first change
+#   4. the KDE settings
+#   5. the graphical login at start
+#
+# Usage: bash setup.sh
+set -euo pipefail
+
+log() { echo "[winlike] $*"; }
+die() { echo "[winlike] ERROR: $*" >&2; exit 1; }
+CHANGES=0
+changed() { CHANGES=$((CHANGES + 1)); log "  changed: $*"; }
+
+#------------------------------------------------------------------------------
+# Checks, before any change
+#------------------------------------------------------------------------------
+[ "$(id -u)" -ne 0 ] || die "run this as your normal user, not as root"
+! grep -qi microsoft /proc/version || die "this is WSL. Use a virtual machine: scripts/test-vm/vm.sh"
+# shellcheck source=/dev/null
+. /etc/os-release
+[ "${ID:-}${VERSION_ID:-}" = debian13 ] || die "this needs Debian 13. This machine has ${PRETTY_NAME:-an unknown system}"
+sudo -n true 2> /dev/null || sudo -v || die "sudo is necessary"
+CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}"
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/winlike"
+
+#------------------------------------------------------------------------------
+# 1. Packages
+#------------------------------------------------------------------------------
+PACKAGES=(
+    kde-plasma-desktop kwin-wayland sddm plasma-systemmonitor
+    dolphin konsole kde-spectacle ark kio-extras ffmpegthumbs
+    baloo6 fsearch
+    fonts-open-sans locales
+)
+missing=()
+for p in "${PACKAGES[@]}"; do
+    [ "$(dpkg-query -W -f='${db:Status-Status}' "$p" 2> /dev/null)" = installed ] || missing+=("$p")
+done
+log "Packages: ${#PACKAGES[@]} wanted, ${#missing[@]} missing"
+if [ "${#missing[@]}" -gt 0 ]; then
+    sudo apt-get update -q
+    sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -q "${missing[@]}"
+    changed "installed ${missing[*]}"
+fi
+
+#------------------------------------------------------------------------------
+# 2. Locale and keyboard
+#------------------------------------------------------------------------------
+log "Locale and keyboard"
+if ! locale -a | grep -qix 'en_GB.utf8'; then
+    sudo sed -i 's/^# *en_GB.UTF-8 UTF-8/en_GB.UTF-8 UTF-8/' /etc/locale.gen
+    sudo locale-gen
+    changed "made the locale en_GB.UTF-8"
+fi
+if ! grep -qx 'LANG="\?en_GB.UTF-8"\?' /etc/default/locale 2> /dev/null; then
+    sudo update-locale LANG=en_GB.UTF-8
+    changed "system locale"
+fi
+if ! grep -qx 'XKBLAYOUT="\?gb"\?' /etc/default/keyboard 2> /dev/null; then
+    sudo sed -i 's/^XKBLAYOUT=.*/XKBLAYOUT="gb"/' /etc/default/keyboard
+    changed "system keyboard layout"
+fi
+
+#------------------------------------------------------------------------------
+# 3. Backup, one time only
+#------------------------------------------------------------------------------
+if [ ! -e "$STATE/backup" ]; then
+    mkdir -p "$STATE/backup"
+    for f in kdeglobals kwinrc kxkbrc kglobalshortcutsrc baloofilerc dolphinrc plasma-org.kde.plasma.desktop-appletsrc plasmashellrc; do
+        [ ! -f "$CONFIG/$f" ] || cp -p "$CONFIG/$f" "$STATE/backup/"
+    done
+    changed "saved your KDE config files in $STATE/backup"
+fi
+
+#------------------------------------------------------------------------------
+# 4. KDE settings
+#------------------------------------------------------------------------------
+# setting FILE GROUP KEY VALUE [TYPE]: writes a value only if it is different.
+setting() {
+    [ "$(kreadconfig6 --file "$1" --group "$2" --key "$3")" != "$4" ] || return 0
+    kwriteconfig6 --file "$1" --group "$2" --key "$3" ${5:+--type "$5"} "$4"
+    changed "$1 [$2] $3=$4"
+}
+log "KDE settings"
+setting kxkbrc Layout LayoutList gb
+setting kxkbrc Layout Use true bool
+setting kdeglobals KDE SingleClick false bool
+# Baloo keeps file names only, so search is quick and the index stays small.
+setting baloofilerc "Basic Settings" Indexing-Enabled true bool
+setting baloofilerc General "only basic indexing" true bool
+# The Start key needs no setting. Plasma opens the launcher with it, and the
+# launcher has the focus in its search field.
+
+#------------------------------------------------------------------------------
+# 5. Graphical login
+#------------------------------------------------------------------------------
+if [ "$(systemctl get-default)" != graphical.target ]; then
+    sudo systemctl set-default graphical.target
+    changed "the machine starts with the graphical login"
+fi
+
+if [ "$CHANGES" -eq 0 ]; then
+    log "Done. Nothing changed."
+else
+    log "Done. $CHANGES changes. Restart the computer to use them."
+fi
