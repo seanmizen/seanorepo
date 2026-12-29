@@ -140,7 +140,7 @@ but only for the GTK theme Breeze, and it makes them square.
 | `sexplorer` | the Explorer |
 | `winlike-style` | the menu style |
 | `winlike-decoration` | the title bars, dark and light |
-| `winlike-icons` | the folders. Breeze gives all other icons |
+| `winlike-icons` | folders, files and disks, from the list `icons/list.toml`. Breeze gives all other icons |
 
 There are two ways to get them.
 

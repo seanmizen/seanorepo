@@ -42,9 +42,9 @@ Description: Qt style that draws menus as in Windows 10
 Package: winlike-icons
 Architecture: all
 Depends: breeze-icon-theme, ${misc:Depends}
-Description: icon theme with yellow folders
- Folders for file managers, the desktop and file dialogs. Breeze gives all
- other icons.
+Description: icon theme in the style of Windows 10
+ Folders, files, disks and drives for file managers, the desktop and file
+ dialogs. Breeze gives all other icons.
 
 Package: winlike-decoration
 Architecture: all

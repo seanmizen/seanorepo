@@ -1,0 +1,190 @@
+# The icons of winlike: one line for each name, and one place for all of them.
+#
+#   name = "picture"            pictures/picture.svg, and picture-16.svg for 16 px
+#   name = ["large", "small"]   a different picture for 16 px
+#   name = "kde"                the icon of Breeze
+#   name = "app"                the program has its own icon, and it stays
+#
+# A name with * is for each name of Breeze that it fits. A longer name wins over a
+# shorter one. A name that is not here has the icon of Breeze.
+#
+# To change an icon: change its line, or its file in pictures/. Then run setup.sh.
+# To have the icons of KDE again: System Settings, Icons, Breeze.
+
+[places]
+folder = "folder"
+"folder-*" = "folder"
+folder-documents = ["folder-documents", "folder"]
+folder-download = ["folder-download", "folder"]
+folder-downloads = ["folder-download", "folder"]
+folder-image = ["folder-pictures", "folder"]
+folder-images = ["folder-pictures", "folder"]
+folder-music = ["folder-music", "folder"]
+folder-network = "network-folder"
+folder-picture = ["folder-pictures", "folder"]
+folder-pictures = ["folder-pictures", "folder"]
+folder-remote = "network-folder"
+folder-sound = ["folder-music", "folder"]
+folder-video = ["folder-videos", "folder"]
+folder-videos = ["folder-videos", "folder"]
+# A person chooses these colours for a folder.
+folder-black = "kde"
+folder-blue = "kde"
+folder-brown = "kde"
+folder-cyan = "kde"
+folder-green = "kde"
+folder-grey = "kde"
+folder-magenta = "kde"
+folder-orange = "kde"
+folder-red = "kde"
+folder-violet = "kde"
+"start-here*" = "start"
+"start-here*-symbolic" = "start"
+desktop = "desktop"
+user-desktop = "desktop"
+user-home = "home"
+user-trash = "bin"
+user-trash-full = "bin-full"
+
+[devices]
+drive = "disk"
+"drive-*" = "disk"
+drive-harddisk-root = "system-disk"
+drive-optical = "disc-drive"
+"drive-removable-media*" = "usb"
+network-bluetooth = "bluetooth"
+
+[mimetypes]
+inode-directory = "folder"
+unknown = "file"
+none = "file"
+application-octet-stream = "file"
+application-x-zerosize = "file"
+# Text
+"text-*" = "text"
+text-plain = "text"
+text-x-generic = "text"
+"text-x-*" = "code"
+text-css = "code"
+text-csharp = "code"
+text-fortran = "code"
+text-javascript = "code"
+text-rust = "code"
+text-csv = "spreadsheet"
+text-html = "web"
+text-markdown = "markdown"
+text-x-markdown = "markdown"
+text-xml = "data"
+text-x-script = "script"
+text-calendar = "kde"
+text-vcalendar = "kde"
+text-x-vcard = "kde"
+text-x-log = "text"
+text-x-readme = "text"
+text-x-plain = "text"
+text-x-nfo = "text"
+text-x-authors = "text"
+text-x-changelog = "text"
+text-x-copying = "text"
+text-x-credits = "text"
+text-x-install = "text"
+# Data and programs
+application-json = "data"
+application-xml = "data"
+application-sql = "data"
+application-javascript = "code"
+application-x-javascript = "code"
+application-x-java = "code"
+application-x-perl = "code"
+application-x-php = "code"
+application-x-ruby = "code"
+"application-xhtml+xml" = "web"
+viewhtml = "web"
+application-x-shellscript = "script"
+application-x-executable-script = "script"
+application-x-executable = "program"
+application-x-ms-dos-executable = "program"
+application-x-msdownload = "program"
+"application-vnd.appimage" = "program"
+application-x-iso9660-appimage = "program"
+application-x-desktop = "program"
+application-x-ms-shortcut = "program"
+application-x-sharedlib = "library"
+application-x-object = "library"
+# Sound, pictures and video
+"audio-*" = "audio"
+"image-*" = "picture"
+"video-*" = "video"
+# Pages
+application-pdf = "pdf"
+viewpdf = "pdf"
+x-office-document = "document"
+application-msword = "document"
+application-msword-template = "document"
+application-rtf = "document"
+"application-vnd.ms-word*" = "document"
+"application-vnd.openxmlformats-officedocument.wordprocessingml*" = "document"
+"application-vnd.oasis.opendocument.text*" = "document"
+"application-wps-office.do*" = "document"
+"libreoffice-*text*" = "document"
+x-office-spreadsheet = "spreadsheet"
+"application-vnd.ms-excel*" = "spreadsheet"
+"application-vnd.openxmlformats-officedocument.spreadsheetml*" = "spreadsheet"
+"application-vnd.oasis.opendocument.spreadsheet*" = "spreadsheet"
+"application-wps-office.xl*" = "spreadsheet"
+"libreoffice-*spreadsheet*" = "spreadsheet"
+x-office-presentation = "presentation"
+"application-vnd.ms-powerpoint*" = "presentation"
+"application-vnd.oasis.opendocument.presentation*" = "presentation"
+"application-wps-office.p*" = "presentation"
+"libreoffice-*presentation*" = "presentation"
+# Pictures of a disc or a disk
+"application-vnd.efi.iso" = "disc-image"
+application-x-cd-image = "disc-image"
+application-x-compressed-iso = "disc-image"
+application-x-iso = "disc-image"
+application-x-apple-diskimage = "disc-image"
+application-x-raw-disk-image = "disc-image"
+"application-x-*-disk" = "disc-image"
+# Fonts
+"application-x-font-*" = "font"
+"font-*" = "font"
+font-x-generic = "font"
+fonts-package = "font"
+# Many files in one
+application-zip = "archive"
+application-gzip = "archive"
+"application-vnd.rar" = "archive"
+application-x-7z-compressed = "archive"
+application-x-ace = "archive"
+application-x-ar = "archive"
+application-x-archive = "archive"
+application-x-arj = "archive"
+"application-x-bzip*" = "archive"
+application-x-compress = "archive"
+"application-x-*compressed-tar" = "archive"
+application-x-cpio = "archive"
+application-x-gzip = "archive"
+application-x-lha = "archive"
+application-x-rar = "archive"
+application-x-tar = "archive"
+application-x-tarz = "archive"
+application-x-zoo = "archive"
+package-x-generic = "package"
+"application-vnd.debian.binary-package" = "package"
+application-x-deb = "package"
+application-x-rpm = "package"
+application-x-source-rpm = "package"
+"application-vnd.flatpak.ref" = "package"
+"application-vnd.snap" = "package"
+
+[apps]
+ark = "app"
+"com.mitchellh.ghostty" = "app"
+featherpad = "app"
+firefox-esr = "app"
+"io.github.cboxdoerfer.FSearch" = "app"
+"org.kde.dolphin" = "app"
+plasmadiscover = "app"
+sexplorer = "app"
+spectacle = "app"

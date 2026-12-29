@@ -50,6 +50,9 @@ done
 ok "upgrade"
 [ -z "$(find /usr/share/icons/winlike -xtype l)" ] || fail "winlike-icons has a link to nothing"
 ok "links of winlike-icons"
+# KDE would take the page of music for the speaker, if the theme did not have this link.
+[ -L /usr/share/icons/winlike/status/22/audio-volume-muted.svg ] || fail "winlike-icons hides the speaker of Breeze"
+ok "icons of Breeze with a name like one of ours"
 
 HOME="$(mktemp -d)" bash "$HERE/rename-explorer.sh"
 [ ! -e /usr/bin/winlike-explorer ] || fail "rename-explorer.sh left the old program"
