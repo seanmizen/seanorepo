@@ -95,8 +95,8 @@ in `task.h`.
 
 Each program draws its own menus in Linux, but nearly all Qt and KDE programs
 ask the style of the desktop to do it. `style/` is a small style that draws
-menus as in Windows 10. Breeze draws all the rest. Thus the Explorer, Dolphin
-and the desktop have the same menu. Without this style, the Explorer has the
+menus and the selection box as in Windows 10. Breeze draws all the rest. Thus the Explorer, Dolphin
+and the desktop have the same menu and box. Without this style, the Explorer has the
 menus of the user's own desktop.
 
 ```bash

@@ -6,6 +6,7 @@
 // A command never refers to a folder view directly. It asks the window for the
 // current one, so it needs no change when the window gets tabs.
 #pragma once
+#include <QAction>
 #include <QHash>
 #include <QKeySequence>
 #include <QObject>
@@ -19,6 +20,16 @@ struct Command {
     std::function<void()> run;
     std::function<bool()> enabled = [] { return true; };
     std::function<bool()> checked = {}; // empty: the command has no on/off state
+    QString group = {}; // "Sort by": where the text alone is not clear
+    QString label() const { return group.isEmpty() ? text : group + QStringLiteral(": ") + text; }
+    // A screen reader reads the keys. The menu does not show them, as in
+    // Windows, and only the open menu answers to them.
+    void describe(QAction *a) const
+    {
+        a->setShortcuts(keys);
+        a->setShortcutContext(Qt::WidgetShortcut);
+        a->setShortcutVisibleInContextMenu(false);
+    }
 };
 
 class Commands : public QObject

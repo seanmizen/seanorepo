@@ -25,7 +25,9 @@ and to be checked before we call the list complete.
 | Folder icon (window menu, double-click closes) | Planned | It works, but no test covers it |
 | Properties | Done | |
 | New folder | Done | |
-| Customise menu | Done | It lists each command of the app |
+| Customise menu (M) | Done | Undo, Delete, Properties, New folder, Rename. "More commands..." opens the Options window, which has all commands |
+| Customise menu: Redo | Planned | KIO cannot do it |
+| Customise menu: Show below the Ribbon, Minimise the Ribbon | Planned | With the ribbon |
 | Minimise ribbon, Help | Planned / Dropped | Ctrl+F1 minimises. There is no help site |
 
 ## File menu (M)
@@ -34,7 +36,7 @@ and to be checked before we call the list complete.
 |---|---|---|
 | Open new window | Planned | Ctrl+N. It works, but no test covers it |
 | Open Windows PowerShell | Moved | "Open in Terminal" in the context menu. No test covers it |
-| Change folder and search options | Planned | A small options window |
+| Change folder and search options | Planned | The window exists, without these options |
 | Help, About Windows | Dropped | |
 | Close | Planned | Alt+F4, Ctrl+W |
 | Frequent places | Dropped | Quick access has the same places |
@@ -75,8 +77,9 @@ and to be checked before we call the list complete.
 |---|---|---|---|
 | Panes | Navigation pane (menu) | Planned | |
 | Panes | Preview pane, Details pane | Planned | |
-| Layout | Extra large, Large, Medium-sized, Small icons | Planned | Also Ctrl+wheel |
-| Layout | List, Details, Tiles, Content | Planned | |
+| Layout | Large icons, Details | Done | Status bar, context menu, Ctrl+Shift+2 and 6. Folders and search results each keep their choice |
+| Layout | Content | Done | For search results only |
+| Layout | Extra large, Medium-sized, Small icons, List, Tiles | Planned | Also Ctrl+wheel |
 | Current view | Sort by | Done | Context menu now, ribbon later |
 | Current view | Group by | Planned | |
 | Current view | Add columns, Size all columns to fit | Planned | The commands are ready |
@@ -84,7 +87,7 @@ and to be checked before we call the list complete.
 | Show/hide | File name extensions | Done | Linux uses the extension too |
 | Show/hide | Hidden items | Done | |
 | Show/hide | Hide selected items | Planned | Linux hides by name (`.name`) |
-| | Options | Planned | |
+| | Options | Done | A window with one page, the toolbar. Folder options come later |
 
 ## Tabs that appear for some folders (M)
 
@@ -111,8 +114,8 @@ and to be checked before we call the list complete.
 | Search box: names in this folder and its subfolders, one after the other | Done |
 | Search box: text in files, in a second pane below the names (local folders, with ripgrep) | Done |
 | Search: Stop, Esc, Back, Open file location | Done |
-| Search: the Content and Details layouts of the results, remembered | Done |
-| Search: large icons and the other layouts | Planned |
+| Search: the Content, Details and Large icons layouts of the results, remembered | Done |
+| Search: the other layouts | Planned |
 | Drag the folder icon | Done |
 
 ## Context menus (M)
@@ -145,4 +148,6 @@ and to be checked before we call the list complete.
 | This PC: drives with a free space bar | Planned |
 | Status bar: number of items, selection, size | Done |
 | Status bar: Details button | Done |
-| Status bar: Large icons button | Planned |
+| Status bar: Large icons button | Done |
+| Large icons: thumbnails | Planned |
+| Selection box, with Ctrl, Shift and scrolling at the edges | Done |

@@ -10,12 +10,17 @@
 #include "mainwindow.h"
 #include "memoryfiles.h"
 #include "navpane.h"
+#include "options.h"
 #include "results.h"
 #include "search.h"
+#include "selectionbox.h"
+#include "statusbar.h"
 #include "titlebar.h"
+#include <QAccessible>
 #include <QApplication>
 #include <QClipboard>
 #include <QDropEvent>
+#include <QElapsedTimer>
 #include <QHeaderView>
 #include <QLineEdit>
 #include <QListWidget>
@@ -25,6 +30,7 @@
 #include <QPainter>
 #include <QPushButton>
 #include <QScopeGuard>
+#include <QScrollBar>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -103,6 +109,28 @@ class TestMemory : public QObject
         return e->isAccepted();
     }
 
+    static QList<int> chosen(FileList *l)
+    {
+        QList<int> out;
+        for (const QModelIndex &i : l->selectionModel()->selectedRows())
+            out << i.row();
+        std::sort(out.begin(), out.end());
+        return out;
+    }
+    // A drag with the left button, in small steps. It stays pressed.
+    static void dragTo(FileList *l, QPoint from, QPoint to, Qt::KeyboardModifiers keys = {})
+    {
+        QWidget *v = l->viewport();
+        QTest::mousePress(v, Qt::LeftButton, keys, from);
+        for (int i = 1; i <= 8; ++i)
+            moveTo(l, from + (to - from) * i / 8, keys);
+    }
+    static void moveTo(FileList *l, QPoint to, Qt::KeyboardModifiers keys = {})
+    {
+        QMouseEvent e(QEvent::MouseMove, to, l->viewport()->mapToGlobal(to), Qt::NoButton, Qt::LeftButton, keys);
+        QApplication::sendEvent(l->viewport(), &e);
+    }
+
 private Q_SLOTS:
     void initTestCase()
     {
@@ -122,7 +150,7 @@ private Q_SLOTS:
     }
     void cleanup()
     {
-        for (const char *key : {"columns", "resultsColumns", "resultsView", "sort", "pinned"}) // a test that fails keeps the others right
+        for (const char *key : {"columns", "resultsColumns", "resultsView", "view", "titleBar", "sort", "pinned"}) // a test that fails keeps the others right
             QSettings("sexplorer", "sexplorer").remove(QLatin1String(key));
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
         QTRY_COMPARE(m->running, 0); // no task stays
@@ -970,6 +998,337 @@ private Q_SLOTS:
         for (auto it = marks.rbegin(); it != marks.rend(); ++it)
             out.insert(it->first + it->second, "]").insert(it->first, "[");
         QTEST(out, "marked");
+    }
+
+    void largeIcons_data() { searchLooks_data(); }
+    void largeIcons()
+    {
+        QFETCH(bool, dark);
+        const QFont font = QApplication::font();
+        QFont own(QStringList{"Segoe UI", "Selawik", "Open Sans"});
+        own.setPixelSize(12);
+        QApplication::setFont(own);
+        const auto back = qScopeGuard([&] { QApplication::setFont(font); });
+        for (int i = 0; i < 30; ++i)
+            m->put(QString("D:\\Many\\needle %1.txt").arg(i, 2, 10, QChar(u'0')));
+        m->put("D:\\Many\\Sub\\Needle in a name that is much too long for its two lines.txt");
+        auto w = open("D:\\Many", dark);
+        w->resize(1086, 633);
+        QTRY_COMPARE(w->view()->count(), 31);
+        FileList *l = w->view()->list();
+        StatusBar *bar = w->statusBar();
+        // The places of Windows: 1037,609 and 1059,609, 22 x 23.
+        QCOMPARE(QRect(bar->details()->mapTo(w.get(), QPoint()), bar->details()->size()), QRect(1037, 609, 22, 23));
+        QCOMPARE(QRect(bar->largeIcons()->mapTo(w.get(), QPoint()), bar->largeIcons()->size()), QRect(1059, 609, 22, 23));
+        QVERIFY(bar->details()->isChecked() && !bar->largeIcons()->isChecked());
+        QTest::mouseClick(bar->largeIcons(), Qt::LeftButton);
+        QVERIFY(!bar->details()->isChecked() && bar->largeIcons()->isChecked());
+        QVERIFY(w->view()->view() == FolderView::View::LargeIcons);
+        QVERIFY(w->view()->resultsView() == FolderView::View::Content); // the other choice stays
+        QAccessibleInterface *a = QAccessible::queryAccessibleInterface(bar->largeIcons());
+        QCOMPARE(a->text(QAccessible::Name), QString("Large Icons"));
+        QCOMPARE(a->role(), QAccessible::RadioButton);
+        QVERIFY(a->state().checked && !bar->largeIcons()->toolTip().isEmpty());
+
+        // Seven cells of 120 in a row, the first one at 7. The keys follow them.
+        QVERIFY(l->header()->isHidden());
+        QCOMPARE(l->visualRect(l->model()->index(8, 0)), QRect(l->viewport()->width() >= 847 ? 127 : 247, 142, 120, 142));
+        const int n = (l->viewport()->width() - 7) / 120;
+        l->setFocus();
+        l->setCurrentIndex(l->model()->index(0, 0));
+        auto key = [&](Qt::Key k, Qt::KeyboardModifiers mods = {}) { QTest::keyClick(l, k, mods); return l->currentIndex().row(); };
+        QCOMPARE(key(Qt::Key_Left), 0);
+        QCOMPARE(key(Qt::Key_Right), 1);
+        QCOMPARE(key(Qt::Key_Down), 1 + n);
+        QCOMPARE(key(Qt::Key_Up), 1);
+        QCOMPARE(key(Qt::Key_Up), 1);
+        QCOMPARE(key(Qt::Key_Down, Qt::ShiftModifier), 1 + n);
+        QCOMPARE(chosen(l).size(), n + 1); // all files from one to the other
+        QCOMPARE(key(Qt::Key_End), 30);
+        QCOMPARE(chosen(l), QList<int>{30});
+        QVERIFY(l->viewport()->rect().contains(l->visualRect(l->currentIndex())));
+        QCOMPARE(key(Qt::Key_Down), 30);
+        QCOMPARE(key(Qt::Key_Home), 0);
+        QCOMPARE(l->verticalScrollBar()->value(), 0);
+        // Shift+click to a file that is lower and more to the left.
+        QTest::mouseClick(l->viewport(), Qt::LeftButton, {}, l->visualRect(l->model()->index(3, 0)).center());
+        QTest::mouseClick(l->viewport(), Qt::LeftButton, Qt::ShiftModifier, l->visualRect(l->model()->index(n + 1, 0)).center());
+        QCOMPARE(chosen(l).size(), n - 1);
+        QCOMPARE(chosen(l).first(), 3);
+        QTest::mouseClick(l->viewport(), Qt::LeftButton, {}, {3, 60}); // the background
+        QVERIFY(chosen(l).isEmpty());
+        shot(w.get(), dark ? "large-dark" : "large-light");
+        // A double click opens a folder. The view stays.
+        const QPoint sub = l->visualRect(l->model()->index(0, 0)).center();
+        QTest::mouseClick(l->viewport(), Qt::LeftButton, {}, sub);
+        QTest::mouseDClick(l->viewport(), Qt::LeftButton, {}, sub);
+        QTRY_COMPARE(w->view()->url(), u("D:\\Many\\Sub"));
+        QVERIFY(l->look() == FileList::Look::LargeIcons);
+        run(w.get(), "up");
+        QTRY_COMPARE(w->view()->count(), 31);
+
+        // The results: the box of a match, at the place that Windows has it.
+        w->view()->setSearch("needle");
+        QTRY_VERIFY(done(w->view()) && w->view()->count() == 31);
+        QVERIFY(w->view()->list()->isContent());
+        QVERIFY(run(w.get(), "viewLargeIcons"));
+        l = w->view()->list();
+        QTRY_VERIFY(l->names()->markAge >= FileDelegate::MarkHold + FileDelegate::MarkFade);
+        const QImage im = l->viewport()->grab().toImage();
+        near(im.pixelColor(7 + 120 + 40, 104), QColor(0xfffd00)); // the capture: y 194 of the window
+        near(im.pixelColor(7 + 120 + 40, 119), QColor(0xfffd00));
+        near(im.pixelColor(7 + 120 + 25, 112), QColor(0xfffd00)); // and x 378
+        near(im.pixelColor(7 + 120 + 40, 103), QColor(dark ? 0x202020 : 0xffffff));
+        shot(w.get(), dark ? "large-results-dark" : "large-results-light");
+        // The editor is below the picture.
+        l->setCurrentIndex(l->model()->index(1, 0));
+        QVERIFY(run(w.get(), "rename"));
+        QLineEdit *edit = nullptr;
+        QTRY_VERIFY((edit = l->viewport()->findChild<QLineEdit *>()));
+        QTRY_COMPARE(edit->geometry(), QRect(128, 101, 118, 21));
+        QTest::keyClick(edit, Qt::Key_Escape);
+        // Both choices stay.
+        auto later = open("D:\\Many");
+        QVERIFY(later->view()->view() == FolderView::View::LargeIcons);
+        QVERIFY(later->view()->resultsView() == FolderView::View::LargeIcons);
+        QTRY_COMPARE(later->view()->count(), 31);
+        QVERIFY(run(later.get(), "viewDetails"));
+        QVERIFY(!later->view()->list()->header()->isHidden());
+        QCOMPARE(later->view()->list()->visualRect(later->view()->list()->model()->index(2, 0)).y(), 42);
+    }
+    // The places and the pixels of docs/spec.md, for each width.
+    void statusBar_data() { searchLooks_data(); }
+    void statusBar()
+    {
+        QFETCH(bool, dark);
+        auto w = open(Docs, dark);
+        QTRY_COMPARE(w->view()->count(), 4);
+        StatusBar *bar = w->statusBar();
+        for (int width : {500, 1086, 2560}) {
+            w->resize(width, 633);
+            QTRY_COMPARE(w->width(), width);
+            QCOMPARE(bar->width(), width - 2);
+            QCOMPARE(QRect(bar->details()->mapTo(w.get(), QPoint()), bar->details()->size()), QRect(width - 49, 609, 22, 23));
+            QCOMPARE(QRect(bar->largeIcons()->mapTo(w.get(), QPoint()), bar->largeIcons()->size()), QRect(width - 27, 609, 22, 23));
+            QVERIFY(bar->details()->isVisible() && bar->largeIcons()->isVisible());
+            // A long text stops before the buttons.
+            const QStringList real = bar->parts();
+            bar->setParts({"12345 items", QString(600, u'w'), "last"});
+            const auto l = bar->layoutFor(bar->width());
+            QCOMPARE(l.texts.size(), 2);
+            QCOMPARE(l.texts[0].shown, QString("12345 items"));
+            QVERIFY(l.texts[1].shown.endsWith(QChar(0x2026)));
+            QVERIFY(l.texts[1].place.right() < l.details.left() - 9);
+            QVERIFY(l.texts[1].place.left() > l.texts[0].place.right() + 9);
+            shot(w.get(), qPrintable(QString("status-%1-%2").arg(dark ? "dark" : "light").arg(width)));
+            bar->setParts(real);
+        }
+        w->resize(1086, 633);
+        w->showMaximized();
+        QTRY_COMPARE(bar->width(), w->width()); // no border
+        QCOMPARE(bar->largeIcons()->geometry().right(), bar->width() - 5);
+        w->showNormal();
+        w->resize(1086, 633);
+        QTRY_COMPARE(bar->width(), 1084);
+        w->activateWindow();
+        w->view()->setFocus();
+        // Which one is on, and the keys.
+        const QImage im = w->grab().toImage();
+        near(im.pixelColor(1037, 609), QColor(dark ? 0x838383 : 0x26a0da), 0);
+        near(im.pixelColor(1039, 611), QColor(dark ? 0x666666 : 0xcbe8f6), 0);
+        near(im.pixelColor(1059, 609), QColor(dark ? 0x333333 : 0xffffff), 0);
+        near(im.pixelColor(1083, 615), QColor(dark ? 0x333333 : 0xffffff), 0);
+        near(im.pixelColor(1063, 614), QColor(0xa5a5a5), 0); // the picture of the button
+        QTest::mouseClick(bar->largeIcons(), Qt::LeftButton);
+        QVERIFY(!bar->largeIcons()->hasFocus());
+        shot(w.get(), dark ? "status-dark-large" : "status-light-large");
+        bar->details()->setFocus(Qt::TabFocusReason);
+        QTRY_VERIFY(bar->details()->hasFocus());
+        QTest::keyClick(bar->details(), Qt::Key_Space);
+        QVERIFY(w->view()->view() == FolderView::View::Details);
+        for (auto [button, name] : {std::pair{bar->details(), "Details"}, {bar->largeIcons(), "Large Icons"}}) {
+            QAccessibleInterface *a = QAccessible::queryAccessibleInterface(button);
+            QCOMPARE(a->text(QAccessible::Name), QString(name));
+            QCOMPARE(a->role(), QAccessible::RadioButton);
+            QCOMPARE(bool(a->state().checked), button == bar->details());
+            QVERIFY(a->state().focusable);
+        }
+    }
+    void largeIconsAreFast()
+    {
+        const int count = qMax(4000, qEnvironmentVariableIntValue("WINLIKE_MANY"));
+        for (int i = 0; i < count; ++i)
+            m->put(QString("D:\\Many\\file %1.txt").arg(i));
+        m->batch = count;
+        auto w = open("D:\\Many");
+        QTRY_COMPARE_WITH_TIMEOUT(w->view()->count(), count, 60000);
+        FileList *l = w->view()->list();
+        QElapsedTimer t;
+        t.start();
+        QVERIFY(run(w.get(), "viewLargeIcons"));
+        l->viewport()->grab();
+        qInfo("to large icons: %lld ms", t.restart());
+        dragTo(l, {3, 60}, {400, 300});
+        qInfo("8 steps of the box: %lld ms", t.restart());
+        QTest::mouseRelease(l->viewport(), Qt::LeftButton, {}, {400, 300});
+        t.restart();
+        const int before = m->described;
+        l->verticalScrollBar()->setValue(l->verticalScrollBar()->maximum());
+        l->viewport()->grab();
+        qInfo("to the end: %lld ms", t.restart());
+        QVERIFY2(m->described - before < 60, qPrintable(QString::number(m->described - before))); // only what the user sees
+        QVERIFY(l->viewport()->rect().contains(l->visualRect(l->model()->index(count - 1, 0)).center()));
+    }
+    void selectionBoxInDetails()
+    {
+        for (int i = 0; i < 100; ++i)
+            m->put(QString("D:\\Many\\f%1.txt").arg(i, 2, 10, QChar(u'0')));
+        auto w = open("D:\\Many");
+        w->resize(1086, 633);
+        QTRY_COMPARE(w->view()->count(), 100);
+        FileList *l = w->view()->list();
+        const int far = l->header()->length() + 40; // right of all columns
+        auto y = [](int row) { return row * 21 + 10; };
+        dragTo(l, {far, y(5)}, {300, y(2)});
+        QCOMPARE(chosen(l), QList<int>({2, 3, 4, 5})); // before the release
+        QCOMPARE(l->selectionBox(), QRect(QPoint(300, y(2)), QPoint(far, y(5))));
+        const QImage im = l->viewport()->grab().toImage();
+        near(im.pixelColor(far, y(4)), QColor(0x0078d7), 0);
+        near(im.pixelColor(far - 10, y(5)), QColor(0x0078d7), 0);
+        near(im.pixelColor(far - 10, y(4)), QColor(0x153759), 1);
+        shot(w.get(), "box-details");
+        moveTo(l, {far - 5, y(4)}); // it touches no row now
+        QVERIFY(chosen(l).isEmpty());
+        moveTo(l, {300, y(3)});
+        QCOMPARE(chosen(l), QList<int>({3, 4, 5}));
+        QTest::mouseRelease(l->viewport(), Qt::LeftButton, {}, {300, y(3)});
+        QVERIFY(l->selectionBox().isEmpty());
+        QCOMPARE(chosen(l), QList<int>({3, 4, 5}));
+        QCOMPARE(l->currentIndex().row(), 3);
+        // Ctrl changes each file, and Shift adds. A smaller box gives them back.
+        dragTo(l, {far, y(8)}, {300, y(5)}, Qt::ControlModifier);
+        QCOMPARE(chosen(l), QList<int>({3, 4, 6, 7, 8}));
+        moveTo(l, {300, y(8)}, Qt::ControlModifier);
+        QCOMPARE(chosen(l), QList<int>({3, 4, 5, 8}));
+        QTest::mouseRelease(l->viewport(), Qt::LeftButton, Qt::ControlModifier, {300, y(8)});
+        dragTo(l, {far, y(5)}, {300, y(6)}, Qt::ShiftModifier);
+        QCOMPARE(chosen(l), QList<int>({3, 4, 5, 6, 8}));
+        QTest::mouseRelease(l->viewport(), Qt::LeftButton, Qt::ShiftModifier, {300, y(6)});
+        // From the date of a file, and from the space after its name. Not from the name.
+        for (int x : {l->columnViewportPosition(FileTable::Modified) + 20, 200}) {
+            dragTo(l, {x, y(1)}, {x + 30, y(3)});
+            QCOMPARE(chosen(l), QList<int>({1, 2, 3}));
+            QTest::mouseRelease(l->viewport(), Qt::LeftButton, {}, {x + 30, y(3)});
+        }
+        l->clearSelection(); // a press on a selected file keeps the others, until the release
+        dragTo(l, {45, y(1)}, {75, y(3)});
+        QVERIFY(l->selectionBox().isEmpty());
+        QCOMPARE(chosen(l), QList<int>{1});
+        QTest::mouseRelease(l->viewport(), Qt::LeftButton, {}, {75, y(3)});
+        // A click on a date still selects its file.
+        QTest::mouseClick(l->viewport(), Qt::LeftButton, {}, {l->columnViewportPosition(FileTable::Modified) + 20, y(7)});
+        QCOMPARE(chosen(l), QList<int>{7});
+        // Below the window it scrolls, and the box keeps its start.
+        dragTo(l, {far, y(2)}, {300, l->viewport()->height() + 80});
+        QTRY_COMPARE(l->verticalScrollBar()->value(), l->verticalScrollBar()->maximum());
+        QTRY_COMPARE(chosen(l).size(), 98);
+        QCOMPARE(chosen(l).first(), 2);
+        QTest::mouseRelease(l->viewport(), Qt::LeftButton, {}, {300, l->viewport()->height() + 80});
+        const int at = l->verticalScrollBar()->value();
+        QTest::qWait(100);
+        QCOMPARE(l->verticalScrollBar()->value(), at);
+    }
+    void selectionBoxInLargeIcons()
+    {
+        for (int i = 0; i < 40; ++i)
+            m->put(QString("D:\\Many\\f%1.txt").arg(i, 2, 10, QChar(u'0')));
+        auto w = open("D:\\Many");
+        w->resize(1086, 633);
+        QTRY_COMPARE(w->view()->count(), 40);
+        QVERIFY(run(w.get(), "viewLargeIcons"));
+        FileList *l = w->view()->list();
+        const int n = (l->viewport()->width() - 7) / 120;
+        // It starts in the space at the left. It takes two columns of two rows.
+        dragTo(l, {3, 60}, {7 + 120 + 30, 142 + 50});
+        QCOMPARE(chosen(l), QList<int>({0, 1, n, n + 1}));
+        shot(w.get(), "box-large");
+        moveTo(l, {7 + 120, 142 + 1}); // the space between the cells
+        QCOMPARE(chosen(l), QList<int>{0});
+        QTest::mouseRelease(l->viewport(), Qt::LeftButton, {}, {7 + 120, 143});
+        dragTo(l, {3, 60}, {7 + n * 120 - 5, 142 + 50}, Qt::ControlModifier);
+        QCOMPARE(chosen(l).size(), 2 * n - 1);
+        QTest::mouseRelease(l->viewport(), Qt::LeftButton, Qt::ControlModifier, {500, 200});
+        // A drag from a file draws no box.
+        dragTo(l, {60, 60}, {300, 200});
+        QVERIFY(l->selectionBox().isEmpty());
+        QTest::mouseRelease(l->viewport(), Qt::LeftButton, {}, {300, 200});
+    }
+    void toolbarMenuAndOptions()
+    {
+        auto w = open(Docs);
+        QTRY_COMPARE(w->view()->count(), 4);
+        const QStringList standard{"properties", "newFolder"};
+        QCOMPARE(w->titleBar()->buttons(), standard);
+        {
+            QMenu menu;
+            w->titleBar()->fillCustomiseMenu(&menu);
+            QCOMPARE(texts(menu), QString("-|Undo|Delete|Properties|New folder|Rename|-|More commands..."));
+            QCOMPARE(menu.actions().first()->text(), QString("Customise Quick Access Toolbar"));
+            QAccessibleInterface *a = QAccessible::queryAccessibleInterface(&menu)->child(3);
+            QCOMPARE(a->text(QAccessible::Name), QString("Properties"));
+            QVERIFY(a->state().checkable && a->state().checked);
+            QVERIFY(a->text(QAccessible::Accelerator).startsWith("Alt+"));
+            menu.actions().at(5)->trigger();
+            QCOMPARE(w->titleBar()->buttons(), standard + QStringList("rename"));
+        }
+        auto other = open(Docs);
+        QCOMPARE(other->titleBar()->buttons(), standard + QStringList("rename"));
+
+        auto options = [&] {
+            QMenu menu;
+            w->titleBar()->fillCustomiseMenu(&menu);
+            menu.actions().last()->trigger();
+            return w->findChild<OptionsDialog *>();
+        };
+        OptionsDialog *d = options();
+        QVERIFY(d && d->isVisible());
+        auto *page = d->findChild<ToolbarPage *>();
+        if (const QString dir = qEnvironmentVariable("WINLIKE_SHOTS"); !dir.isEmpty())
+            d->grab().save(dir + "/options.png");
+        QCOMPARE(page->all()->count(), w->commands()->ids().size());
+        QCOMPARE(page->ids(), standard + QStringList("rename"));
+        page->all()->setCurrentRow(int(w->commands()->ids().indexOf("sortDate")));
+        QCOMPARE(page->all()->currentItem()->text(), QString("Sort by: Date modified"));
+        page->button("Add")->click();
+        QCOMPARE(page->ids(), QStringList({"properties", "sortDate", "newFolder", "rename"}));
+        QVERIFY(!page->button("Add")->isEnabled()); // one time only
+        page->button("Move Up")->click();
+        QVERIFY(!page->button("Move Up")->isEnabled());
+        page->chosen()->setCurrentRow(3);
+        QVERIFY(!page->button("Move Down")->isEnabled());
+        page->button("Remove")->click();
+        d->reject();
+        QCOMPARE(w->titleBar()->buttons(), standard + QStringList("rename")); // Cancel
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+
+        d = options();
+        page = d->findChild<ToolbarPage *>();
+        page->all()->setCurrentRow(int(w->commands()->ids().indexOf("hidden")));
+        page->button("Add")->click();
+        while (page->chosen()->count() > 1) {
+            page->chosen()->setCurrentRow(0);
+            page->button("Remove")->click();
+        }
+        d->accept();
+        QCOMPARE(w->titleBar()->buttons().size(), 1);
+        QCOMPARE(other->titleBar()->buttons(), w->titleBar()->buttons());
+        QCOMPARE(open(Docs)->titleBar()->buttons(), w->titleBar()->buttons());
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        d = options();
+        page = d->findChild<ToolbarPage *>();
+        page->button("Restore defaults")->click();
+        d->accept();
+        QCOMPARE(w->titleBar()->buttons(), standard);
     }
 
     void searchBothPanes()

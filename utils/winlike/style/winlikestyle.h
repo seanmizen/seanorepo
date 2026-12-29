@@ -1,7 +1,9 @@
-// The "winlike" Qt style: menus as in Windows 10. Breeze draws all the rest.
+// The "winlike" Qt style: menus and the selection box as in Windows 10. Breeze
+// draws all the rest.
 //
 // Each Qt program uses the style of the desktop, so one small plugin gives the
-// same menu to the Explorer, Dolphin and the desktop.
+// same menu to the Explorer, Dolphin and the desktop. The desktop of Plasma draws
+// its selection box with the style too (CE_RubberBand).
 #pragma once
 #include <QProxyStyle>
 #include <QStylePlugin>
@@ -23,6 +25,10 @@ public:
 
 protected:
     bool eventFilter(QObject *o, QEvent *e) override;
+
+private:
+    int m_wheel = 0;       // the part of a wheel move that is less than one step
+    bool m_sending = false; // our own wheel events
 };
 
 class WinlikeStylePlugin : public QStylePlugin

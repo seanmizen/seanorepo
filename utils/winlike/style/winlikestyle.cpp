@@ -1,14 +1,19 @@
 #include "winlikestyle.h"
 #include <KWindowShadow>
-#include <QEvent>
+#include <QApplication>
+#include <QKeyEvent>
 #include <QMenu>
 #include <QPainter>
 #include <QStyleOption>
+#include <QWheelEvent>
 #include <QWindow>
 
 namespace {
 // Measured on Windows 10 at 100% (docs/spec.md, "Context menus").
 constexpr int RowHeight = 22, SeparatorHeight = 7, TextX = 35, AfterText = 79, IconX = 11, PadX = 2, PadY = 4;
+constexpr int ScrollerHeight = 16, WheelStep = 40; // our choice: a wheel notch, 120, moves 3 items
+// Measured on Windows 10: #153759 on #202020 (docs/spec.md, "Selection box").
+const QColor BoxEdge(0x0078d7), BoxFill(0, 102, 204, 85);
 
 struct Colours {
     QColor back, hover, line, text, off, check;
@@ -77,6 +82,59 @@ void drawRow(const QStyleOptionMenuItem *m, QPainter *p)
     p->restore();
 }
 
+// The box that the user draws around files.
+void drawBox(const QRect &r, QPainter *p)
+{
+    p->fillRect(r.adjusted(1, 1, -1, -1), BoxFill);
+    p->fillRect(QRect(r.x(), r.y(), r.width(), 1), BoxEdge);
+    p->fillRect(QRect(r.x(), r.bottom(), r.width(), 1), BoxEdge);
+    p->fillRect(QRect(r.x(), r.y(), 1, r.height()), BoxEdge);
+    p->fillRect(QRect(r.right(), r.y(), 1, r.height()), BoxEdge);
+}
+
+// The arrow at the top or the bottom of a menu that is higher than the screen.
+void drawScroller(const QStyleOptionMenuItem *m, QPainter *p)
+{
+    const Colours c = Colours::of(m);
+    p->fillRect(m->rect, m->state & QStyle::State_Selected ? c.hover : c.back);
+    const bool down = m->state & QStyle::State_DownArrow;
+    const QPoint at = m->rect.center() + QPoint(0, down ? 2 : -1);
+    for (int i = 0; i < 4; ++i) // 7 px wide at its base
+        p->fillRect(at.x() - i, down ? at.y() - i : at.y() + i, 2 * i + 1, 1, c.text);
+}
+
+// A letter goes to the next item that starts with it, but only when no item
+// has it as its underlined letter: then QMenu itself runs that item.
+bool jumpToLetter(QMenu *menu, const QKeyEvent *e)
+{
+    const QString key = e->text();
+    if (key.size() != 1 || !key[0].isLetterOrNumber() || (e->modifiers() & ~(Qt::ShiftModifier | Qt::KeypadModifier)))
+        return false;
+    QList<QAction *> fit;
+    for (QAction *a : menu->actions()) {
+        if (!a->isVisible() || a->isSeparator() || (!a->isEnabled() && !menu->style()->styleHint(QStyle::SH_Menu_AllowActiveAndDisabled, nullptr, menu)))
+            continue;
+        const QKeySequence letter = QKeySequence::mnemonic(a->text());
+        if (!letter.isEmpty() && letter[0].key() == key[0].toUpper().unicode())
+            return false;
+        if (QString(a->text()).remove(QLatin1Char('&')).startsWith(key, Qt::CaseInsensitive))
+            fit.append(a);
+    }
+    if (fit.isEmpty())
+        return false;
+    // The same letter again goes to the next one, and from the last to the first.
+    const QList<QAction *> all = menu->actions();
+    const qsizetype now = all.indexOf(menu->activeAction());
+    QAction *next = fit.first();
+    for (QAction *a : std::as_const(fit))
+        if (all.indexOf(a) > now) {
+            next = a;
+            break;
+        }
+    menu->setActiveAction(next); // and scrolls to it
+    return true;
+}
+
 // Windows gives a menu a small shadow, to the right and below.
 void addShadow(QWidget *menu)
 {
@@ -131,9 +189,26 @@ void WinlikeStyle::unpolish(QWidget *w)
 }
 bool WinlikeStyle::eventFilter(QObject *o, QEvent *e)
 {
-    if (e->type() == QEvent::Show)
-        if (auto *menu = qobject_cast<QMenu *>(o))
-            addShadow(menu);
+    auto *menu = qobject_cast<QMenu *>(o);
+    if (menu && e->type() == QEvent::Show) {
+        m_wheel = 0;
+        addShadow(menu);
+    } else if (menu && e->type() == QEvent::KeyPress) {
+        if (jumpToLetter(menu, static_cast<QKeyEvent *>(e)))
+            return true;
+    } else if (menu && e->type() == QEvent::Wheel && !m_sending) {
+        // QMenu moves one item for each event. That is too slow for a wheel, and
+        // much too fast for a touchpad, which sends many small events.
+        const auto *w = static_cast<QWheelEvent *>(e);
+        m_wheel += w->angleDelta().y();
+        m_sending = true;
+        for (; qAbs(m_wheel) >= WheelStep; m_wheel -= m_wheel > 0 ? WheelStep : -WheelStep) {
+            QWheelEvent one(w->position(), w->globalPosition(), {}, {0, m_wheel > 0 ? WheelStep : -WheelStep}, w->buttons(), w->modifiers(), w->phase(), w->inverted());
+            QApplication::sendEvent(menu, &one);
+        }
+        m_sending = false;
+        return true;
+    }
     return QProxyStyle::eventFilter(o, e);
 }
 int WinlikeStyle::pixelMetric(PixelMetric m, const QStyleOption *o, const QWidget *w) const
@@ -142,6 +217,8 @@ int WinlikeStyle::pixelMetric(PixelMetric m, const QStyleOption *o, const QWidge
     case PM_MenuPanelWidth: return 1;
     case PM_MenuHMargin: return PadX;
     case PM_MenuVMargin: return PadY;
+    case PM_MenuScrollerHeight: return ScrollerHeight;
+    case PM_MenuDesktopFrameWidth: return 0; // a long menu has the height of the screen, and no more
     case PM_SmallIconSize: return qobject_cast<const QMenu *>(w) ? 16 : QProxyStyle::pixelMetric(m, o, w);
     default: return QProxyStyle::pixelMetric(m, o, w);
     }
@@ -151,6 +228,7 @@ int WinlikeStyle::styleHint(StyleHint h, const QStyleOption *o, const QWidget *w
     switch (h) {
     case SH_Menu_SupportsSections: return 1;
     case SH_Menu_Scrollable: return 1;
+    case SH_RubberBand_Mask: return 0; // the box has a fill, not only an edge
     case SH_Menu_SubMenuPopupDelay: return 400; // the default of Windows
     default: return QProxyStyle::styleHint(h, o, w, r);
     }
@@ -173,6 +251,10 @@ void WinlikeStyle::drawControl(ControlElement e, const QStyleOption *o, QPainter
     const auto *m = qstyleoption_cast<const QStyleOptionMenuItem *>(o);
     if (e == CE_MenuItem && m)
         drawRow(m, p);
+    else if (e == CE_MenuScroller && m)
+        drawScroller(m, p);
+    else if (const auto *b = qstyleoption_cast<const QStyleOptionRubberBand *>(o); e == CE_RubberBand && b && b->shape == QRubberBand::Rectangle)
+        drawBox(b->rect, p);
     else if (e == CE_MenuEmptyArea)
         p->fillRect(o->rect, Colours::of(o).back);
     else

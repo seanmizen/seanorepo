@@ -41,6 +41,7 @@ public:
     QString statusText() const;
     void fillMenu(QMenu *menu, bool onFile, bool more);
     QRect detailsButton() const; // in the status bar, for the tests
+    StatusBar *statusBar() const { return m_status; }
     QList<QUrl> pinned() const { return m_pins; }
 
 protected:
@@ -59,6 +60,8 @@ private:
     // Quick access is one list for all windows. These two change it for all.
     void changePins(const QList<QUrl> &urls);
     void setPins(const QList<QUrl> &urls);
+    void changeToolbar(const QStringList &ids); // of all windows
+    void showOptions();
     void saveSort();
     void sortBy(int column, Qt::SortOrder order);
     void showMenu(QPoint global, bool onFile);

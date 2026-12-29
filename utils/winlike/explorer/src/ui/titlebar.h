@@ -7,6 +7,7 @@
 #include <QWidget>
 
 class Commands;
+class QMenu;
 
 class TitleBar : public QWidget
 {
@@ -18,12 +19,15 @@ public:
     void setPalette10(const WindowPalette &p) { m_pal = &p; update(); }
     QStringList buttons() const { return m_ids; }
     void setButtons(const QStringList &ids);
+    static QStringList standardButtons() { return {QStringLiteral("properties"), QStringLiteral("newFolder")}; }
+    void fillCustomiseMenu(QMenu *menu);
     QRect buttonRect(int i) const; // a quick access button
     QRect moreRect() const;        // the arrow that opens the customise menu
     QRect captionRect(int i) const; // 0 minimise, 1 maximise, 2 close
 
 Q_SIGNALS:
-    void buttonsChanged(const QStringList &ids);
+    void buttonsChanged(const QStringList &ids); // by the user
+    void moreCommandsWanted();
 
 protected:
     void paintEvent(QPaintEvent *) override;
