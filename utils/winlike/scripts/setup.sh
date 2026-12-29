@@ -7,7 +7,7 @@
 #        changes nothing.
 #
 # What it does, in this order:
-#   1. KDE Plasma (Wayland), Dolphin, Ghostty, Spectacle, Baloo and FSearch
+#   1. KDE Plasma (Wayland), Dolphin, Ghostty, FeatherPad, Spectacle, Baloo and FSearch
 #   2. British locale, dates and keyboard layout
 #   3. a backup of the KDE config files, before the first change
 #   4. the KDE settings
@@ -40,7 +40,7 @@ STATE="${XDG_STATE_HOME:-$HOME/.local/state}/winlike"
 PACKAGES=(
     kde-plasma-desktop kwin-wayland kwin-common sddm plasma-systemmonitor
     dolphin kde-spectacle ark kio-extras ffmpegthumbs
-    baloo6 fsearch ripgrep
+    baloo6 fsearch ripgrep featherpad
     fonts-open-sans locales wget
 )
 missing=()
@@ -50,8 +50,8 @@ done
 log "Packages: ${#PACKAGES[@]} wanted, ${#missing[@]} missing"
 if [ "${#missing[@]}" -gt 0 ]; then
     sudo apt-get update -q
-    # "konsole-" keeps Konsole out. The desktop recommends it.
-    sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -q "${missing[@]}" konsole-
+    # "konsole-" keeps Konsole out. The desktop recommends it, and KWrite.
+    sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -q "${missing[@]}" konsole- kwrite- kate-
     changed "installed ${missing[*]}"
 fi
 
@@ -76,10 +76,12 @@ if [ "$(dpkg-query -W -f='${db:Status-Status} ${Version}' ghostty 2> /dev/null)"
     rmdir -- "$tmp"
     changed "installed ghostty $GHOSTTY"
 fi
-if [ "$(dpkg-query -W -f='${db:Status-Status}' konsole 2> /dev/null)" = installed ]; then
-    sudo env DEBIAN_FRONTEND=noninteractive apt-get remove -y -q konsole
-    changed "removed konsole"
-fi
+# Ghostty and FeatherPad replace these.
+for p in konsole kwrite kate kate-data; do
+    [ "$(dpkg-query -W -f='${db:Status-Status}' "$p" 2> /dev/null)" = installed ] || continue
+    sudo env DEBIAN_FRONTEND=noninteractive apt-get remove -y -q "$p"
+    changed "removed $p"
+done
 # Ghostty needs OpenGL 4.3. The graphics of a virtual machine can have less, so
 # there the processor draws. A program or a service can start it.
 if systemd-detect-virt --quiet --vm; then
@@ -135,6 +137,11 @@ log "KDE settings"
 setting kxkbrc Layout LayoutList gb
 setting kxkbrc Layout Use true bool
 setting kdeglobals KDE SingleClick false bool
+# Without these, some kinds of text open in Vim.
+for kind in text/plain text/markdown text/csv text/css text/x-log text/x-python text/x-csrc text/x-chdr text/x-c++src text/x-c++hdr \
+    text/x-go text/rust application/json application/xml application/yaml application/toml application/javascript application/x-shellscript; do
+    setting mimeapps.list "Default Applications" "$kind" featherpad.desktop
+done
 # "Open in Terminal" uses this. Its own process, so that it opens in the folder.
 setting kdeglobals General TerminalApplication "ghostty --gtk-single-instance=false"
 setting kdeglobals General TerminalService com.mitchellh.ghostty.desktop
@@ -177,7 +184,9 @@ for theme in winlike-dark winlike-light; do
 done
 background="$(kreadconfig6 --file kdeglobals --group Colors:Window --key BackgroundNormal --default 239,240,241)"
 IFS=, read -r red green blue <<< "$background"
-if [ $((red + green + blue)) -lt 384 ]; then theme=winlike-dark; else theme=winlike-light; fi
+if [ $((red + green + blue)) -lt 384 ]; then theme=winlike-dark dark=true; else theme=winlike-light dark=false; fi
+mkdir -p "$CONFIG/featherpad"
+setting featherpad/fp.conf text darkColorScheme "$dark" # the page of FeatherPad
 setting kwinrc org.kde.kdecoration2 library org.kde.kwin.aurorae
 setting kwinrc org.kde.kdecoration2 theme "__aurorae__svg__$theme"
 # Tiny is the 1 px border of the theme. Larger sizes add more.
