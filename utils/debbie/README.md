@@ -6,6 +6,7 @@ directory; the dates record when work started, **not** which one is live.
 | Directory | What it is |
 |---|---|
 | `2026-09-17/` | **Current, and what production runs** (asus, surface). Installs Debian 13, provisions it, and asserts the result, on metal or in a VM. See its [README](./2026-09-17/README.md). |
+| `scripts/` | Permanent paths to scripts of the current generation, for other tools. See its [README](./scripts/README.md). |
 | `archive/` | Retired generations, one dated folder each. Do not edit. |
 | `archive/2025-12-27/` | A generic rewrite plus the first real QEMU attempt. |
 | `archive/2025-10-08b/` | The generation production ran until September 2026: the first deploy poller, Cloudflare tunnel unit and failover watchdog. |
