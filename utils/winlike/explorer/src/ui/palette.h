@@ -26,7 +26,8 @@ struct Palette {
 // The colours of the window around it.
 struct WindowPalette {
     bool isDark;
-    QColor edge, title, titleText, titleOff, captionHover, separator;
+    QColor edge, edgeOff; // with alpha: the desktop shows through the border
+    QColor title, titleBack, titleText, titleOff, captionHover, separator;
     QColor list, line, name, detail, headerText, headerLine;
     QColor rowHover, rowHoverEdge, rowSelected, rowSelectedEdge;
     QColor nav, scrollTrack, scrollBar, status, statusText, viewOn, viewOnEdge;
@@ -34,7 +35,8 @@ struct WindowPalette {
     static const WindowPalette &dark()
     {
         static const WindowPalette p{true,
-                                     0x333739, Qt::black, 0xffffff, 0xaaaaaa, 0x1a1a1a, 0x4f4f4f,
+                                     QColor(58, 58, 58, 168), QColor(86, 86, 86, 128),
+                                     Qt::black, 0x2b2b2b, 0xffffff, 0xaaaaaa, 0x1a1a1a, 0x4f4f4f,
                                      0x202020, 0x2b2b2b, 0xffffff, 0xdedede, 0xdedede, 0x636363,
                                      0x4d4d4d, 0x4d4d4d, 0x777777, 0x3c3c3c,
                                      0x191919, 0x171717, 0x4d4d4d, 0x333333, 0xffffff, 0x666666, 0x838383};
@@ -43,7 +45,8 @@ struct WindowPalette {
     static const WindowPalette &light()
     {
         static const WindowPalette p{false,
-                                     0xaaaaaa, 0xffffff, Qt::black, 0x999999, 0xe5e5e5, 0xa5a5a5,
+                                     0xffffff, QColor(86, 86, 86, 128),
+                                     0xffffff, 0xffffff, Qt::black, 0x999999, 0xe5e5e5, 0xa5a5a5,
                                      0xffffff, 0xf7f7f7, Qt::black, 0x6d6d6d, 0x4c607a, 0xe5e5e5,
                                      0xe5f3ff, 0xe5f3ff, 0xcce8ff, 0x99d1ff,
                                      0xffffff, 0xf0f0f0, 0xcdcdcd, 0xffffff, 0x1e395b, 0xcbe8f6, 0x26a0da};
