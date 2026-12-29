@@ -105,11 +105,9 @@ MainWindow::MainWindow(Files *files, Theme theme)
     connect(m_row, &AddressRow::navigate, this, [this](const QUrl &u) { view()->open(u); view()->setFocus(); });
     connect(m_row, &AddressRow::step, this, [this](int i) { view()->goToStep(i); });
     connect(m_row, &AddressRow::up, this, [this] { view()->up(); });
-    connect(m_row, &AddressRow::searchChanged, this, [this](const QString &t) {
-        view()->setSearch(t);
-        if (t.isEmpty())
-            view()->setFocus();
-    });
+    // To type or to delete never moves the focus. Only Esc and Enter can.
+    connect(m_row, &AddressRow::searchChanged, this, [this](const QString &t) { view()->setSearch(t); });
+    connect(m_row, &AddressRow::searchLeft, this, [this] { view()->setFocus(); });
     connect(m_row, &AddressRow::searchNow, this, [this] { view()->searchNow(); });
     connect(m_row->bar(), &AddressBar::stop, this, [this] { view()->stopSearch(); });
     connect(m_row->bar(), &AddressBar::refresh, this, [this] { view()->reload(); });

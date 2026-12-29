@@ -56,7 +56,9 @@ void AddressRow::setState(const QUrl &url, const QList<QUrl> &steps, int at)
 
 void AddressRow::setSearch(const QString &text)
 {
-    if (m_search->text() != text) // else the cursor moves while the user types
+    // Not while the user types: the cursor moves, or a first space goes.
+    const bool blank = text.isEmpty() && m_search->hasFocus() && m_search->text().trimmed().isEmpty();
+    if (m_search->text() != text && !blank)
         m_search->setText(text);
 }
 bool AddressRow::eventFilter(QObject *o, QEvent *e)
@@ -64,6 +66,7 @@ bool AddressRow::eventFilter(QObject *o, QEvent *e)
     if (o == m_search && e->type() == QEvent::KeyPress && static_cast<QKeyEvent *>(e)->key() == Qt::Key_Escape) {
         m_search->clear();
         Q_EMIT searchChanged({});
+        Q_EMIT searchLeft();
         return true;
     }
     return QWidget::eventFilter(o, e);

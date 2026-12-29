@@ -30,6 +30,7 @@ Q_SIGNALS:
     void up();
     void searchChanged(const QString &text); // by the user, not by setSearch
     void searchNow();                        // Enter
+    void searchLeft();                       // Esc
 
 protected:
     bool eventFilter(QObject *o, QEvent *e) override;

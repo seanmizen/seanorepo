@@ -274,6 +274,25 @@ private Q_SLOTS:
         QTest::keyClick(w->addressRow()->search(), Qt::Key_Backspace);
         QVERIFY(!w->view()->isSearch());
     }
+    void deleteTheTextKeepsTheFocus()
+    {
+        auto w = open();
+        w->activateWindow();
+        QLineEdit *box = w->addressRow()->search();
+        QTest::mouseClick(box, Qt::LeftButton);
+        QTRY_VERIFY(box->hasFocus());
+        for (bool wait : {false, true}) {
+            QTest::keyClicks(QApplication::focusWidget(), "needle");
+            if (wait)
+                QTRY_VERIFY(done(w->view()));
+            for (int i = 0; i < 6; ++i)
+                QTest::keyClick(QApplication::focusWidget(), Qt::Key_Backspace);
+            QCOMPARE(box->text(), QString());
+            QVERIFY(!w->view()->isSearch());
+            QTest::qWait(300);
+            QCOMPARE(QApplication::focusWidget(), box);
+        }
+    }
     void refreshIsStopDuringASearch()
     {
         for (int d = 0; d < 300; ++d)

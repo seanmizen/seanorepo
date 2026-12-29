@@ -353,6 +353,137 @@ private Q_SLOTS:
         QTRY_COMPARE(w->view()->count(), 0); // and the file in it
     }
 
+    // To type or to delete never moves the focus. The keys go through the
+    // shortcuts of the window, as real keys do.
+    void searchBoxKeepsTheFocus_data()
+    {
+        QTest::addColumn<bool>("running");
+        QTest::newRow("while a search runs") << true;
+        QTest::newRow("after the search") << false;
+    }
+    void searchBoxKeepsTheFocus()
+    {
+        QFETCH(bool, running);
+        for (int i = 0; i < 300; ++i)
+            m->put(Docs + QStringLiteral("\\more\\needle %1.txt").arg(i), "needle");
+        auto w = open(Docs);
+        QTRY_COMPARE(w->view()->count(), 5);
+        w->view()->selectName("b.txt"); // Delete must not reach it
+        w->activateWindow();
+        m->batch = 10;
+        m->delay = running ? 5 : 0;
+        QLineEdit *box = w->addressRow()->search();
+        QTest::mouseClick(box, Qt::LeftButton);
+        QTRY_VERIFY(box->hasFocus());
+        auto type = [&](const QString &t) {
+            QTest::keyClicks(QApplication::focusWidget(), t); // no click
+            QCOMPARE(QApplication::focusWidget(), box);
+            QCOMPARE(box->text(), t);
+            QCOMPARE(box->cursorPosition(), int(t.size()));
+            if (running)
+                QTRY_VERIFY(w->view()->isSearching() && w->view()->count() > 0);
+            else
+                QTRY_VERIFY(done(w->view()));
+            QCOMPARE(w->view()->textPane()->isVisible(), true);
+            QCOMPARE(QApplication::focusWidget(), box); // late rows and the panes
+        };
+        auto key = [&](Qt::Key k, Qt::KeyboardModifiers mod = {}) {
+            QTest::keyClick(QApplication::focusWidget(), k, mod);
+            QCoreApplication::processEvents();
+            QCOMPARE(QApplication::focusWidget(), box);
+        };
+        auto isEmpty = [&] {
+            QCOMPARE(box->text(), QString());
+            QCOMPARE(box->cursorPosition(), 0);
+            QVERIFY(!w->view()->isSearch());
+            QVERIFY(!w->view()->textPane()->isVisible());
+            QTest::qWait(30);
+            QCOMPARE(QApplication::focusWidget(), box);
+        };
+        type("needle");
+        for (int i = 5; i >= 0; --i) {
+            key(Qt::Key_Backspace);
+            QCOMPARE(box->text().size(), i);
+        }
+        isEmpty();
+        key(Qt::Key_Backspace); // in an empty box: not Back, not Delete
+        key(Qt::Key_Delete);
+        isEmpty();
+        type("needle");
+        key(Qt::Key_A, Qt::ControlModifier);
+        key(Qt::Key_Delete);
+        isEmpty();
+        type("needle");
+        key(Qt::Key_A, Qt::ControlModifier);
+        key(Qt::Key_X, Qt::ControlModifier);
+        isEmpty();
+        key(Qt::Key_V, Qt::ControlModifier);
+        QCOMPARE(box->text(), QString("needle"));
+        key(Qt::Key_A, Qt::ControlModifier);
+        key(Qt::Key_Space); // only a space is no search, but it stays in the box
+        QCOMPARE(box->text(), QString(" "));
+        QCOMPARE(box->cursorPosition(), 1);
+        QVERIFY(!w->view()->isSearch());
+        key(Qt::Key_Backspace);
+        type("needle");
+        QCOMPARE(w->view()->url(), u(Docs));
+        QVERIFY(m->has(Docs + "\\b.txt"));
+    }
+    void addressTextKeepsTheFocus()
+    {
+        auto w = open(Docs);
+        QTRY_COMPARE(w->view()->count(), 4);
+        w->activateWindow();
+        AddressBar *bar = w->addressRow()->bar();
+        QLineEdit *box = bar->lineEdit();
+        auto popup = [] { return QApplication::activePopupWidget(); };
+        // The open list gets the keys, and gives them to the text.
+        auto key = [&](Qt::Key k, Qt::KeyboardModifiers mod = {}) {
+            QTest::keyClick(popup() ? popup() : QApplication::focusWidget(), k, mod);
+            QCoreApplication::processEvents();
+            QVERIFY(bar->isEditing());
+            QCOMPARE(QApplication::focusWidget(), box);
+        };
+        auto isEmpty = [&] {
+            QCOMPARE(box->text(), QString());
+            QVERIFY(!popup());
+            QTest::qWait(60); // late suggestions
+            QVERIFY(!popup());
+            QVERIFY(bar->isEditing());
+            QCOMPARE(QApplication::focusWidget(), box);
+        };
+        auto type = [&](const QString &t, bool wait) {
+            for (QChar c : t)
+                QTest::keyClick(popup() ? popup() : QApplication::focusWidget(), c.toLatin1());
+            QCOMPARE(box->text(), t);
+            if (wait)
+                QTRY_VERIFY(popup());
+            QCOMPARE(QApplication::focusWidget(), box);
+        };
+        QVERIFY(run(w.get(), "address"));
+        QTRY_VERIFY(box->hasFocus());
+        key(Qt::Key_Delete); // all is selected, and the list is closed
+        isEmpty();
+        key(Qt::Key_Backspace);
+        isEmpty();
+        for (bool wait : {true, false}) { // the list open, and the list on its way
+            type("C:\\U", wait);
+            for (int i = 0; i < 4; ++i)
+                key(Qt::Key_Backspace);
+            isEmpty();
+            type("C:\\U", wait);
+            key(Qt::Key_A, Qt::ControlModifier);
+            key(Qt::Key_Delete);
+            isEmpty();
+            type("C:\\U", wait);
+            key(Qt::Key_A, Qt::ControlModifier);
+            key(Qt::Key_X, Qt::ControlModifier);
+            isEmpty();
+        }
+        type("D:\\", false);
+        QCOMPARE(w->view()->url(), u(Docs));
+    }
+
     // The rules of task.h, in the middle of a slow list.
     void endsInTheMiddle()
     {
