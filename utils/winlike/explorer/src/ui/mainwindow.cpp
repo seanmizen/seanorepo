@@ -120,6 +120,10 @@ int MainWindow::addView(const QUrl &url)
                 other->setTextPaneHeight(h);
     });
     connect(v, &FolderView::failed, this, &MainWindow::showError);
+    connect(v, &FolderView::stayed, m_nav, [this, v] {
+        if (v == view())
+            m_nav->stay();
+    });
     connect(v, &FolderView::linksWanted, this, &MainWindow::makeLinks);
     v->setPinned(m_pins);
     const QStringList sort = settings().value(SortKey).toString().split(QLatin1Char(':'));

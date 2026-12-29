@@ -358,6 +358,8 @@ void FolderView::arriveAt(const QUrl &input, const QString &select)
     });
     connect(m_look, &Task::done, this, [this, url](Task::End end) {
         if (end != Task::End::Good)
+            Q_EMIT stayed();
+        if (end != Task::End::Good)
             Q_EMIT failed(QStringLiteral("Cannot find '%1'. Check the spelling and try again.").arg(m_files->toText(url)));
     });
 }

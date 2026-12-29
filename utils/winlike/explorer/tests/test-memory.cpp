@@ -417,6 +417,53 @@ private Q_SLOTS:
         QTRY_COMPARE(w->view()->url(), u(Docs + "\\Sub 2"));
         QCOMPARE(n->currentRow(), 1);
     }
+    // One click changes the current row one time, also when the folder is slow.
+    void currentRowDoesNotFlicker()
+    {
+        auto w = open(Docs);
+        QTRY_COMPARE(w->view()->count(), 4);
+        NavPane *n = w->navPane();
+        n->setPinned({u(Docs), u("C:\\Users\\Ann\\Desktop")});
+        QCOMPARE(n->shownNames().mid(0, 6), QStringList({"Quick access", "Documents", "Desktop", "This PC", "Desktop", "Documents"}));
+        struct Look : QObject { // each row that was current at a paint
+            NavPane *n;
+            QList<int> rows;
+            bool eventFilter(QObject *, QEvent *e) override
+            {
+                if (e->type() == QEvent::Paint && (rows.isEmpty() || rows.last() != n->currentRow()))
+                    rows.append(n->currentRow());
+                return false;
+            }
+        } look;
+        look.n = n;
+        n->viewport()->installEventFilter(&look);
+        m->delay = 60;
+        const auto click = [&](int row) { QTest::mouseClick(n->viewport(), Qt::LeftButton, {}, n->rowRect(row).center()); };
+        for (int row : {1, 2, 1, 5, 4, 1}) {
+            look.rows.clear();
+            click(row);
+            QCOMPARE(n->currentRow(), row); // at once
+            QTRY_COMPARE(w->view()->url(), row == 1 || row == 5 ? u(Docs) : u("C:\\Users\\Ann\\Desktop"));
+            QTest::qWait(80);
+            QCOMPARE(look.rows, QList<int>({row}));
+        }
+        // A search in the old folder closes when the new folder opens.
+        w->view()->setSearch("b");
+        look.rows.clear();
+        click(2);
+        QTRY_COMPARE(w->view()->url(), u("C:\\Users\\Ann\\Desktop"));
+        QTest::qWait(80);
+        QCOMPARE(look.rows, QList<int>({2}));
+        // The folder does not open: the row before the click is current again.
+        m->failNext = "No.";
+        click(1);
+        QCOMPARE(n->currentRow(), 1);
+        QMessageBox *box = nullptr;
+        QTRY_VERIFY((box = w->findChild<QMessageBox *>()));
+        box->close();
+        QCOMPARE(n->currentRow(), 2);
+        QCOMPARE(w->view()->url(), u("C:\\Users\\Ann\\Desktop"));
+    }
     void currentRowColours_data()
     {
         QTest::addColumn<bool>("dark");

@@ -229,6 +229,8 @@ different background in light mode (`#f2f2f2`).
 
 The current row is the row that the user clicked. A folder in Quick access has a
 second row in This PC, and that one does not change.
+The clicked row becomes current at once, before its folder is open. If the folder
+does not open, the row before it is current again.
 
 | Current row | Dark: fill, 1 px edge | Light: fill, 1 px edge |
 |---|---|---|
