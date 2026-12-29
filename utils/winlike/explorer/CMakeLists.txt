@@ -24,14 +24,14 @@ target_include_directories(explorer-files PUBLIC src/files)
 target_link_libraries(explorer-files PUBLIC Qt6::Gui)
 
 add_library(explorer-ui STATIC
-  src/ui/addressbar.cpp src/ui/addressrow.cpp src/ui/crumbmenu.cpp src/ui/filelist.cpp src/ui/filetable.cpp
+  src/ui/addressbar.cpp src/ui/addressrow.cpp src/ui/columns.cpp src/ui/crumbmenu.cpp src/ui/draglabel.cpp src/ui/filelist.cpp src/ui/filetable.cpp
   src/ui/folderview.cpp src/ui/glyphs.cpp src/ui/mainwindow.cpp src/ui/navpane.cpp src/ui/results.cpp
   src/ui/search.cpp src/ui/titlebar.cpp src/ui/commands.h)
 target_include_directories(explorer-ui PUBLIC src/ui)
 target_link_libraries(explorer-ui PUBLIC explorer-files Qt6::Widgets)
 
 add_library(explorer-kde STATIC
-  src/kde/jobs.cpp src/kde/kdefiles.cpp src/kde/paths.cpp src/kde/ripgrep.cpp src/kde/shadow.cpp)
+  src/kde/jobs.cpp src/kde/kdefiles.cpp src/kde/links.cpp src/kde/paths.cpp src/kde/ripgrep.cpp src/kde/shadow.cpp)
 target_include_directories(explorer-kde PUBLIC src/kde)
 target_link_libraries(explorer-kde PUBLIC explorer-files
   PRIVATE Qt6::Widgets KF6::KIOCore KF6::KIOGui KF6::KIOWidgets KF6::KIOFileWidgets KF6::WindowSystem)

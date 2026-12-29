@@ -74,6 +74,20 @@ RenameTask::RenameTask(const QList<FileInfo> &files, QWidget *owner)
 }
 void RenameTask::stop() { delete m_dialog; }
 
+PlaceTask::PlaceTask(const QUrl &place, QObject *owner)
+    : Task(owner)
+{
+    QMetaObject::invokeMethod(this, [this, place] {
+        FileInfo f;
+        f.url = f.target = place;
+        f.folder = true;
+        const QPointer<PlaceTask> here(this); // a slot can delete this
+        Q_EMIT found({f});
+        if (here)
+            finish(End::Good);
+    }, Qt::QueuedConnection);
+}
+
 KdeWatch::KdeWatch(const QUrl &folder, QWidget *owner)
     : Watch(owner)
     , m_folder(folder)

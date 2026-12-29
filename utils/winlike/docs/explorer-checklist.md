@@ -43,7 +43,7 @@ and to be checked before we call the list complete.
 
 | Group | Item | Status | Note |
 |---|---|---|---|
-| Clipboard | Pin to Quick access | Planned | |
+| Clipboard | Pin to Quick access | Planned | The command is ready |
 | Clipboard | Copy, Paste, Cut | Done | |
 | Clipboard | Copy path | Done | |
 | Clipboard | Paste shortcut | Planned | Makes a symbolic link |
@@ -79,7 +79,7 @@ and to be checked before we call the list complete.
 | Layout | List, Details, Tiles, Content | Planned | |
 | Current view | Sort by | Done | Context menu now, ribbon later |
 | Current view | Group by | Planned | |
-| Current view | Add columns, Size all columns to fit | Planned | |
+| Current view | Add columns, Size all columns to fit | Planned | The commands are ready |
 | Show/hide | Item check boxes | Planned | |
 | Show/hide | File name extensions | Done | Linux uses the extension too |
 | Show/hide | Hidden items | Done | |
@@ -111,7 +111,9 @@ and to be checked before we call the list complete.
 | Search box: names in this folder and its subfolders, one after the other | Done |
 | Search box: text in files, in a second pane below the names (local folders, with ripgrep) | Done |
 | Search: Stop, Esc, Back, Open file location | Done |
-| Search: the look of the Windows results page | Planned |
+| Search: the Content and Details layouts of the results, remembered | Done |
+| Search: large icons and the other layouts | Planned |
+| Drag the folder icon | Done |
 
 ## Context menus (M)
 
@@ -123,17 +125,24 @@ and to be checked before we call the list complete.
 | File | Send to, Create shortcut | Planned |
 | Folder background | View, Sort by, Refresh, Paste, Undo, New folder, Properties | Done |
 | Folder background | Group by, Paste shortcut, New item | Planned |
-| Column header | Choose columns, size to fit | Planned |
+| Column header | Size to fit, columns, More... | Done |
+| Navigation pane | Expand, Open in new window, Pin, Unpin, Copy, Properties | Done |
+| File | Pin to Quick access, Unpin | Done |
 
 ## File list, navigation pane, status bar
 
 | Item | Status |
 |---|---|
 | Details view: sort, select, rename, sizes in KB | Done |
-| Drag and drop | Planned |
+| Details view: add, remove, move and resize columns, remembered | Done |
+| Columns that need an indexer: Authors, Tags, Title and others | Planned |
+| Drag of a place: makes a link or a pin | Done |
+| Drag and drop of files | Planned |
 | Navigation pane: Quick access, This PC, Network, open and close folders | Done |
-| Navigation pane: pin, unpin, change the order | Planned |
+| Navigation pane: pin, unpin, change the order | Done |
+| Navigation pane: options | Planned |
 | This PC: folders | Done |
 | This PC: drives with a free space bar | Planned |
 | Status bar: number of items, selection, size | Done |
-| Status bar: the two layout buttons | Planned |
+| Status bar: Details button | Done |
+| Status bar: Large icons button | Planned |

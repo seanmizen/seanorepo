@@ -8,5 +8,5 @@ Exec=sexplorer %u
 Icon=sexplorer
 Terminal=false
 Categories=Qt;KDE;System;FileTools;FileManager;
-MimeType=inode/directory;
+MimeType=inode/directory;x-scheme-handler/winlike;
 StartupWMClass=sexplorer

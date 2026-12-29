@@ -3,6 +3,7 @@
 #pragma once
 #include "files.h"
 class KFileItem;
+class QMimeData;
 
 class KdeFiles : public Files
 {
@@ -12,6 +13,7 @@ public:
 
     QList<Crumb> places() const override;
     QList<QUrl> defaultPins() const override;
+    QString shownPath(const QUrl &url) const override;
     QUrl parentOf(const QUrl &url) const override;
     QString nameError(const QString &name) const override;
     Suggestions *suggestions(QObject *owner) override;
@@ -41,6 +43,11 @@ public:
     Task *paste(const QUrl &folder, QWidget *owner) override;
     bool canUndo() const override;
     void undo() override;
+
+    Task *makeLinks(const QList<QUrl> &places, const QUrl &folder, QWidget *owner) override;
+    void drag(const QList<QUrl> &places, const QPixmap &picture, const QPoint &hotSpot, QWidget *source) override;
+    QList<QUrl> draggedPlaces(const QDropEvent &event) const override;
+    static QMimeData *dragData(const QList<QUrl> &places); // what drag() gives to each program
 
     void addShadow(QWidget *window) override;
 

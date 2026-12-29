@@ -1,5 +1,6 @@
 #include "addressbar.h"
 #include "crumbmenu.h"
+#include "draglabel.h"
 #include "filelist.h"
 #include "glyphs.h"
 #include <QAbstractItemView>
@@ -93,6 +94,7 @@ void AddressBar::setPalette10(const Palette &p)
 void AddressBar::setUrl(const QUrl &url)
 {
     m_url = Location::normal(url);
+    m_searching = false;
     m_crumbs = m_files->crumbs(m_url);
     const QString text = m_files->toText(m_url);
     m_history.removeAll(text);
@@ -105,7 +107,21 @@ void AddressBar::setUrl(const QUrl &url)
     layoutCrumbs();
 }
 
-// The last folder has a chevron only if it has subfolders.
+void AddressBar::setSearching(bool on)
+{
+    if (on == m_searching)
+        return;
+    m_searching = on;
+    m_crumbs = m_files->crumbs(m_url);
+    if (on)
+        m_crumbs = {{QStringLiteral("Search Results in %1").arg(m_crumbs.last().name), m_url}};
+    m_menu->hide();
+    m_hot = m_down = {};
+    layoutCrumbs();
+}
+
+// The last folder has a chevron only if it has subfolders. The step of a search
+// always has one.
 void AddressBar::checkSubfolders()
 {
     if (m_checkTask)
@@ -123,6 +139,7 @@ void AddressBar::checkSubfolders()
     });
 }
 
+QRect AddressBar::iconRect() const { return {IconX, 3, 16, 16}; }
 QRect AddressBar::refreshRect() const { return {width() - 1 - RefreshWidth, 1, RefreshWidth, Height - 2}; }
 QRect AddressBar::historyRect() const { return {refreshRect().left() - 1 - HistoryWidth, 1, HistoryWidth, Height - 2}; }
 QRect AddressBar::rootRect() const { return {RootX, 1, ChevronWidth, Height - 2}; }
@@ -136,7 +153,7 @@ void AddressBar::layoutCrumbs()
     QList<int> w(n), c(n);
     for (int i = 0; i < n; ++i) {
         w[i] = PadLeft + fm.horizontalAdvance(m_crumbs[i].name) + PadRight;
-        c[i] = i < n - 1 || m_lastHasSubfolders ? ChevronWidth : 0;
+        c[i] = i < n - 1 || m_lastHasSubfolders || m_searching ? ChevronWidth : 0;
     }
     // If the path is too long, the first folders go into the overflow menu.
     // The last folder always stays.
@@ -183,6 +200,8 @@ AddressBar::Hit AddressBar::hitTest(QPoint p) const
         return {History};
     if (isEditing())
         return {};
+    if (iconRect().contains(p))
+        return {Icon};
     if (rootRect().contains(p))
         return {Root};
     for (int i = m_first; i < m_names.size(); ++i) {
@@ -212,9 +231,9 @@ void AddressBar::paintEvent(QPaintEvent *)
         p.setPen(m_pal.editEdge);
         p.drawRect(r.adjusted(0, 0, -1, -1));
         p.fillRect(historyRect().adjusted(0, 0, -1, 0), m_pal.editButton);
-        Glyphs::folder(p, QRect(IconX + 1, 3, 16, 16));
+        Glyphs::ofPlace(p, iconRect().translated(1, 0), m_url);
     } else {
-        Glyphs::folder(p, QRect(IconX, 3, 16, 16));
+        m_searching ? Glyphs::results(p, iconRect().translated(-1, -1)) : Glyphs::ofPlace(p, iconRect(), m_url);
         const Hit active = m_open.part != None ? m_open : m_down.part != None ? m_down : m_hot;
         const bool pressed = m_open.part != None || m_down.part != None;
 
@@ -278,7 +297,15 @@ void AddressBar::leaveEvent(QEvent *)
 }
 void AddressBar::mouseMoveEvent(QMouseEvent *e)
 {
-    const Hit h = hitTest(e->position().toPoint());
+    const QPoint p = e->position().toPoint();
+    if (m_down.part == Icon && (e->buttons() & Qt::LeftButton)) {
+        if (!m_searching && (p - m_downAt).manhattanLength() >= QApplication::startDragDistance()) {
+            m_down = {};
+            DragLabel::drag(m_files, m_url, this); // can take long. This can be deleted
+        }
+        return;
+    }
+    const Hit h = hitTest(p);
     if (h == m_hot)
         return;
     m_hot = h;
@@ -289,7 +316,8 @@ void AddressBar::mousePressEvent(QMouseEvent *e)
 {
     if (e->button() != Qt::LeftButton)
         return;
-    const Hit h = hitTest(e->position().toPoint());
+    m_downAt = e->position().toPoint();
+    const Hit h = hitTest(m_downAt);
     switch (h.part) {
     case Root:
     case Chevron: openMenu(h); break;
@@ -306,7 +334,11 @@ void AddressBar::mouseReleaseEvent(QMouseEvent *e)
     // As for all buttons: a release on a different part does nothing.
     if (e->button() != Qt::LeftButton || down != hitTest(e->position().toPoint()))
         return;
-    if (down.part == Name)
+    if (down.part == Icon)
+        edit();
+    else if (down.part == Name && m_searching) // the results themselves
+        Q_EMIT refresh();
+    else if (down.part == Name)
         Q_EMIT navigate(m_crumbs[down.i].url);
     else if (down.part == Refresh)
         m_busy ? Q_EMIT stop() : Q_EMIT refresh();

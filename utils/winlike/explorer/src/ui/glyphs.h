@@ -6,6 +6,7 @@
 #include <QRect>
 class QPainter;
 class QString;
+class QUrl;
 
 namespace Glyphs {
 void chevronRight(QPainter &p, QPointF c, const QColor &col);
@@ -14,7 +15,7 @@ void chevronDownLarge(QPainter &p, QPointF c, const QColor &col);
 void overflow(QPainter &p, QPointF c, const QColor &col);
 void arrowBack(QPainter &p, QPointF c, const QColor &col, bool forward);
 void arrowUp(QPainter &p, QPointF c, const QColor &col);
-void cross(QPainter &p, QPointF c, const QColor &col);
+void cross(QPainter &p, QPointF c, const QColor &col, double width = 1.6);
 void refresh(QPainter &p, QPointF c, const QColor &col);
 // 16 x 16 at r. Icon themes draw this size in one dark colour, which a dark
 // bar hides. Thus we draw our own.
@@ -23,5 +24,15 @@ void folder(QPainter &p, const QRect &r);
 void place(QPainter &p, const QRect &r, int which);
 // The symbol of a command (commands.h). 16 x 16 at r.
 void command(QPainter &p, const QRect &r, const QString &id, const QColor &col);
+// The symbol of a pinned folder. 11 x 10, from this point.
+void pin(QPainter &p, QPoint at);
+// The symbol of the search results. 16 x 16 at r.
+void results(QPainter &p, const QRect &r);
+// The arrow of a link, in the label of a drag. 8 x 11 at the point.
+void linkArrow(QPainter &p, QPoint at);
+// The Details button of the status bar. 16 x 13, from this point.
+void details(QPainter &p, QPoint at);
+// The symbol of a place: a virtual place has its own, and all others are folders.
+void ofPlace(QPainter &p, const QRect &r, const QUrl &place);
 void magnifier(QPainter &p, QPointF c, const QColor &col);
 }

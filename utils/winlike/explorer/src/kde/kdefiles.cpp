@@ -1,5 +1,6 @@
 #include "kdefiles.h"
 #include "jobs.h"
+#include "links.h"
 #include <KFileItem>
 #include <KFileItemActions>
 #include <KFileItemListProperties>
@@ -36,6 +37,8 @@ FileInfo infoOf(const KFileItem &item)
     f.target = item.targetUrl();
     f.size = item.size();
     f.modified = item.time(KFileItem::ModificationTime);
+    f.created = item.time(KFileItem::CreationTime);
+    f.accessed = item.time(KFileItem::AccessTime);
     f.own = QVariant::fromValue(item);
     return f;
 }
@@ -90,10 +93,18 @@ void KdeFiles::describe(FileInfo &file) const
     const KFileItem item = itemOf(file);
     file.type = item.mimeComment();
     file.icon = QIcon::fromTheme(item.iconName(), QIcon::fromTheme(QStringLiteral("text-x-generic")));
+    file.owner = item.user();
+    file.linkTo = item.linkDest();
+    file.attributes.clear();
+    for (const auto &[has, letter] : {std::pair{!item.isWritable(), u'R'}, {file.hidden, u'H'}, {file.folder, u'D'}, {file.link, u'L'}})
+        if (has)
+            file.attributes += QChar(letter);
 }
 
 Task *KdeFiles::open(const FileInfo &file, QWidget *owner)
 {
+    if (const QUrl place = placeInLink(file.url); !place.isEmpty())
+        return new PlaceTask(place, owner);
     auto *job = file.own.isValid() ? new KIO::OpenUrlJob(itemOf(file).targetUrl(), itemOf(file).mimetype()) : new KIO::OpenUrlJob(file.url);
     // The delegate asks which program to use. The task gives the errors.
     job->setUiDelegate(KIO::createDefaultJobUiDelegate(KJobUiDelegate::Flags{}, owner->window()));

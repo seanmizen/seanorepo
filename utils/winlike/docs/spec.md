@@ -219,12 +219,110 @@ different background in light mode (`#f2f2f2`).
 | Name, descending | Folders last |
 | Type, descending | Folders first |
 
+## Navigation pane
+
+| Part | Value |
+|---|---|
+| Row | 24 high, 8 more between two groups |
+| Pin symbol of a pinned folder | 11 x 10, 14 px from the right edge, `#95a0a6` |
+| Row, hover | dark `#4d4d4d`, light `#e5f3ff` |
+
+The current row is the row that the user clicked. A folder in Quick access has a
+second row in This PC, and that one does not change.
+
+| Current row | Dark: fill, 1 px edge | Light: fill, 1 px edge |
+|---|---|---|
+| Focus in the pane | `#626262`, `#383838` | `#cde8ff`, none |
+| Focus in the pane, pointer on the row | `#777777`, `#383838` | `#cce8ff`, `#99d1ff` |
+| Focus in the files | `#333333`, `#1d1d1d` | `#d9d9d9`, none |
+
+Ours: with the focus in the files, the pointer on the row gives the second line
+of the table. Without a click, the row in This PC is the current one.
+
+## Drag of a place
+
+| Drag | To | Label | Result |
+|---|---|---|---|
+| Folder icon of the address bar | "Quick access", or between two pinned rows | "Pin to Quick access" | Pin |
+| The same | A folder, or the empty part of the files | "Create link in Alpha" | Link |
+| "Quick access" | A folder, or the empty part of the files | "Create link in Alpha" | Link |
+| Pinned folder | Between two pinned rows | "Pin to Quick access" | Moves the pin |
+
+| Part | Value |
+|---|---|
+| Picture | 104 x 104, and a shadow of 4 px at the right and the bottom. The pointer is at 52, 93 |
+| Fill of the picture | 35% opaque: `#ddf1fc` at the top, `#c9ebfc`, `#ade0fa` at the bottom |
+| Edges of the picture | `#99ddfc`, then `#d2eefc`, 1 px each, 35% opaque |
+| Icon in the picture | 96 x 96, 75% opaque |
+| Label | 20 high, 11 px right of the pointer and 13 below it. White, edge `#767676` |
+| Text of the label | Starts at x 20. `#0033cc`, and the name of the folder `#000066` |
+| Insert line | Black, 2 px, from x 33 to 6 px before the scroll bar. Its ends are 6 px high |
+| Target row | The colours of a current row with the focus, or of a selected file |
+
+Ours: the part of a pinned row that means "between two rows" is 6 px at each
+edge. The label is a part of the window, so it stays in the window. A link to a
+folder is a symbolic link, "Alpha - Shortcut". A link to Quick access is a link
+file of the desktop.
+
+## Columns
+
+The menu of the header has Size Column to Fit, Size All Columns to Fit, the
+columns, and More... "Choose Details" is 341 x 450 with its title bar.
+
+We have these columns: Name, Date modified, Type, Size, Attributes, Date
+accessed, Date created, File extension, Folder, Folder path, Link target and
+Owner. Windows has about 300. In the menu, we leave out Authors, Tags and Title.
+Files on Linux do not give them without an indexer.
+
+Ours: all folders share one set of columns and one sort order. Windows keeps them
+for each folder.
+
 ## Search
 
-**This differs from Windows on purpose (Sean, 2026-12-29).** Windows shows one
-list. We show two: names above, text in files below. Each pane has the full
-width, so all the columns stay visible. The lower pane has no equivalent in
-Windows 10, so it uses the measured numbers of the Details view.
+The results have their own layout, which is remembered. It is the Content view
+until the user chooses Details. The layout of the folders does not change. x
+counts from the left of the list, which is 859 px wide in the captures. y counts
+from the top of a row.
+
+| Content view | Value |
+|---|---|
+| Row | 48 high, the first one 7 px below the address row |
+| Line between rows | y 47, `#dcdcdc`, from x 19 to 10 px before the right edge. None after the last row |
+| Icon | 48, 8. 32 x 32 |
+| Name | Text at x 87, 15 px font, base line y 20 |
+| "Date modified:" and the date | x 87, base line y 38 |
+| Path of the folder | x 387, base line y 21 |
+| "Size:" and the size | x 561, base line y 21 |
+| Labels | dark `#dedede`, light `#6d6d6d`. The values have the colour of the name |
+| Row, hover or selected | From x 15 to the right edge, 49 high: it starts on the line above. Colours of the Details view |
+| That line in the highlight | selected: dark `#adadad`, light `#84bcea`. Hover: dark `#4d4d4d`, light `#c6d4e0` |
+
+| Details view of the results | Value |
+|---|---|
+| Columns | Name 161, Date modified 144, Type 120, Size 80, Folder 120 |
+| Folder | The name, then the folder above it: "Beta (D:\Alpha)" |
+
+| Match in a name | Dark: fill, edge | Light: fill, edge |
+|---|---|---|
+| First 2.0 s | `#a68c0d`, `#ffab00` | `#ffe566`, `#ffab00` |
+| Start of the fade, 1.5 s, linear | `#bca409`, `#ffaf00` | `#ffe74c`, `#ffaf00` |
+| After the fade | `#636316`, `#fffd00` | `#ffffb2`, `#fffd00` |
+
+The box is 21 high in the Content view and 16 high in the Details view. After the
+fade, its fill is yellow, 30% opaque.
+
+| Part | Value |
+|---|---|
+| Address bar | One step: "Search Results in Alpha", with its own icon |
+| Search box with text | A cross in place of the magnifier: dark `#9a9a9a`, light `#707070` |
+| Nothing found | "No items match your search.", in the middle, dark `#ffffff`, light `#6d6d6d` |
+| Results after the last key | About 0.65 s. Ours starts the search after 0.25 s |
+| Esc | One time closes the search |
+| Back, then Forward | Closes the search, then opens it again. In ours, Forward does not open it again |
+
+**The text pane differs from Windows on purpose.** It is below the names, and
+shows the text in the files. Windows 10 has no such pane, so it uses the measured
+numbers of the Details view.
 
 | Part of ours | Value | From |
 | --- | --- | --- |
@@ -232,22 +330,18 @@ Windows 10, so it uses the measured numbers of the Details view.
 | Title of the text pane | 25 px high, colour of the column header | Details view |
 | Divider | 1 px, colour of the navigation divider | Navigation pane |
 | Text pane, first height | 200 px | Our choice |
-| Name results | Details view with one more column, Folder (240 px) | Our choice |
+| Path and size in a list of another width | They move with the width | Our choice |
+| Order of the results | By name | Our choice |
+| Click on the step in the address bar | Searches again | Our choice |
 
 ## Not measured yet
 
-These parts of the search are not captured. `measure/capture-explorer.ps1
--Part search` captures them. Until then, our version is the nearest measured
-value or our choice:
+Until we measure these, our version is the nearest measured value or our choice:
 
-- The search results page: its row layout, its columns, and the highlight of the
-  found text.
-- The text while it works ("Working on it...") and when it finds nothing ("No
-  items match your search."), and the position of both.
-- The window title and the address row during a search.
-- The time before a search starts (we wait 250 ms).
-- Esc, Back and Forward during a search. In ours, Esc and Back close the search,
-  and Forward does not open it again.
+- The text while a search works ("Working on it...").
+- The position of "This folder is empty.".
+- The pointer on the cross of the search box.
+- The Content view with a different width.
 - The Stop symbol in place of Refresh.
 - The preview pane and the details pane: width, colours, and text when no file is
   selected.

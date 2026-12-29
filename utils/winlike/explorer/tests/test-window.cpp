@@ -366,6 +366,40 @@ private Q_SLOTS:
         QTRY_COMPARE(w->view()->url(), u(m_dir + "/Sub 10"));
     }
 
+    // The drops of a place, on real files.
+    void dropsMakeRealLinksAndPins()
+    {
+        auto w = open(m_dir);
+        QTRY_COMPARE(w->view()->count(), 4);
+        auto drop = [](QWidget *to, QPoint at, const QUrl &place) {
+            const std::unique_ptr<QMimeData> data(KdeFiles::dragData({place}));
+            QDragEnterEvent enter(at, Qt::CopyAction, data.get(), Qt::LeftButton, {});
+            QApplication::sendEvent(to, &enter);
+            QDropEvent e(QPointF(at), Qt::CopyAction, data.get(), Qt::LeftButton, {});
+            QApplication::sendEvent(to, &e);
+        };
+        QWidget *files = w->view()->list()->viewport();
+        drop(files, {files->width() - 20, files->height() - 20}, u(m_dir + "/Sub 2"));
+        QTRY_COMPARE(QFileInfo(m_dir + "/Sub 2 - Shortcut").symLinkTarget(), m_dir + "/Sub 2");
+        QTRY_COMPARE(w->view()->count(), 5); // the folder shows it
+        drop(files, {files->width() - 20, files->height() - 20}, Location::quickAccess());
+        QTRY_COMPARE(w->view()->count(), 6);
+        w->view()->selectName("Quick access - Shortcut.desktop");
+        QVERIFY(run(w.get(), "open"));
+        QTRY_COMPARE(w->view()->url(), Location::quickAccess());
+
+        NavPane *n = w->navPane();
+        const QList<QUrl> before = w->pinned();
+        drop(n->viewport(), {90, n->rowRect(1).y()}, u(m_dir));
+        QCOMPARE(w->pinned(), QList<QUrl>{u(m_dir)} + before);
+        QCOMPARE(open(m_dir)->pinned(), w->pinned());
+        n->pinsChanged(before);
+        // The time of birth is a column that this system can fill.
+        w->view()->open(u(m_dir));
+        QTRY_COMPARE(w->view()->count(), 6);
+        QVERIFY(!w->view()->list()->model()->index(0, FileTable::Created).data().toString().isEmpty());
+    }
+
     // The numbers of docs/spec.md. The ribbon is not there yet, so y values
     // below the title bar are 116 less than in the spec.
     void pixels()

@@ -1,7 +1,9 @@
 // The user interface without KDE, on files in memory with the paths of Windows.
 #include "addressbar.h"
 #include "addressrow.h"
+#include "columns.h"
 #include "crumbmenu.h"
+#include "draglabel.h"
 #include "filelist.h"
 #include "filetable.h"
 #include "folderview.h"
@@ -13,9 +15,16 @@
 #include "titlebar.h"
 #include <QApplication>
 #include <QClipboard>
+#include <QDropEvent>
+#include <QHeaderView>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QMenu>
 #include <QMessageBox>
+#include <QMimeData>
+#include <QPainter>
+#include <QPushButton>
+#include <QScopeGuard>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -29,9 +38,9 @@ class TestMemory : public QObject
     QTemporaryDir m_settings;
     std::unique_ptr<MemoryFiles> m;
     static QUrl u(const QString &p) { return MemoryFiles::u(p); }
-    std::unique_ptr<MainWindow> open(const QString &path)
+    std::unique_ptr<MainWindow> open(const QString &path, bool dark = true)
     {
-        auto w = std::make_unique<MainWindow>(m.get(), MainWindow::Theme::Dark);
+        auto w = std::make_unique<MainWindow>(m.get(), dark ? MainWindow::Theme::Dark : MainWindow::Theme::Light);
         w->addView(u(path));
         w->show();
         return w;
@@ -52,6 +61,47 @@ class TestMemory : public QObject
     }
     static bool run(MainWindow *w, const char *id) { return w->commands()->run(QString::fromLatin1(id)); }
     static bool done(FolderView *v) { return v->isSearch() && !v->isSearching(); }
+    static QString texts(const QMenu &menu)
+    {
+        QStringList out;
+        for (QAction *x : menu.actions())
+            out << (x->isSeparator() ? QStringLiteral("-") : x->text());
+        return out.join(u'|');
+    }
+    static void near(const QColor &got, const QColor &want, int by = 3)
+    {
+        const int d = qMax(qAbs(got.red() - want.red()), qMax(qAbs(got.green() - want.green()), qAbs(got.blue() - want.blue())));
+        QVERIFY2(d <= by, qPrintable(got.name() + " is not " + want.name()));
+    }
+    // Takes a picture. Only the border can let the desktop through.
+    static void shot(QWidget *w, const char *name)
+    {
+        const QImage im = w->grab().toImage();
+        for (int x = 1; x < im.width() - 1; ++x)
+            for (int y = 1; y < im.height() - 1; ++y)
+                if (im.pixelColor(x, y).alpha() != 255)
+                    QFAIL(qPrintable(QString("%1: the desktop shows at %2,%3").arg(QString::fromLatin1(name)).arg(x).arg(y)));
+        if (const QString d = qEnvironmentVariable("WINLIKE_SHOTS"); !d.isEmpty())
+            im.save(d + u'/' + QString::fromLatin1(name) + ".png");
+    }
+    // A step of a drag, as the system sends it. True if the widget takes it.
+    static bool send(QWidget *to, QEvent::Type type, QPoint at, const QList<QUrl> &places)
+    {
+        const std::unique_ptr<QMimeData> data(MemoryFiles::dragData(places));
+        const Qt::DropActions all = Qt::CopyAction | Qt::LinkAction;
+        std::unique_ptr<QDropEvent> e;
+        if (type == QEvent::DragEnter)
+            e = std::make_unique<QDragEnterEvent>(at, all, data.get(), Qt::LeftButton, Qt::NoModifier);
+        else if (type == QEvent::DragMove)
+            e = std::make_unique<QDragMoveEvent>(at, all, data.get(), Qt::LeftButton, Qt::NoModifier);
+        else
+            e = std::make_unique<QDropEvent>(QPointF(at), all, data.get(), Qt::LeftButton, Qt::NoModifier);
+        if (type == QEvent::Drop) // Qt gives a drop only to the widget that the drag entered
+            send(to, QEvent::DragEnter, at, places);
+        e->ignore();
+        QApplication::sendEvent(to, e.get());
+        return e->isAccepted();
+    }
 
 private Q_SLOTS:
     void initTestCase()
@@ -72,6 +122,8 @@ private Q_SLOTS:
     }
     void cleanup()
     {
+        for (const char *key : {"columns", "resultsColumns", "resultsView", "sort", "pinned"}) // a test that fails keeps the others right
+            QSettings("sexplorer", "sexplorer").remove(QLatin1String(key));
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
         QTRY_COMPARE(m->running, 0); // no task stays
     }
@@ -297,12 +349,6 @@ private Q_SLOTS:
     {
         auto w = open(Docs);
         QTRY_COMPARE(w->view()->count(), 4);
-        auto texts = [&](QMenu &menu) {
-            QStringList out;
-            for (QAction *x : menu.actions())
-                out << (x->isSeparator() ? QStringLiteral("-") : x->text());
-            return out.join(u'|');
-        };
         w->view()->selectName("b.txt");
         QMenu file(w.get()), folder(w.get());
         w->fillMenu(&file, true, true);
@@ -311,7 +357,619 @@ private Q_SLOTS:
         QCOMPARE(m->calls.last(), "compress " + Docs + "\\b.txt");
         w->view()->selectName("Sub 2");
         w->fillMenu(&folder, true, false);
-        QCOMPARE(texts(folder), QString("Open|Open in new window|-|Compress|-|Cut|Copy|-|Delete|Rename|-|Properties"));
+        QCOMPARE(texts(folder), QString("Open|Open in new window|Pin to Quick access|-|Compress|-|Cut|Copy|-|Delete|Rename|-|Properties"));
+    }
+
+    // The rows of the navigation pane, and the state of each.
+    void currentRowIsTheClickedRow()
+    {
+        auto w = open(Docs);
+        QTRY_COMPARE(w->view()->count(), 4);
+        w->activateWindow();
+        NavPane *n = w->navPane();
+        n->setPinned({u(Docs)});
+        QCOMPARE(n->shownNames().mid(0, 5), QStringList({"Quick access", "Documents", "This PC", "Desktop", "Documents"}));
+        QCOMPARE(n->currentRow(), 4); // no click: the row of the tree
+        for (int row : {1, 4, 0, 2, 1}) {
+            QTest::mouseClick(n->viewport(), Qt::LeftButton, {}, n->rowRect(row).center());
+            const QUrl url = row == 0 ? Location::quickAccess() : row == 2 ? Location::thisPc() : u(Docs);
+            QTRY_COMPARE(w->view()->url(), url);
+            QCOMPARE(n->currentRow(), row);
+        }
+        w->view()->open(u("D:\\")); // from another place
+        QTRY_COMPARE(w->view()->url(), u("D:\\"));
+        QCOMPARE(n->shownNames().at(n->currentRow()), QString("Data (D:)"));
+        QVERIFY(run(w.get(), "back"));
+        QTRY_COMPARE(w->view()->url(), u(Docs));
+        QCOMPARE(n->currentRow(), 1);
+        n->setPinned({}); // the clicked row goes
+        QCOMPARE(n->shownNames().at(n->currentRow()), QString("Documents"));
+        n->setPinned({u(Docs + "\\Sub 2")}); // a folder that only Quick access shows
+        w->view()->open(u(Docs + "\\Sub 2"));
+        QTRY_COMPARE(w->view()->url(), u(Docs + "\\Sub 2"));
+        QCOMPARE(n->currentRow(), 1);
+    }
+    void currentRowColours_data()
+    {
+        QTest::addColumn<bool>("dark");
+        QTest::addColumn<QStringList>("colours"); // fill and edge: focus here, pointer on it, focus in the files
+        QTest::newRow("dark") << true << QStringList{"#626262", "#383838", "#777777", "#383838", "#333333", "#1d1d1d"};
+        QTest::newRow("light") << false << QStringList{"#cde8ff", "#cde8ff", "#cce8ff", "#99d1ff", "#d9d9d9", "#d9d9d9"};
+    }
+    void currentRowColours()
+    {
+        QFETCH(bool, dark);
+        QFETCH(QStringList, colours);
+        auto w = open(Docs, dark);
+        QTRY_COMPARE(w->view()->count(), 4);
+        w->activateWindow();
+        NavPane *n = w->navPane();
+        n->setPinned({u(Docs)});
+        QTest::mouseClick(n->viewport(), Qt::LeftButton, {}, n->rowRect(1).center());
+        QTRY_COMPARE(w->view()->count(), 4);
+        QTRY_VERIFY(n->hasFocus());
+        QStringList got;
+        auto read = [&] {
+            const QImage im = n->viewport()->grab().toImage();
+            const QRect r = n->rowRect(1);
+            got << im.pixelColor(r.x() + 3, r.y() + 3).name() << im.pixelColor(r.x(), r.y() + 5).name();
+            QCOMPARE(im.pixelColor(r.right(), r.y() + 5).name(), got.last());
+            QCOMPARE(im.pixelColor(r.x() + 5, r.y()).name(), got.last());
+            QCOMPARE(im.pixelColor(r.x() + 5, r.bottom()).name(), got.last());
+        };
+        const QPoint away = n->rowRect(4).center();
+        QTest::mouseMove(n->viewport(), away);
+        read();
+        QTest::mouseMove(n->viewport(), n->rowRect(1).center());
+        read();
+        QTest::mouseMove(n->viewport(), away);
+        w->view()->setFocus();
+        QTRY_VERIFY(w->view()->list()->hasFocus());
+        read();
+        QCOMPARE(got, colours);
+        shot(w.get(), dark ? "nav-dark" : "nav-light");
+    }
+    void keysInTheNavigationPane()
+    {
+        auto w = open(Docs);
+        QTRY_COMPARE(w->view()->count(), 4);
+        w->activateWindow();
+        NavPane *n = w->navPane();
+        n->setPinned({u(Docs)});
+        QTest::mouseClick(n->viewport(), Qt::LeftButton, {}, n->rowRect(0).center());
+        QTRY_VERIFY(n->hasFocus());
+        QTest::keyClick(n, Qt::Key_Down);
+        QTRY_COMPARE(w->view()->url(), u(Docs));
+        QCOMPARE(n->currentRow(), 1);
+        QTest::keyClick(n, Qt::Key_Right);
+        QTRY_COMPARE(n->shownNames().mid(1, 3), QStringList({"Documents", "Sub 2", "Sub 10"}));
+        QTest::keyClick(n, Qt::Key_Left);
+        QCOMPARE(n->shownNames().at(2), QString("This PC"));
+        QTest::keyClick(n, Qt::Key_Left);
+        QTRY_COMPARE(w->view()->url(), Location::quickAccess());
+        QVERIFY(n->hasFocus());
+    }
+    void quickAccessIsAPlace()
+    {
+        auto w = open(Docs);
+        QTRY_COMPARE(w->view()->count(), 4);
+        w->view()->open(Location::quickAccess());
+        QCOMPARE(w->windowTitle(), QString("Quick access"));
+        QCOMPARE(w->view()->count(), int(w->pinned().size()));
+        QVERIFY(!w->commands()->isEnabled("up"));
+        QCOMPARE(m->toText(Location::quickAccess()), QString("Quick access"));
+        QCOMPARE(m->fromText("quick access", {}), Location::quickAccess());
+        QCOMPARE(m->fromText(Location::quickAccess().toString(), u(Docs)), Location::quickAccess()); // what a link holds
+    }
+
+    void pinsFromMenusStay()
+    {
+        const QUrl sub = u(Docs + "\\Sub 2");
+        {
+            auto w = open(Docs), other = open(Docs);
+            QTRY_COMPARE(w->view()->count(), 4);
+            const QList<QUrl> first = w->pinned();
+            w->view()->selectName("Sub 2");
+            QVERIFY(!w->commands()->isEnabled("unpin"));
+            QVERIFY(run(w.get(), "pin"));
+            QCOMPARE(w->pinned(), first + QList<QUrl>{sub});
+            QCOMPARE(other->navPane()->pinned(), w->pinned()); // each window shows it
+            QVERIFY(!w->commands()->isEnabled("pin"));
+            w->view()->selectName("b.txt");
+            QVERIFY(!w->commands()->isEnabled("pin")); // a file
+        }
+        {
+            auto w = open(Docs);
+            QTRY_COMPARE(w->view()->count(), 4);
+            NavPane *n = w->navPane();
+            QCOMPARE(n->pinned().last(), sub);
+            const int row = int(n->pinned().size());
+            QMenu quick, pin, disk;
+            n->fillMenu(&quick, 0);
+            QCOMPARE(texts(quick), QString("Collapse|-|Pin current folder to Quick access|Open in new window"));
+            n->fillMenu(&pin, row);
+            QCOMPARE(texts(pin), QString("Expand|-|Open in new window|Unpin from Quick access|-|Copy|-|Properties"));
+            pin.actions().at(3)->trigger();
+            QVERIFY(!w->pinned().contains(sub));
+            pin.actions().last()->trigger(); // Properties
+            QTRY_COMPARE(m->calls.last(), "properties " + Docs + "\\Sub 2");
+            pin.actions().at(5)->trigger();
+            QTRY_VERIFY(m->clipboardHasFiles());
+            n->fillMenu(&disk, int(n->shownNames().indexOf("Local Disk (C:)")));
+            QCOMPARE(texts(disk), QString("Expand|-|Open in new window|Pin to Quick access|-|Copy|-|Properties"));
+            w->view()->open(sub);
+            QTRY_COMPARE(w->view()->url(), sub);
+            QVERIFY(!quick.actions().at(2)->isEnabled()); // it was a pinned folder
+            QMenu again;
+            n->fillMenu(&again, 0);
+            again.actions().at(2)->trigger();
+            QCOMPARE(w->pinned().last(), sub);
+            w->navPane()->pinsChanged({});
+        }
+        auto w = open(Docs);
+        QCOMPARE(w->pinned(), QList<QUrl>()); // the user removed all: they do not come back
+    }
+
+    // What each drag starts, and what each target does with it.
+    void dragsStart()
+    {
+        auto w = open(Docs);
+        QTRY_COMPARE(w->view()->count(), 4);
+        NavPane *n = w->navPane();
+        n->setPinned({u(Docs)});
+        auto pull = [](QWidget *from, QPoint at) {
+            QTest::mousePress(from, Qt::LeftButton, {}, at);
+            for (int i : {1, 15, 30}) {
+                QMouseEvent e(QEvent::MouseMove, QPointF(at + QPoint(i, 0)), from->mapToGlobal(QPointF(at + QPoint(i, 0))), Qt::NoButton, Qt::LeftButton, {});
+                QApplication::sendEvent(from, &e);
+            }
+            QTest::mouseRelease(from, Qt::LeftButton, {}, at + QPoint(30, 0));
+        };
+        m->calls.clear();
+        AddressBar *bar = w->addressRow()->bar();
+        pull(bar, bar->iconRect().center());
+        pull(n->viewport(), n->rowRect(0).center());
+        pull(n->viewport(), n->rowRect(1).center());
+        QCOMPARE(m->calls, QStringList({"drag " + Docs, "drag Quick access", "drag " + Docs}));
+        QCOMPARE(w->view()->url(), u(Docs)); // a drag is no click
+        QVERIFY(!bar->isEditing());
+        QCOMPARE(m->dragHotSpot, QPoint(52, 93));
+        const QImage im = m->dragPicture.toImage();
+        QCOMPARE(im.size(), QSize(108, 108));
+        // On the background of each theme, as the captures.
+        auto on = [&](QPoint p, const QColor &back) {
+            QImage one(1, 1, QImage::Format_RGB32);
+            one.fill(back);
+            QPainter(&one).drawImage(QPoint(0, 0), im, QRect(p, QSize(1, 1)));
+            return one.pixelColor(0, 0);
+        };
+        near(on({14, 0}, 0x202020), 0x4b636e);
+        near(on({14, 0}, Qt::white), 0xdbf3fe);
+        near(on({14, 104}, 0x202020), 0x171717);
+        near(on({14, 104}, Qt::white), 0xbababa);
+        near(on({2, 101}, 0x202020), 0x52646d);
+        near(on({2, 101}, Qt::white), 0xe2f4fd);
+        QTest::mouseClick(bar, Qt::LeftButton, {}, bar->iconRect().center()); // but a click is a click
+        QVERIFY(bar->isEditing());
+        if (const QString d = qEnvironmentVariable("WINLIKE_SHOTS"); !d.isEmpty())
+            im.save(d + "/drag-picture.png");
+    }
+    void dropsInTheNavigationPane()
+    {
+        auto w = open(Docs);
+        QTRY_COMPARE(w->view()->count(), 4);
+        const QUrl desk = u(Ann + "\\Desktop"), docs = u(Docs), sub = u(Docs + "\\Sub 2");
+        w->navPane()->pinsChanged({desk, docs});
+        NavPane *n = w->navPane();
+        QWidget *v = n->viewport();
+        auto at = [&](int row, int y) { return QPoint(90, n->rowRect(row).y() + y); };
+        auto label = [&] { return DragLabel::of(w.get()) && DragLabel::of(w.get())->isVisible() ? DragLabel::of(w.get())->text() : QString(); };
+
+        QVERIFY(send(v, QEvent::DragEnter, at(0, 12), {sub}));
+        QCOMPARE(label(), QString("Pin to Quick access"));
+        QCOMPARE(n->insertLine(), -1);
+        QVERIFY(send(v, QEvent::DragMove, at(1, 1), {sub})); // above the first pin
+        QCOMPARE(label(), QString("Pin to Quick access"));
+        QCOMPARE(n->insertLine(), n->rowRect(1).y());
+        const QImage im = v->grab().toImage();
+        const int y = n->insertLine();
+        for (int x : {32, 33, 100, v->width() - 7})
+            QCOMPARE(im.pixelColor(x, y).name(), QString("#000000"));
+        QCOMPARE(im.pixelColor(32, y - 2).name(), QString("#000000"));
+        QVERIFY(im.pixelColor(34, y - 1).name() != "#000000");
+        QVERIFY(im.pixelColor(31, y).name() != "#000000");
+        // The label: from the pointer, 11 right and 13 down.
+        QCOMPARE(DragLabel::of(w.get())->pos(), v->mapTo(w.get(), at(1, 1)) + QPoint(11, 13));
+        QCOMPARE(DragLabel::of(w.get())->height(), 20);
+        shot(w.get(), "drag-pin");
+        QVERIFY(send(v, QEvent::DragMove, at(1, 12), {sub}));
+        QCOMPARE(label(), QString("Create link in Desktop"));
+        QCOMPARE(n->insertLine(), -1);
+        QCOMPARE(v->grab().toImage().pixelColor(3, n->rowRect(1).y() + 3).name(), QString("#626262"));
+        shot(w.get(), "drag-link-nav");
+        QVERIFY(!send(v, QEvent::DragMove, at(3, 12), {sub})); // This PC is no folder
+        QCOMPARE(label(), QString());
+        QVERIFY(!send(v, QEvent::DragMove, at(0, 12), {Location::quickAccess()})); // nothing goes in itself
+        QVERIFY(!send(v, QEvent::DragMove, at(0, 12), {})); // a drag of another program
+        // Esc: the system ends the drag, and the widget gets only a leave.
+        send(v, QEvent::DragMove, at(1, 1), {sub});
+        QDragLeaveEvent leave;
+        QApplication::sendEvent(v, &leave);
+        QCOMPARE(label(), QString());
+        QCOMPARE(n->insertLine(), -1);
+        QCOMPARE(w->pinned(), QList<QUrl>({desk, docs}));
+
+        QVERIFY(send(v, QEvent::Drop, at(2, 0), {sub})); // between the two
+        QCOMPARE(w->pinned(), QList<QUrl>({desk, sub, docs}));
+        QVERIFY(send(v, QEvent::Drop, at(3, 23), {desk})); // below the last one
+        QCOMPARE(w->pinned(), QList<QUrl>({sub, docs, desk}));
+        QVERIFY(send(v, QEvent::Drop, at(1, 0), {docs}));
+        QCOMPARE(w->pinned(), QList<QUrl>({docs, sub, desk}));
+        QVERIFY(send(v, QEvent::Drop, at(0, 12), {docs})); // on "Quick access": the end
+        QCOMPARE(w->pinned(), QList<QUrl>({sub, desk, docs}));
+        QCOMPARE(open(Docs)->pinned(), w->pinned()); // after a restart too
+        QVERIFY(send(v, QEvent::Drop, at(2, 12), {sub}));
+        QTRY_VERIFY(m->has(Ann + "\\Desktop\\Sub 2 - Shortcut"));
+    }
+    void dropsInTheFilesMakeLinks()
+    {
+        auto w = open(Docs);
+        QTRY_COMPARE(w->view()->count(), 4);
+        FileList *l = w->view()->list();
+        QWidget *v = l->viewport();
+        auto row = [&](int r) { return l->rowRect(l->model()->index(r, 0)).center(); };
+        auto label = [&] { return DragLabel::of(w.get())->isVisible() ? DragLabel::of(w.get())->text() : QString(); };
+        const QUrl desk = u(Ann + "\\Desktop");
+        QVERIFY(send(v, QEvent::DragEnter, row(0), {desk}));
+        QCOMPARE(label(), QString("Create link in Sub 2"));
+        QCOMPARE(l->dropRow().row(), 0);
+        shot(w.get(), "drag-link-files");
+        QVERIFY(send(v, QEvent::DragMove, row(2), {desk})); // a file is part of the folder
+        QCOMPARE(label(), QString("Create link in Documents"));
+        QVERIFY(!l->dropRow().isValid());
+        QVERIFY(!send(v, QEvent::DragMove, row(0), {}));
+        QCOMPARE(label(), QString());
+
+        const QPoint empty(v->width() - 20, v->height() - 20);
+        for (int i = 0; i < 2; ++i)
+            QVERIFY(send(v, QEvent::Drop, empty, {desk}));
+        QTRY_VERIFY(m->has(Docs + "\\Desktop - Shortcut (2)"));
+        QVERIFY(m->has(Docs + "\\Desktop - Shortcut"));
+        QVERIFY(send(v, QEvent::Drop, empty, {Location::quickAccess()}));
+        QTRY_VERIFY(m->has(Docs + "\\Quick access - Shortcut"));
+        QVERIFY(run(w.get(), "undo"));
+        QTRY_VERIFY(!m->has(Docs + "\\Quick access - Shortcut"));
+        QVERIFY(send(v, QEvent::Drop, row(0), {Location::quickAccess()}));
+        QTRY_VERIFY(m->has(Docs + "\\Sub 2\\Quick access - Shortcut"));
+        // A link to a place opens in this window.
+        w->view()->open(u(Docs + "\\Sub 2"));
+        QTRY_COMPARE(w->view()->count(), 1);
+        w->view()->selectAll();
+        QVERIFY(run(w.get(), "open"));
+        QTRY_COMPARE(w->view()->url(), Location::quickAccess());
+        // The window shows an error of the system.
+        m->failNext = "The disk is full.";
+        w->navPane()->linksWanted({desk}, u(Docs));
+        QMessageBox *box = nullptr;
+        QTRY_VERIFY((box = w->findChild<QMessageBox *>()));
+        QCOMPARE(box->text(), QString("The disk is full."));
+        box->close();
+    }
+
+    void headerMenu()
+    {
+        auto w = open(Docs), other = open(Docs);
+        QTRY_COMPARE(w->view()->count(), 4);
+        FileList *l = w->view()->list();
+        auto shown = [](const FileList *of) {
+            QStringList out;
+            for (int v = 0; v < of->header()->count(); ++v)
+                if (!of->header()->isSectionHidden(of->header()->logicalIndex(v)))
+                    out << of->model()->headerData(of->header()->logicalIndex(v), Qt::Horizontal).toString();
+            return out;
+        };
+        const QStringList usual{"Name", "Date modified", "Type", "Size"};
+        QCOMPARE(shown(l), usual);
+        auto choose = [&](const QString &name) {
+            QMenu menu;
+            l->fillHeaderMenu(&menu, FileTable::Modified);
+            for (QAction *a : menu.actions())
+                if (a->text() == name)
+                    a->trigger();
+        };
+        QMenu menu;
+        l->fillHeaderMenu(&menu, FileTable::Modified);
+        QCOMPARE(texts(menu), QString("Size Column to Fit|Size All Columns to Fit|-|Name|Date modified|Type|Size|Date created|-|More..."));
+        QVERIFY(menu.actions().at(3)->isChecked() && !menu.actions().at(3)->isEnabled());
+        QVERIFY(menu.actions().at(4)->isChecked() && menu.actions().at(4)->isEnabled());
+        QVERIFY(!menu.actions().at(7)->isChecked());
+        choose("Date created");
+        QCOMPARE(shown(l), usual + QStringList{"Date created"});
+        QCOMPARE(l->names()->display(l->model()->index(3, FileTable::Created)), QString("01/01/2024 03:04"));
+        choose("Type");
+        QCOMPARE(shown(l), QStringList({"Name", "Date modified", "Size", "Date created"}));
+        QVERIFY(l->model()->rowCount() == 4);
+        // To fit: the longest text and its space.
+        l->header()->resizeSection(FileTable::Modified, 50);
+        choose("Size Column to Fit");
+        QCOMPARE(l->columnWidth(FileTable::Modified), qMax(l->fontMetrics().horizontalAdvance("02/01/2024 03:04") + 15, l->fontMetrics().horizontalAdvance("Date modified") + 26));
+        l->header()->resizeSection(FileTable::Size, 300);
+        QVERIFY(w->commands()->run("fitColumns"));
+        QVERIFY(l->columnWidth(FileTable::Size) < 100);
+        // The user moves and resizes a column.
+        l->header()->moveSection(l->header()->visualIndex(FileTable::Created), 1);
+        l->header()->resizeSection(FileTable::Created, 177);
+        const QStringList now{"Name", "Date created", "Date modified", "Size"};
+        QCOMPARE(shown(l), now);
+        auto later = open(Docs);
+        QCOMPARE(shown(later->view()->list()), now);
+        QCOMPARE(later->view()->list()->columnWidth(FileTable::Created), 177);
+        // The results of a search have their own.
+        QCOMPARE(later->view()->resultsList()->columns(), Columns::standard(true));
+    }
+    void sortByEachColumn()
+    {
+        m->put(Docs + "\\c.aaa", "x");
+        auto w = open(Docs);
+        QTRY_COMPARE(w->view()->count(), 5);
+        FileList *l = w->view()->list();
+        ColumnList all = l->columns();
+        for (ColumnState &c : all)
+            c.shown = true;
+        l->setColumns(all);
+        for (int n = 1; n <= FileTable::ColumnCount; ++n) {
+            const int c = n % FileTable::ColumnCount; // Name is the first order, so it comes last here
+            QHeaderView *h = l->header();
+            QSignalSpy spy(l, &FileList::sorted);
+            QTest::mouseClick(h->viewport(), Qt::LeftButton, {}, {h->sectionViewportPosition(c) + 12, 10});
+            QCOMPARE(spy.count(), 1);
+            QCOMPARE(h->sortIndicatorSection(), c);
+            QCOMPARE(h->sortIndicatorOrder(), Columns::startsWithLargest(c) ? Qt::DescendingOrder : Qt::AscendingOrder);
+            QVERIFY(!Columns::id(c).isEmpty() && Columns::fromId(Columns::id(c)) == c);
+        }
+        l->sortByColumn(FileTable::Extension, Qt::AscendingOrder);
+        QCOMPARE(names(w->view()), QStringList({"Sub 2", "Sub 10", "c.aaa", "a.tar", "b.txt"}));
+        // The order stays, and goes with its column.
+        QVERIFY(run(w.get(), "sortSize"));
+        QVERIFY(run(w.get(), "sortDown"));
+        auto later = open(Docs);
+        QTRY_COMPARE(names(later->view()).value(0), QString("b.txt"));
+        for (ColumnState &c : all)
+            c.shown = c.column != FileTable::Size;
+        l->setColumns(all);
+        QCOMPARE(l->header()->sortIndicatorSection(), int(FileTable::Name));
+    }
+    void chooseDetails()
+    {
+        auto w = open(Docs);
+        QTRY_COMPARE(w->view()->count(), 4);
+        FileList *l = w->view()->list();
+        auto dialog = [&] {
+            w->commands()->run("chooseColumns");
+            return w->findChild<ColumnDialog *>();
+        };
+        ColumnDialog *d = dialog();
+        QVERIFY(d && d->isVisible());
+        QStringList all;
+        for (int r = 0; r < d->list()->count(); ++r)
+            all << d->list()->item(r)->text();
+        QCOMPARE(all, QStringList({"Name", "Date modified", "Type", "Size", "Attributes", "Date accessed", "Date created", "File extension", "Folder", "Folder path", "Link target", "Owner"}));
+        auto state = [&] {
+            QString s;
+            for (const char *b : {"Move Up", "Move Down", "Show", "Hide"})
+                s += d->button(b)->isEnabled() ? '1' : '0';
+            return s + ' ' + d->width()->text();
+        };
+        QCOMPARE(state(), QString("0100 273")); // Name, as the capture
+        d->list()->setCurrentRow(1);
+        QCOMPARE(state(), QString("1101 144"));
+        shot(d, "columns-dialog");
+        d->button("Hide")->click();
+        QCOMPARE(state(), QString("1110 144"));
+        d->list()->setCurrentRow(11); // Owner
+        QCOMPARE(state(), QString("1010 120"));
+        d->button("Show")->click();
+        for (int i = 0; i < 10; ++i)
+            d->button("Move Up")->click();
+        d->width()->selectAll();
+        QTest::keyClicks(d->width(), "99");
+        d->button("OK")->click();
+        QCOMPARE(Columns::toText(l->columns()).mid(0, 4), QStringList({"name:273:1", "owner:99:1", "type:120:1", "size:80:1"}));
+        QCOMPARE(l->columnWidth(FileTable::Owner), 99);
+        QVERIFY(l->isColumnHidden(FileTable::Modified));
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        const ColumnList before = l->columns();
+        d = dialog();
+        d->list()->setCurrentRow(1);
+        d->button("Hide")->click();
+        d->button("Cancel")->click();
+        QCOMPARE(l->columns(), before);
+        QCOMPARE(open(Docs)->view()->list()->columns(), before);
+    }
+    void columnsFromBadSettings()
+    {
+        QCOMPARE(Columns::fromText({}, false), Columns::standard(false));
+        const ColumnList c = Columns::fromText({"size:5:1", "none:3:1", "", "size:80:0", "name:200:0", "owner"}, false);
+        QCOMPARE(c.size(), int(FileTable::ColumnCount)); // each one time
+        QCOMPARE(c[0], (ColumnState{FileTable::Size, 30, true}));
+        QCOMPARE(c[1], (ColumnState{FileTable::Name, 200, true})); // always
+        QVERIFY(!c[2].shown);
+    }
+
+    void emptyFolder()
+    {
+        auto w = open(Docs);
+        QTRY_COMPARE(w->view()->count(), 4);
+        FileList *l = w->view()->list();
+        QCOMPARE(l->message(), QString("This folder is empty.")); // it shows only without rows
+        m->delay = 60;
+        w->view()->open(u(Docs + "\\Sub 2"));
+        QTRY_COMPARE(w->view()->url(), u(Docs + "\\Sub 2"));
+        QCOMPARE(l->message(), QString()); // not known yet
+        QTRY_COMPARE(l->message(), QString("This folder is empty."));
+        shot(w.get(), "empty");
+        const QImage im = l->viewport()->grab().toImage();
+        bool ink = false;
+        for (int x = 0; x < im.width(); ++x)
+            for (int y = 14; y < 36; ++y)
+                ink = ink || im.pixelColor(x, y).lightness() > 200;
+        QVERIFY(ink);
+    }
+
+    void searchLooks_data()
+    {
+        QTest::addColumn<bool>("dark");
+        QTest::newRow("dark") << true;
+        QTest::newRow("light") << false;
+    }
+    // The numbers of docs/spec.md, from the left and the top of the list.
+    void searchLooks()
+    {
+        QFETCH(bool, dark);
+        const QFont font = QApplication::font();
+        QFont own(QStringList{"Segoe UI", "Selawik", "Open Sans"});
+        own.setPixelSize(12);
+        QApplication::setFont(own);
+        const auto back = qScopeGuard([&] { QApplication::setFont(font); });
+        m->put("D:\\Alpha\\Needle one.txt", QString(36, u'x'));
+        m->put("D:\\Alpha\\Beta\\needle two.txt", QString(2000, u'x'));
+        m->put("D:\\Alpha\\Gamma\\third needle.txt");
+        auto w = open("D:\\Alpha", dark);
+        w->resize(1086, 633);
+        QTRY_COMPARE(w->view()->count(), 3);
+        QLineEdit *box = w->addressRow()->search();
+        QVERIFY(w->addressRow()->clearRect().isEmpty());
+        w->activateWindow();
+        box->setFocus();
+        QTRY_VERIFY(box->hasFocus());
+        QTest::keyClicks(box, "needle");
+        QTRY_VERIFY(w->view()->count() == 3 && done(w->view()));
+        QVERIFY(w->view()->view() == FolderView::View::Content);
+        AddressBar *bar = w->addressRow()->bar();
+        QCOMPARE(names(bar->crumbs()), QStringList({"Search Results in Alpha"}));
+        QVERIFY(!bar->chevronRect(0).isEmpty());
+        QVERIFY(w->commands()->isEnabled("up"));
+
+        FileList *l = w->view()->list();
+        QCOMPARE(l->viewport()->y() - l->y(), 7);
+        QCOMPARE(l->visualRect(l->model()->index(1, 0)).y(), 48);
+        auto image = [&] { return l->viewport()->grab().toImage(); };
+        auto is = [](const QImage &im, int x, int y, QRgb c) { near(im.pixelColor(x, y), QColor(c), 2); };
+        const int right = l->viewport()->width();
+        QImage im = image();
+        shot(w.get(), dark ? "content-new-dark" : "content-new-light");
+        // Bright for 2 s, then a fade of 1.5 s.
+        is(im, 100, 4, 0xffab00);
+        is(im, 100, 6, dark ? 0xa68c0d : 0xffe566);
+        for (int y : {47, 95}) {
+            is(im, 19, y, 0xdcdcdc);
+            is(im, right - 11, y, 0xdcdcdc);
+            is(im, 18, y, dark ? 0x202020 : 0xffffff);
+            is(im, right - 10, y, dark ? 0x202020 : 0xffffff);
+        }
+        is(im, 100, 143, dark ? 0x202020 : 0xffffff); // no line after the last row
+        QTRY_COMPARE(l->names()->markAge >= FileDelegate::MarkHold + FileDelegate::MarkFade, true);
+        im = image();
+        is(im, 100, 4, 0xfffd00);
+        is(im, 100, 24, 0xfffd00);
+        is(im, 100, 6, dark ? 0x636316 : 0xffffb2);
+        is(im, 100, 3, dark ? 0x202020 : 0xffffff);
+        is(im, 100, 25, dark ? 0x202020 : 0xffffff);
+        l->selectionModel()->select(l->model()->index(1, 0), QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+        im = image();
+        is(im, 15, 60, dark ? 0x3c3c3c : 0x99d1ff);
+        is(im, 16, 60, dark ? 0x777777 : 0xcce8ff);
+        is(im, right - 1, 60, dark ? 0x3c3c3c : 0x99d1ff);
+        is(im, 30, 47, dark ? 0xadadad : 0x84bcea); // on the line of the row above
+        shot(w.get(), dark ? "content-dark" : "content-light");
+
+        // Details: with the button of the status bar. The choice stays.
+        QVERIFY(!w->commands()->find("viewDetails")->checked());
+        auto *status = w->childAt(w->detailsButton().center());
+        QTest::mouseClick(status, Qt::LeftButton, {}, status->mapFrom(w.get(), w->detailsButton().center()));
+        QVERIFY(w->view()->view() == FolderView::View::Details);
+        QVERIFY(w->commands()->find("viewDetails")->checked());
+        QCOMPARE(l->viewport()->y() - l->y(), 31);
+        int x = 0;
+        for (auto [c, width] : {std::pair{FileTable::Name, 161}, {FileTable::Modified, 144}, {FileTable::Type, 120}, {FileTable::Size, 80}, {FileTable::Folder, 120}}) {
+            QCOMPARE(l->columnViewportPosition(c), x);
+            QCOMPARE(l->columnWidth(c), width);
+            x += width;
+        }
+        l->clearSelection();
+        im = image();
+        is(im, 50, 3, 0xfffd00);
+        is(im, 50, 18, 0xfffd00);
+        is(im, 50, 4, dark ? 0x636316 : 0xffffb2);
+        is(im, 50, 2, dark ? 0x202020 : 0xffffff);
+        is(im, 50, 19, dark ? 0x202020 : 0xffffff);
+        shot(w.get(), dark ? "details-dark" : "details-light");
+        // The cross ends the search. The folder keeps its Details view.
+        QVERIFY(box->hasFocus());
+        QTest::mouseClick(w->addressRow(), Qt::LeftButton, {}, w->addressRow()->clearRect().center());
+        QVERIFY(!w->view()->isSearch());
+        QVERIFY(box->hasFocus());
+        QCOMPARE(names(bar->crumbs()), QStringList({"This PC", "Data (D:)", "Alpha"}));
+        QVERIFY(!w->commands()->isEnabled("viewContent"));
+        w->view()->setSearch("zzz");
+        QTRY_VERIFY(done(w->view()));
+        QVERIFY(w->view()->view() == FolderView::View::Details);
+        QCOMPARE(w->view()->list()->message(), QString("No items match your search."));
+        auto later = open("D:\\Alpha");
+        QTRY_COMPARE(later->view()->count(), 3);
+        QVERIFY(later->view()->view() == FolderView::View::Details);
+        QVERIFY(later->view()->resultsView() == FolderView::View::Details);
+        later->view()->setSearch("needle");
+        QVERIFY(later->view()->list()->isContent() == false);
+        QVERIFY(run(later.get(), "viewContent"));
+        QVERIFY(later->view()->list()->isContent());
+    }
+    void searchStepIsNoFolder()
+    {
+        auto w = open(Docs);
+        QTRY_COMPARE(w->view()->count(), 4);
+        w->view()->setSearch("needle");
+        QTRY_VERIFY(done(w->view()));
+        // A click on the step searches again.
+        m->put(Docs + "\\needle new.txt");
+        AddressBar *bar = w->addressRow()->bar();
+        QTest::mouseClick(bar, Qt::LeftButton, {}, bar->nameRect(0).center());
+        QTRY_VERIFY(done(w->view()));
+        QVERIFY(w->view()->isSearch());
+        QTRY_COMPARE(w->view()->count(), 2);
+        // A rename in the Content view.
+        w->view()->list()->setCurrentIndex(w->view()->list()->model()->index(0, 0));
+        QVERIFY(run(w.get(), "rename"));
+        QLineEdit *edit = nullptr;
+        QTRY_VERIFY((edit = w->view()->list()->viewport()->findChild<QLineEdit *>()));
+        QTRY_VERIFY2(edit->x() > 80 && edit->height() <= 24, qPrintable(QString("%1 %2").arg(edit->x()).arg(edit->height())));
+        QTest::keyClick(edit, Qt::Key_Escape);
+        // A drop on the results: only a folder can take it.
+        QVERIFY(!send(w->view()->list()->viewport(), QEvent::DragMove, {300, 200}, {u("D:\\")}));
+        QTest::keyClick(w->addressRow()->search(), Qt::Key_Escape); // one time
+        QVERIFY(!w->view()->isSearch());
+        QCOMPARE(names(bar->crumbs()), QStringList({"This PC", "Documents"}));
+    }
+    void marksInNames_data()
+    {
+        QTest::addColumn<QString>("name");
+        QTest::addColumn<QString>("text");
+        QTest::addColumn<QString>("marked");
+        QTest::newRow("case") << "My Needle" << "needle" << "My [Needle]";
+        QTest::newRow("two times") << "aXa" << "a" << "[a]X[a]";
+        QTest::newRow("two words") << "red big car" << "car red" << "[red] big [car]";
+        QTest::newRow("words that touch") << "abcd" << "bc abc" << "[abc]d";
+        QTest::newRow("pattern") << "a.txt" << "*.txt" << "a.txt";
+    }
+    void marksInNames()
+    {
+        QFETCH(QString, name);
+        QFETCH(QString, text);
+        QString out = name;
+        const auto marks = Search::marks(name, text);
+        for (auto it = marks.rbegin(); it != marks.rend(); ++it)
+            out.insert(it->first + it->second, "]").insert(it->first, "[");
+        QTEST(out, "marked");
     }
 
     void searchBothPanes()
@@ -321,7 +979,8 @@ private Q_SLOTS:
         w->view()->setSearch("needle");
         QTRY_VERIFY(done(w->view()));
         QCOMPARE(names(w->view()), QStringList({"needle.doc"}));
-        QCOMPARE(w->view()->list()->model()->index(0, FileTable::Folder).data().toString(), Docs + "\\Sub 10\\Deep");
+        QCOMPARE(w->view()->list()->model()->index(0, FileTable::Folder).data().toString(), "Deep (" + Docs + "\\Sub 10)");
+        QCOMPARE(w->view()->list()->model()->index(0, FileTable::FolderPath).data().toString(), Docs + "\\Sub 10\\Deep");
         const TextResults *t = w->view()->textPane()->results();
         QCOMPARE(t->files(), 1);
         QCOMPARE(t->matches(), 2);

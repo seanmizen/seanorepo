@@ -1,6 +1,7 @@
 #include "location.h"
 #include <QCollator>
 
+QUrl Location::quickAccess() { return QUrl(QStringLiteral("winlike:/quick-access")); }
 QUrl Location::thisPc() { return QUrl(QStringLiteral("winlike:/this-pc")); }
 QUrl Location::network() { return QUrl(QStringLiteral("winlike:/network")); }
 bool Location::isVirtual(const QUrl &url) { return url.scheme() == QLatin1String("winlike"); }

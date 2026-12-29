@@ -4,6 +4,7 @@
 #include "filelist.h"
 #include "filetable.h"
 #include "folderview.h"
+#include "glyphs.h"
 #include "navpane.h"
 #include "titlebar.h"
 #include <QApplication>
@@ -31,8 +32,17 @@ public:
     }
     const WindowPalette *pal = &WindowPalette::dark();
     QStringList parts;
+    bool detailsOn = true;
+    std::function<void()> chooseDetails;
+    // Windows has a button for large icons after it. We have no such view yet.
+    QRect detailsRect() const { return {width() - 48, 0, 22, height()}; }
 
 protected:
+    void mouseReleaseEvent(QMouseEvent *e) override
+    {
+        if (e->button() == Qt::LeftButton && detailsRect().contains(e->position().toPoint()))
+            chooseDetails();
+    }
     void paintEvent(QPaintEvent *) override
     {
         QPainter p(this);
@@ -46,22 +56,17 @@ protected:
             p.fillRect(x, 6, 1, 11, QColor(0xf7f7f7));
             x += 10;
         }
+        const QRect b = detailsRect();
+        if (detailsOn) {
+            p.fillRect(b, pal->viewOnEdge);
+            p.fillRect(b.adjusted(1, 1, -1, -1), pal->viewOn);
+        }
+        Glyphs::details(p, b.topLeft() + (detailsOn ? QPoint(4, 5) : QPoint(3, 4))); // a button that is on is pressed
     }
 };
 
-// Windows shows three digits: "3 bytes", "1.00 KB", "12.3 KB", "123 KB".
-static QString sizeText(quint64 bytes)
-{
-    if (bytes < 1024)
-        return bytes == 1 ? QStringLiteral("1 byte") : QStringLiteral("%1 bytes").arg(bytes);
-    double v = double(bytes);
-    int unit = -1;
-    for (; v >= 1000 && unit < 4; ++unit)
-        v /= 1024;
-    static const char *const units[] = {"KB", "MB", "GB", "TB", "PB"};
-    return QLocale().toString(v, 'f', v < 10 ? 2 : v < 100 ? 1 : 0) + QLatin1Char(' ') + QLatin1String(units[unit]);
-}
-
+static const QString PinsKey = QStringLiteral("pinned"), SortKey = QStringLiteral("sort"), ResultsKey = QStringLiteral("resultsView");
+static QString columnsKey(bool results) { return results ? QStringLiteral("resultsColumns") : QStringLiteral("columns"); }
 static QSettings settings() { return QSettings(QStringLiteral("sexplorer"), QStringLiteral("sexplorer")); }
 
 MainWindow::MainWindow(Files *files, Theme theme)
@@ -100,9 +105,13 @@ MainWindow::MainWindow(Files *files, Theme theme)
     m_split->setSizes({nav, width() - nav});
     m_title->setButtons(s.value(QStringLiteral("titleBar"), QStringList{QStringLiteral("properties"), QStringLiteral("newFolder")}).toStringList());
     connect(m_title, &TitleBar::buttonsChanged, this, [](const QStringList &ids) { settings().setValue(QStringLiteral("titleBar"), ids); });
-    m_nav->setPinned(s.contains(QStringLiteral("pinned")) ? QUrl::fromStringList(s.value(QStringLiteral("pinned")).toStringList()) : files->defaultPins());
+    setPins(s.contains(PinsKey) ? QUrl::fromStringList(s.value(PinsKey).toStringList()) : files->defaultPins());
 
     connect(m_nav, &NavPane::navigate, this, [this](const QUrl &u) { view()->open(u); });
+    connect(m_nav, &NavPane::openInNewWindow, this, &MainWindow::openWindow);
+    connect(m_nav, &NavPane::pinsChanged, this, &MainWindow::changePins);
+    connect(m_nav, &NavPane::linksWanted, this, &MainWindow::makeLinks);
+    m_status->chooseDetails = [this] { m_commands->run(QStringLiteral("viewDetails")); };
     connect(m_row, &AddressRow::navigate, this, [this](const QUrl &u) { view()->open(u); view()->setFocus(); });
     connect(m_row, &AddressRow::step, this, [this](int i) { view()->goToStep(i); });
     connect(m_row, &AddressRow::up, this, [this] { view()->up(); });
@@ -148,6 +157,24 @@ int MainWindow::addView(const QUrl &url)
                 other->setTextPaneHeight(h);
     });
     connect(v, &FolderView::failed, this, &MainWindow::showError);
+    connect(v, &FolderView::linksWanted, this, &MainWindow::makeLinks);
+    v->setPinned(m_pins);
+    const QStringList sort = settings().value(SortKey).toString().split(QLatin1Char(':'));
+    for (FileList *l : {v->folderList(), v->resultsList()}) {
+        const bool results = l == v->resultsList();
+        l->setColumns(Columns::fromText(settings().value(columnsKey(results)).toStringList(), results));
+        connect(l, &FileList::columnsChanged, this, [this, l, results] {
+            settings().setValue(columnsKey(results), Columns::toText(l->columns()));
+            for (FolderView *other : m_views)
+                if (FileList *o = results ? other->resultsList() : other->folderList(); o != l)
+                    o->setColumns(l->columns());
+        });
+        connect(l, &FileList::sorted, this, &MainWindow::saveSort);
+    }
+    if (const int c = Columns::fromId(sort.first()); c >= 0)
+        v->folderList()->sortByColumn(c, sort.last() == QLatin1String("down") ? Qt::DescendingOrder : Qt::AscendingOrder);
+    if (settings().value(ResultsKey).toString() == QLatin1String("details"))
+        v->setResultsView(FolderView::View::Details);
     connect(v, &FolderView::menuRequested, this, &MainWindow::showMenu);
     v->setShowsHidden(settings().value(QStringLiteral("hidden"), false).toBool());
     v->setShowsExtensions(settings().value(QStringLiteral("extensions"), true).toBool());
@@ -184,7 +211,7 @@ void MainWindow::syncView()
 {
     if (view()->url().isEmpty()) // a new view, before its folder arrives
         return;
-    m_row->setState(view()->url(), view()->steps(), view()->stepIndex());
+    m_row->setState(view()->url(), view()->steps(), view()->stepIndex(), view()->isSearch());
     m_row->setSearch(view()->searchText());
     m_row->bar()->setBusy(view()->isSearching());
     m_nav->setCurrent(view()->url());
@@ -257,6 +284,29 @@ void MainWindow::addCommands()
     for (auto [id, text, order] : {std::tuple{"sortUp", "Ascending", Qt::AscendingOrder}, {"sortDown", "Descending", Qt::DescendingOrder}})
         add(id, text, {}, [this, order = order] { sortBy(view()->list()->header()->sortIndicatorSection(), order); }, real,
             [this, order = order] { return view()->list()->header()->sortIndicatorOrder() == order; });
+    for (auto [id, text, which] : {std::tuple{"viewDetails", "Details", FolderView::View::Details}, {"viewContent", "Content", FolderView::View::Content}})
+        add(id, text, {},
+            [this, which = which] {
+                settings().setValue(ResultsKey, which == FolderView::View::Details ? QStringLiteral("details") : QStringLiteral("content"));
+                for (FolderView *v : m_views)
+                    v->setResultsView(which);
+                Q_EMIT m_commands->changed();
+            },
+            [this] { return view() && view()->isSearch(); }, [this, which = which] { return view()->view() == which; });
+    auto details = [this, real] { return real() && view()->view() == FolderView::View::Details; };
+    add("fitColumns", "Size all columns to fit", {}, [this] { view()->list()->fitAllColumns(); }, details);
+    add("chooseColumns", "Choose columns...", {}, [this] { view()->list()->chooseColumns(); }, details);
+    auto folder = [this, one] { return one() && view()->selectedItems().first().folder; };
+    auto isPin = [this] { return m_pins.contains(Location::normal(view()->selectedItems().first().target)); };
+    add("pin", "Pin to Quick access", {}, [this] { changePins(NavPane::withPin(m_pins, view()->selectedItems().first().target)); },
+        [folder, isPin] { return folder() && !isPin(); });
+    add("unpin", "Unpin from Quick access", {},
+        [this] {
+            QList<QUrl> now = m_pins;
+            now.removeAll(Location::normal(view()->selectedItems().first().target));
+            changePins(now);
+        },
+        [folder, isPin] { return folder() && isPin(); });
     add("terminal", "Open in Terminal", {},
         [this] {
             connect(m_files->openTerminal(view()->url(), this), &Task::done, this, [this](Task::End end, const QString &error) {
@@ -295,6 +345,7 @@ void MainWindow::addCommands()
             parts.append(t);
         }
         m_status->parts = parts;
+        m_status->detailsOn = view()->view() == FolderView::View::Details;
         m_status->update();
     });
 }
@@ -305,9 +356,42 @@ void MainWindow::openWindow(const QUrl &url)
     w->addView(url);
     w->show();
 }
+void MainWindow::makeLinks(const QList<QUrl> &places, const QUrl &folder)
+{
+    connect(m_files->makeLinks(places, folder, this), &Task::done, this, [this](Task::End end, const QString &error) {
+        if (end == Task::End::Failed)
+            showError(error);
+    });
+}
+void MainWindow::setPins(const QList<QUrl> &urls)
+{
+    m_pins.clear();
+    for (const QUrl &u : urls)
+        m_pins.append(Location::normal(u));
+    m_nav->setPinned(m_pins);
+    for (FolderView *v : m_views)
+        v->setPinned(m_pins);
+    Q_EMIT m_commands->changed();
+}
+void MainWindow::changePins(const QList<QUrl> &urls)
+{
+    settings().setValue(PinsKey, QUrl::toStringList(urls));
+    for (QWidget *w : QApplication::topLevelWidgets())
+        if (auto *other = qobject_cast<MainWindow *>(w); other && other->m_files == m_files)
+            other->setPins(urls);
+}
+QRect MainWindow::detailsButton() const { return m_status->detailsRect().translated(m_status->pos()); }
+void MainWindow::saveSort()
+{
+    if (view()->isSearch()) // the results have their own order
+        return;
+    const QHeaderView *h = view()->list()->header();
+    settings().setValue(SortKey, QStringLiteral("%1:%2").arg(Columns::id(h->sortIndicatorSection()), h->sortIndicatorOrder() == Qt::DescendingOrder ? QStringLiteral("down") : QStringLiteral("up")));
+}
 void MainWindow::sortBy(int column, Qt::SortOrder order)
 {
     view()->list()->sortByColumn(column, order);
+    saveSort();
     Q_EMIT m_commands->changed();
 }
 QString MainWindow::statusText() const { return m_status->parts.join(QStringLiteral(" | ")); }
@@ -336,8 +420,10 @@ void MainWindow::fillMenu(QMenu *menu, bool onFile, bool more)
     if (onFile) {
         const QList<FileInfo> items = view()->selectedItems();
         menu->setDefaultAction(put("open"));
-        if (items.size() == 1 && items.first().folder)
+        if (items.size() == 1 && items.first().folder) {
             put("openInNewWindow");
+            put(m_commands->isEnabled(QStringLiteral("unpin")) ? "unpin" : "pin");
+        }
         if (view()->isSearch())
             put("openFileLocation");
         if (!items.isEmpty() && !items.first().folder)
@@ -353,6 +439,11 @@ void MainWindow::fillMenu(QMenu *menu, bool onFile, bool more)
         put("rename");
     } else {
         QMenu *show = menu->addMenu(QStringLiteral("View"));
+        if (view()->isSearch()) {
+            putIn(show, "viewDetails");
+            putIn(show, "viewContent");
+            show->addSeparator();
+        }
         putIn(show, "extensions");
         putIn(show, "hidden");
         QMenu *sort = menu->addMenu(QStringLiteral("Sort by"));

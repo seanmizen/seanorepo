@@ -93,6 +93,15 @@ QList<Crumb> KdeFiles::pathCrumbs(const QUrl &url) const
 
 QString KdeFiles::pathText(const QUrl &url) const { return url.isLocalFile() ? url.toLocalFile() : url.toString(QUrl::RemovePassword); }
 
+QString KdeFiles::shownPath(const QUrl &url) const
+{
+    if (Location::isVirtual(url) || url.isLocalFile())
+        return toText(url);
+    if (url.scheme() == QLatin1String("smb")) // as Windows writes it. parsePath() reads it too
+        return QStringLiteral("\\\\") + (url.host() + url.path()).replace(QLatin1Char('/'), QLatin1Char('\\'));
+    return url.toDisplayString(QUrl::RemoveUserInfo);
+}
+
 QUrl KdeFiles::parsePath(const QString &t, const QUrl &current) const
 {
     if (t.startsWith(QLatin1String("\\\\")))

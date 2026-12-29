@@ -19,8 +19,9 @@ public:
     AddressBar *bar() const { return m_bar; }
     QLineEdit *search() const { return m_search; }
     QRect dividerRect() const;
+    QRect clearRect() const; // empty if the search box has no text
     // The row holds no history. Each folder view has its own, so that tabs work.
-    void setState(const QUrl &url, const QList<QUrl> &steps, int at);
+    void setState(const QUrl &url, const QList<QUrl> &steps, int at, bool searching = false);
     void setSearch(const QString &text); // the text of the view that is shown now
     void setPalette10(const Palette &p);
 
@@ -50,6 +51,7 @@ private:
     QLineEdit *m_search;
     QList<QUrl> m_steps;
     int m_at = -1, m_searchWidth = 266, m_hot = -1;
-    bool m_drag = false;
+    QUrl m_url;
+    bool m_drag = false, m_overClear = false;
     Palette m_pal = Palette::dark();
 };

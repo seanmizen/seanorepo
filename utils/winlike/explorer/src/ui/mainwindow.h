@@ -40,6 +40,8 @@ public:
     NavPane *navPane() const { return m_nav; }
     QString statusText() const;
     void fillMenu(QMenu *menu, bool onFile, bool more);
+    QRect detailsButton() const; // in the status bar, for the tests
+    QList<QUrl> pinned() const { return m_pins; }
 
 protected:
     bool eventFilter(QObject *o, QEvent *e) override;
@@ -53,6 +55,11 @@ private:
     void syncView(); // the current view, or its location, is different
     void applyTheme();
     void openWindow(const QUrl &url);
+    void makeLinks(const QList<QUrl> &places, const QUrl &folder);
+    // Quick access is one list for all windows. These two change it for all.
+    void changePins(const QList<QUrl> &urls);
+    void setPins(const QList<QUrl> &urls);
+    void saveSort();
     void sortBy(int column, Qt::SortOrder order);
     void showMenu(QPoint global, bool onFile);
     void showError(const QString &message);
@@ -63,6 +70,7 @@ private:
     Commands *m_commands;
     QList<FolderView *> m_views;
     int m_current = -1;
+    QList<QUrl> m_pins;
     TitleBar *m_title;
     AddressRow *m_row;
     NavPane *m_nav;
