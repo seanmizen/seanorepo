@@ -409,7 +409,15 @@ private Q_SLOTS:
         QCOMPARE(n->shownNames().at(n->currentRow()), QString("Data (D:)"));
         QVERIFY(run(w.get(), "back"));
         QTRY_COMPARE(w->view()->url(), u(Docs));
+        QCOMPARE(n->currentRow(), 4); // only a click makes the row in Quick access current
+        QTest::mouseClick(n->viewport(), Qt::LeftButton, {}, n->rowRect(1).center());
         QCOMPARE(n->currentRow(), 1);
+        w->view()->open(u("D:\\"));
+        QTRY_COMPARE(w->view()->url(), u("D:\\"));
+        w->view()->open(u(Docs)); // as a link does
+        QTRY_COMPARE(w->view()->url(), u(Docs));
+        QCOMPARE(n->currentRow(), 4);
+        QTest::mouseClick(n->viewport(), Qt::LeftButton, {}, n->rowRect(1).center());
         n->setPinned({}); // the clicked row goes
         QCOMPARE(n->shownNames().at(n->currentRow()), QString("Documents"));
         n->setPinned({u(Docs + "\\Sub 2")}); // a folder that only Quick access shows

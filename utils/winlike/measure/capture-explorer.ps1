@@ -22,13 +22,15 @@
 #
 # -Part parity puts a white and a black picture behind the window, for its
 # shadow. -Part views tries the views of the search results.
-# -Part fade times the highlight of a match.
+# -Part fade times the highlight of a match. -Part large times a folder with
+# 40,000 files. -Part quick captures the menu of the quick access toolbar, and the
+# current row of the navigation pane.
 #
 # Do not use the mouse or the keyboard while it runs. Before each key or click,
 # the script checks that its own Explorer window has the focus, and that a click
 # is on that window. If not, it stops.
 param([string]$Out = 'D:\winlike-ref\out', [string]$Tree = 'D:\winlike-ref\tree',
-      [ValidateSet('window', 'menus', 'search', 'keys', 'feel', 'parity', 'views', 'fade')][string]$Part = 'window')
+      [ValidateSet('window', 'menus', 'search', 'keys', 'feel', 'parity', 'views', 'fade', 'large', 'quick')][string]$Part = 'window')
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
 Add-Type @'
@@ -224,7 +226,7 @@ function TreeRow($name, $nth) {
   $f = @((Root).FindAll('Descendants', $c)); $on = @($f | Where-Object { -not $_.Current.IsOffscreen })
   if ($on.Count -le $nth) { [void]$notes.Add("no row '$name' number $nth ($($f.Count) in all)"); return $null }
   $q = $on[$nth].Current.BoundingRectangle; $o = Bounds
-  [void]$notes.Add("row '{0}' {1}: {2},{3} size {4}x{5}" -f $name, $nth, ($q.X - $o.L), ($q.Y - $o.T), $q.Width, $q.Height); $q }
+  [void]$notes.Add(("row '{0}' {1}: {2},{3} size {4}x{5}" -f $name, $nth, ($q.X - $o.L), ($q.Y - $o.T), $q.Width, $q.Height)); $q }
 function DragShots($name, $x1, $y1, $points) {
   Guard; Point $x1 $y1; if ([W]::RootAt($x1, $y1) -ne $script:h) { throw 'The drag does not start on the test window.' }
   [W]::mouse_event(2,0,0,0,[IntPtr]::Zero)
@@ -298,6 +300,63 @@ function FadePart {
   }
 }
 
+# A folder with 40,000 files: when the window changes, and for how long. Make
+# the folder first. Then the menu of the quick access toolbar, and the row of
+# the navigation pane that is current after each way to open one folder.
+function Changes($name, $act, $rest = 3500) {
+  $o = Bounds; $b = New-Object System.Drawing.Bitmap 780, 445; $g = [System.Drawing.Graphics]::FromImage($b); $md = [Security.Cryptography.MD5]::Create()
+  $box = New-Object System.Drawing.Rectangle 0, 0, 780, 445
+  function Sum { $g.CopyFromScreen($o.L + 225, $o.T + 184, 0, 0, $b.Size); $d = $b.LockBits($box, 'ReadOnly', 'Format32bppRgb'); $a = New-Object byte[] ($d.Stride * 445)
+    [Runtime.InteropServices.Marshal]::Copy($d.Scan0, $a, 0, $a.Length); $b.UnlockBits($d); [BitConverter]::ToString($md.ComputeHash($a)) }
+  $last = Sum; Guard; $w = [Diagnostics.Stopwatch]::StartNew(); & $act; $all = @(); $quiet = 0
+  while ($w.ElapsedMilliseconds -lt 20000 -and ($quiet -eq 0 -or $w.ElapsedMilliseconds - $quiet -lt $rest)) { $n = Sum; $t = $w.ElapsedMilliseconds; if ($n -ne $last) { $last = $n; $quiet = $t; $all += $t } }
+  $g.Dispose(); $b.Dispose(); Note "$name`: changes at $(if ($all.Count -gt 12) { "$($all[0..5] -join ', ') ... $($all[-3..-1] -join ', ')" } else { $all -join ', ' }) ms" }
+function Press($x, $y) { [void][W]::SetCursorPos($x, $y); if ([W]::RootAt($x, $y) -ne $script:h) { throw 'Not on the test window.' } [W]::mouse_event(2,0,0,0,[IntPtr]::Zero); [W]::mouse_event(4,0,0,0,[IntPtr]::Zero) }
+function GoTo($path) { Focus; Keys '%d'; [System.Windows.Forms.SendKeys]::SendWait($path) ; Start-Sleep -Milliseconds 700; Keys '{ENTER}'; Start-Sleep -Milliseconds 1500 }
+function LargePart {
+  Focus; $o = Bounds
+  foreach ($i in 1, 2) {
+    Focus; Keys '%d'; [System.Windows.Forms.SendKeys]::SendWait('D:\winlike-ref\big'); Start-Sleep -Milliseconds 900
+    Changes "open $i" { [System.Windows.Forms.SendKeys]::SendWait('{ENTER}') }; Shot "large-open-$i"
+    if ($i -eq 1) { GoTo "$Tree\Alpha" } }
+  $c = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::ControlTypeProperty), ([System.Windows.Automation.ControlType]::SplitButton)
+  # Copies, because Explorer does not answer while it sorts.
+  $heads = @{}; (Root).FindAll('Descendants', $c) | ForEach-Object { $heads[$_.Current.Name] = $_.Current.BoundingRectangle }
+  foreach ($n in 'Type', 'Date modified', 'Name') { $q = $heads[$n]; if ($q) { Focus; Changes "sort by $n" { Press ($q.X + 20) ($q.Y + $q.Height / 2) } 8000; Shot "large-sort-$n" } }
+  Focus; Press ($o.L + 500) ($o.T + 300); Start-Sleep -Milliseconds 400; Changes 'End key' { [System.Windows.Forms.SendKeys]::SendWait('{END}') }; Shot 'large-end'
+}
+function CurrentRow {
+  $c = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::ControlTypeProperty), ([System.Windows.Automation.ControlType]::TreeItem)
+  $w = [System.Windows.Automation.TreeWalker]::ControlViewWalker
+  (@((Root).FindAll('Descendants', $c)) | Where-Object { $p = $null; $_.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$p) -and $p.Current.IsSelected } |
+    ForEach-Object { "$($_.Current.Name) in $($w.GetParent($_).Current.Name)" }) -join ' + ' }
+function QuickPart {
+  Focus; $o = Bounds; $c = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::NameProperty), 'Customise Quick Access Toolbar'
+  $e = (Root).FindFirst('Descendants', $c); if ($e) { $q = $e.Current.BoundingRectangle; $x = $q.X + $q.Width / 2; $y = $q.Y + $q.Height / 2 } else { Note 'the arrow has no name, so this uses its place with four buttons'; $x = $o.L + 112; $y = $o.T + 16 }
+  Click $x $y; Start-Sleep -Milliseconds 500; ShotBox 'quick-menu' ($o.L - 8) ($o.T - 8) 420 420
+  $m = Menus | Select-Object -First 1
+  $c = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::ControlTypeProperty), ([System.Windows.Automation.ControlType]::MenuItem)
+  foreach ($root in @((Root), [System.Windows.Automation.AutomationElement]::FocusedElement)) { if ($root) { Note "menu items: $((@($root.FindAll('Subtree', $c)) | ForEach-Object { $_.Current.Name }) -join ' | ')" } }
+  Esc; Esc
+  $down = (New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Self.Path; $lnk = "$Tree\Alpha\aa link.lnk"
+  $s = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk); $s.TargetPath = $down; $s.Save()
+  try {
+    Note "start: $(CurrentRow)"
+    $q = TreeRow 'Downloads' 0; Click ($q.X + 60) ($q.Y + 11); Start-Sleep 1; Note "click in Quick access: $(CurrentRow)"
+    GoTo "$Tree\Alpha"; Note "address of a test folder: $(CurrentRow)"
+    Focus; Keys '%{LEFT}'; Start-Sleep 1; Note "Back: $(CurrentRow)"
+    Keys '%{RIGHT}'; Start-Sleep 1; Note "Forward: $(CurrentRow)"
+    GoTo $down; Start-Sleep 3; Note "address of Downloads: $(CurrentRow)"
+    GoTo "$Tree\Alpha"; Focus; Keys '{F5}'; $i = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::NameProperty), 'aa link'
+    $r = (Root).FindFirst('Descendants', $i); if ($r) { $q = $r.Current.BoundingRectangle; Press ($q.X + 40) ($q.Y + 10); Start-Sleep -Milliseconds 60; Press ($q.X + 40) ($q.Y + 10); Start-Sleep 2; Note "link in a folder: $(CurrentRow)" } else { Note 'link not found' }
+    # A link on the desktop opens a new window.
+    $old = @($shell.Windows() | ForEach-Object { $_.HWND }); $main = $script:h; Start-Process explorer.exe "`"$lnk`""; for ($i = 0; $i -lt 24 -and @($shell.Windows() | Where-Object { $_.HWND -notin $old }).Count -eq 0; $i++) { Start-Sleep -Milliseconds 250 }; Start-Sleep 2
+    $new = @($shell.Windows() | Where-Object { $_.HWND -notin $old })
+    if ($new.Count -eq 1) { $script:h = [IntPtr]$new[0].HWND; Note "link in a new window: $(CurrentRow)"; [void][W]::PostMessage($script:h, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) } else { Note "new windows: $($new.Count)" }
+    $script:h = $main
+  } finally { Remove-Item -LiteralPath $lnk }
+}
+
 # The views of the search results.
 function ViewsPart {
   # Does Windows remember the view of the search results? Content is put back.
@@ -328,7 +387,7 @@ try {
   [void][W]::SetWindowPos($script:h, [IntPtr](-1), 200, 120, 1100, 640, 0x40)
   Start-Sleep -Milliseconds 700
 
-  if ($Part -eq 'menus') { RibbonPart } elseif ($Part -eq 'search') { SearchPart } elseif ($Part -eq 'keys') { KeysPart } elseif ($Part -eq 'feel') { FeelPart } elseif ($Part -eq 'parity') { ParityPart } elseif ($Part -eq 'views') { ViewsPart } elseif ($Part -eq 'fade') { FadePart }
+  if ($Part -eq 'menus') { RibbonPart } elseif ($Part -eq 'search') { SearchPart } elseif ($Part -eq 'keys') { KeysPart } elseif ($Part -eq 'feel') { FeelPart } elseif ($Part -eq 'parity') { ParityPart } elseif ($Part -eq 'views') { ViewsPart } elseif ($Part -eq 'fade') { FadePart } elseif ($Part -eq 'large') { LargePart } elseif ($Part -eq 'quick') { QuickPart }
   else { foreach ($t in @(@('dark', 0), @('light', 1))) {
     $n = $t[0]; SetTheme $t[1]; Focus; Guard
     $o = Bounds

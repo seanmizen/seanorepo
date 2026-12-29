@@ -67,7 +67,7 @@ void NavPane::setPinned(const QList<QUrl> &urls)
         else
             addChild(m_quick, m_files->crumbs(url).last().name, url)->leaf = Location::isVirtual(url);
     }
-    for (NavNode **n : {&m_chosen, &m_arrived, &m_clicked})
+    for (NavNode **n : {&m_chosen, &m_arrived})
         if (*n && !holds(&m_root, *n))
             *n = nullptr;
     m_down = -1;
@@ -98,8 +98,6 @@ void NavPane::setCurrent(const QUrl &url)
     m_current = now;
     if (m_chosen && m_chosen->url != now) // the folder came from somewhere else
         m_chosen = nullptr;
-    if (!m_chosen && m_clicked && m_clicked->url == now) // for example Back to it
-        m_chosen = m_clicked;
     m_arrived = m_chosen;
     viewport()->update();
 }
@@ -246,7 +244,7 @@ void NavPane::toggle(NavNode *n)
 }
 void NavPane::go(int i)
 {
-    m_chosen = m_clicked = m_rows[i].node;
+    m_chosen = m_rows[i].node;
     if (m_chosen->url == m_current)
         m_arrived = m_chosen;
     viewport()->update();

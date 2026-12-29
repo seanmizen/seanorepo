@@ -88,7 +88,6 @@ private:
     // The row that the user chose is the current row at once, before its folder is
     // open. Without one, the current row is the first with the URL of the folder.
     NavNode *m_chosen = nullptr;
-    NavNode *m_clicked = nullptr; // the last click, for a return to its folder
     NavNode *m_arrived = nullptr; // m_chosen when the last folder opened
     QList<Row> m_rows;
     int m_hot = -1, m_down = -1, m_dropRow = -1, m_insertY = -1;
