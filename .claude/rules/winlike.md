@@ -34,5 +34,4 @@ The build enforces the rule: the interface library does not link KDE, and the
 `boundary` test fails on a forbidden include, class or path. Never weaken that
 test to make a change pass.
 
-Until the refactor is on `main`, some code still breaks the rule. Do not add
-more. Do not merge an Explorer branch that does not follow it.
+Do not merge an Explorer branch that does not follow this rule.

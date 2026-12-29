@@ -125,11 +125,13 @@ push() { # SRC DEST
 }
 
 explorer() {
+    # A source file that moved must not stay at its old place in the VM.
+    vm_ssh 'rm -rf -- winlike-explorer/src winlike-explorer/tests'
     push "$HERE/../../explorer" winlike-explorer
     push "$HERE/../../style" winlike-style
     vm_ssh 'set -e
-        dpkg-query -W libkf6kio-dev ninja-build g++ cmake extra-cmake-modules > /dev/null 2>&1 ||
-            sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -q cmake g++ ninja-build qt6-base-dev libkf6kio-dev extra-cmake-modules
+        dpkg-query -W ripgrep libkf6kio-dev ninja-build g++ cmake extra-cmake-modules > /dev/null 2>&1 ||
+            sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -q ripgrep cmake g++ ninja-build qt6-base-dev libkf6kio-dev extra-cmake-modules
         cd winlike-explorer
         cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr > /dev/null
         cmake --build build
