@@ -91,6 +91,8 @@ QString FileTable::text(const Row &r, int column) const
     }
     case LinkTarget: return described(r).linkTo;
     case Owner: return described(r).owner;
+    case Group: return described(r).group;
+    case Permissions: return described(r).permissions;
     case TotalSize: return f.total ? sizeText(f.total) : QString();
     case FreeSpace: return f.total ? sizeText(f.free) : QString();
     case Original: return f.original.isEmpty() ? QString() : m_source->shownPath(m_source->parentOf(f.original));

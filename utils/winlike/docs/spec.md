@@ -366,8 +366,8 @@ The menu of the header has Size Column to Fit, Size All Columns to Fit, the
 columns, and More... "Choose Details" is 341 x 450 with its title bar.
 
 We have these columns: Name, Date modified, Type, Size, Attributes, Date
-accessed, Date created, File extension, Folder, Folder path, Link target and
-Owner. Windows has about 300. In the menu, we leave out Authors, Tags and Title.
+accessed, Date created, File extension, Folder, Folder path, Group, Link target,
+Owner and Permissions. Windows has about 300, but not Group and Permissions. In the menu, we leave out Authors, Tags and Title.
 Files on Linux do not give them without an indexer.
 
 Ours: all folders share one set of columns and one sort order. Windows keeps them

@@ -186,15 +186,14 @@ static const Kind &kindOf(const FileInfo &file)
     return *known.insert(end, m.isDefault() ? Kind() : Kind{m.comment(), iconOf(m.iconName())});
 }
 // KDE asks the system for the name of the user each time, for each file.
-static QString ownerOf(const KFileItem &item)
+static QString nameOf(const KFileItem &item, uint field, QString (KFileItem::*read)() const, QHash<long long, QString> &known)
 {
-    static QHash<long long, QString> known;
-    const long long id = item.entry().numberValue(KIO::UDSEntry::UDS_LOCAL_USER_ID, -1);
+    const long long id = item.entry().numberValue(field, -1);
     if (id < 0)
-        return item.user();
+        return (item.*read)();
     QString &name = known[id];
     if (name.isEmpty())
-        name = item.user();
+        name = (item.*read)();
     return name;
 }
 QString KdeFiles::typeFromName(const FileInfo &file) const { return kindOf(file).type; }
@@ -206,7 +205,10 @@ void KdeFiles::describe(FileInfo &file) const
     const bool named = !kind.type.isEmpty();
     file.type = named ? kind.type : item.mimeComment();
     file.icon = named && !file.name.endsWith(QLatin1String(".desktop")) ? kind.icon : iconOf(item.iconName());
-    file.owner = ownerOf(item);
+    static QHash<long long, QString> users, groups;
+    file.owner = nameOf(item, KIO::UDSEntry::UDS_LOCAL_USER_ID, &KFileItem::user, users);
+    file.group = nameOf(item, KIO::UDSEntry::UDS_LOCAL_GROUP_ID, &KFileItem::group, groups);
+    file.permissions = item.permissionsString();
     file.linkTo = Location::shownName(item.linkDest());
     file.attributes.clear();
     // R is a mark on the file, as in Windows, and not "you cannot write it". That

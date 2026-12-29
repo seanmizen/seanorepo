@@ -30,6 +30,7 @@ The useful part of it is the disks that are not mounted, and This PC shows those
 | Subject | Windows | Ours | Reason |
 |---|---|---|---|
 | Hidden files | An attribute | A name that starts with a dot | Linux |
+| Permissions of a file | Only in Properties | Columns for Permissions (`-rwxr-xr-x`) and Group too. They are off at first | Linux |
 | Types in the New menu | Each program adds its own | Text Document, and the files in the Templates folder of the user | Linux |
 | Many files that are `x (1)` to `x (3)`, renamed to `x` | One keeps its name | All get new numbers | Choice |
 | Keep both files | In a second window | In the first window | Choice |
