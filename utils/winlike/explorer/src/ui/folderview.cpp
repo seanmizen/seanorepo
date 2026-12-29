@@ -602,7 +602,7 @@ void FolderView::newFolder()
 void FolderView::copy(bool cut)
 {
     const QList<FileInfo> items = selectedItems();
-    if (!items.isEmpty() && !(cut && items.first().place))
+    if (!items.isEmpty() && !(items.first().place && (cut || items.first().target.isEmpty())))
         m_files->putInClipboard(items, cut);
 }
 void FolderView::paste()
@@ -626,9 +626,21 @@ void FolderView::remove(bool permanently)
             removeResults(urls);
     });
 }
+void FolderView::eject()
+{
+    const QList<FileInfo> items = selectedItems();
+    if (items.size() != 1 || !items.first().ejects)
+        return;
+    connect(m_files->eject(items.first(), this), &Task::done, this, [this, name = items.first().label](Task::End end, const QString &error) {
+        if (end == Task::End::Failed)
+            Q_EMIT failed(QStringLiteral("Cannot eject '%1'. %2").arg(name, error));
+    });
+}
 void FolderView::properties()
 {
     QList<FileInfo> items = selectedItems();
+    if (!items.isEmpty() && items.first().place && items.first().target.isEmpty())
+        return; // a disk that is not mounted has none
     if (items.isEmpty() && m_watch)
         items.append(m_watch->folder());
     if (!items.isEmpty() && !items.first().isNull())

@@ -1,12 +1,12 @@
 # This PC: the design
 
-This PC is a page that we wrote by hand now: a list with a fixed set of folders.
-Windows shows it as a normal folder. We will do the same.
+Windows shows This PC as a normal folder. We do the same, with the list that each
+folder uses.
 
 ## Rules
 
 1. This PC is a folder. It uses `FolderView`, `FileTable` and `FileList`, as each
-   other folder does. The special page goes away.
+   other folder does. There is no special page.
 2. The system gives the facts. The interface does not know what a disk is. It
    shows the columns, the sections and the sizes that it gets.
 3. An item says to which section it belongs. A section shows only when it has an
@@ -17,12 +17,13 @@ Windows shows it as a normal folder. We will do the same.
 
 | Part | Where | What it is |
 |---|---|---|
-| Section | `FileInfo` | An id, a title and an order. Empty for a normal file |
-| Space | `FileInfo` | The total and the free bytes, if the item has them. The tile then has a space bar |
-| Kind of place | `Files::kindOf(url)` | The columns, the first view, the first order, and if there are sections |
-| Contents | `Files::watch(url)` | It accepts This PC and Quick access too. It sends `added`, `changed` and `removed` |
-| Sections | `FileTable`, `FileList` | Headers that open and close, in each view |
-| Tiles | `FileList` | One more view, for each folder |
+| Section | `FileInfo::section` | An id, a title and an order. Null for a normal file |
+| Space | `FileInfo::total` and `free` | The total and the free bytes, if the item has them. The tile then has a space bar |
+| Place | `FileInfo::place` | The item belongs to the system. No command moves, renames or removes it, and a drag makes a link |
+| Kind of place | `FolderView::Kind` | Each kind has its own list, with its columns, its view and its order |
+| Contents | `Files::computer()` | What is known now. `placesChanged()` tells when more is known, and `FileTable::set()` finds the difference |
+| Sections | `Cells`, `FileTable`, `FileList` | Headers that open and close, in each view. Each section is a small `Cells` at its own place |
+| Disks | `src/kde/disks.*` | Solid in its own thread: labels, icons, mount and eject |
 
 The view, the order and the columns are remembered for each kind of place, not
 for each folder.
@@ -74,7 +75,22 @@ window, Pin to Quick access, Format, Copy, Create shortcut, Rename, Properties.
 The menu of the empty part: View, Sort by, Group by, Refresh, Paste, Paste
 shortcut, Undo, Add a network location, Properties.
 
+A section is its header, 1 px, its items and 3 px. The positions of the headers are
+in the test `sectionsOfWindows`, for seven views. In List the sections are beside
+each other, each as wide as its longest name or its title, and they have no arrow.
+
+A file in a closed section is never selected, but for a chosen header: then all
+files of the section are selected, and the header shows it.
+
+## Not there yet
+
+- "Group by" for normal folders.
+- Rename and Format of a disk, and "Add a network location".
+- A disk that is mounted at a different place than `/media`, `/run/media` or `/mnt`.
+
 ## Order of the work
+
+All five steps are done.
 
 1. `kindOf`, sections and space in the interface, with tests that use files in
    memory.

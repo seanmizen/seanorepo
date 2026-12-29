@@ -104,6 +104,7 @@ public:
     // With its program. Only the URL is necessary. If the file is a link to a
     // place, found() has that place, and no program starts.
     virtual Task *open(const FileInfo &file, QWidget *owner) = 0;
+    virtual Task *eject(const FileInfo &disk, QWidget *owner) = 0; // done() has the error
     virtual bool canOpenTerminal(const QUrl &folder) const = 0;
     virtual Task *openTerminal(const QUrl &folder, QWidget *owner) = 0;
     // The entries of other programs for a menu. The owner keeps them, so it

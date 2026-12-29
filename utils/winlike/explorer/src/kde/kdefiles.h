@@ -3,6 +3,7 @@
 #pragma once
 #include "files.h"
 class KFileItem;
+class Disks;
 class Places;
 class QMimeData;
 
@@ -32,6 +33,7 @@ public:
     Task *searchText(const TextQuery &query, QObject *owner) override;
 
     Task *open(const FileInfo &file, QWidget *owner) override;
+    Task *eject(const FileInfo &disk, QWidget *owner) override;
     bool canOpenTerminal(const QUrl &folder) const override;
     Task *openTerminal(const QUrl &folder, QWidget *owner) override;
     QList<QAction *> openWithEntries(const QList<FileInfo> &files, QWidget *window, QObject *owner) override;
@@ -67,6 +69,7 @@ protected:
 
 private:
     Places *m_places;
+    Disks *m_disks;
 };
 
 // The file of KDE, and our plain data. The data keeps the file of KDE, which

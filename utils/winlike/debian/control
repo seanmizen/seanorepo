@@ -10,6 +10,7 @@ Build-Depends:
  debhelper-compat (= 13),
  extra-cmake-modules,
  libkf6kio-dev (>= 6.13),
+ libkf6solid-dev (>= 6.13),
  libkf6windowsystem-dev (>= 6.13),
  ninja-build,
  qt6-base-dev (>= 6.8),

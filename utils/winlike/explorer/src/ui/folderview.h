@@ -77,6 +77,7 @@ public:
     void paste();
     void remove(bool permanently);
     void properties();
+    void eject();
 
     bool showsHidden() const;
     void setShowsHidden(bool on);

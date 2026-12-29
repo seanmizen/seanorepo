@@ -62,6 +62,7 @@ public:
     bool canSearchText(const QUrl &folder) const override { return textSearch && !isRemote(folder); }
     Task *searchText(const TextQuery &query, QObject *owner) override;
     Task *open(const FileInfo &file, QWidget *owner) override;
+    Task *eject(const FileInfo &disk, QWidget *owner) override;
     bool canOpenTerminal(const QUrl &) const override { return true; }
     Task *openTerminal(const QUrl &folder, QWidget *owner) override;
     QList<QAction *> openWithEntries(const QList<FileInfo> &files, QWidget *window, QObject *owner) override;

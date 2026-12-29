@@ -423,6 +423,11 @@ Task *MemoryFiles::openTerminal(const QUrl &folder, QWidget *owner)
     calls << QStringLiteral("terminal ") + pathOf(folder);
     return change(owner, [] { return QList<FileInfo>(); });
 }
+Task *MemoryFiles::eject(const FileInfo &disk, QWidget *owner)
+{
+    calls << QStringLiteral("eject ") + disk.name;
+    return change(owner, [] { return QList<FileInfo>(); });
+}
 QList<QAction *> MemoryFiles::openWithEntries(const QList<FileInfo> &, QWidget *, QObject *owner)
 {
     disk("openWithEntries");

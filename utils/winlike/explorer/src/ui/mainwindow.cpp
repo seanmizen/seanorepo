@@ -219,6 +219,7 @@ void MainWindow::addCommands()
     // This PC and Quick access show their items as a folder does, but the items stay.
     auto listed = [this] { return view() && !view()->url().isEmpty() && view()->url() != Location::network(); };
     auto free = [this, some] { return some() && !view()->selectedItems().first().place; };
+    auto there = [this, some] { return some() && !view()->selectedItems().first().target.isEmpty(); }; // not a disk that is not mounted
     auto has = [this, listed](int column) {
         const ColumnList all = listed() ? view()->list()->columns() : ColumnList();
         return std::any_of(all.begin(), all.end(), [column](const ColumnState &c) { return c.column == column; });
@@ -237,7 +238,7 @@ void MainWindow::addCommands()
     add("refresh", "Refresh", {Qt::Key_F5, Qt::CTRL | Qt::Key_R}, [this] { view()->reload(); }, listed);
     add("open", "Open", {}, [this] { view()->openSelected(); }, some);
     add("cut", "Cut", {Qt::CTRL | Qt::Key_X}, [this] { view()->copy(true); }, free);
-    add("copy", "Copy", {Qt::CTRL | Qt::Key_C}, [this] { view()->copy(false); }, some);
+    add("copy", "Copy", {Qt::CTRL | Qt::Key_C}, [this] { view()->copy(false); }, there);
     add("copyPath", "Copy path", {Qt::CTRL | Qt::SHIFT | Qt::Key_C},
         [this] {
             QStringList out;
@@ -253,7 +254,8 @@ void MainWindow::addCommands()
     add("deletePermanently", "Permanently delete", {Qt::SHIFT | Qt::Key_Delete}, [this] { view()->remove(true); }, free);
     add("rename", "Rename", {Qt::Key_F2}, [this] { view()->rename(); }, [one, free] { return one() && free(); });
     add("newFolder", "New folder", {Qt::CTRL | Qt::SHIFT | Qt::Key_N}, [this] { view()->newFolder(); }, [this, real] { return real() && !view()->isSearch(); });
-    add("properties", "Properties", {Qt::ALT | Qt::Key_Return}, [this] { view()->properties(); }, [real, some] { return real() || some(); });
+    add("properties", "Properties", {Qt::ALT | Qt::Key_Return}, [this] { view()->properties(); }, [real, there] { return real() || there(); });
+    add("eject", "Eject", {}, [this] { view()->eject(); }, [this, one] { return one() && view()->selectedItems().first().ejects; });
     add("selectAll", "Select all", {Qt::CTRL | Qt::Key_A}, [this] { view()->selectAll(); }, listed);
     add("selectNone", "Select none", {}, [this] { view()->selectNone(); }, some);
     add("invertSelection", "Invert selection", {}, [this] { view()->invertSelection(); }, listed);
@@ -289,7 +291,7 @@ void MainWindow::addCommands()
     auto details = [this, listed] { return listed() && view()->look() == Looks::Details; };
     add("fitColumns", "Size all columns to fit", {}, [this] { view()->list()->fitAllColumns(); }, details);
     add("chooseColumns", "Choose columns...", {}, [this] { view()->list()->chooseColumns(); }, details);
-    auto folder = [this, one] { return one() && view()->selectedItems().first().folder; };
+    auto folder = [this, one, there] { return one() && there() && view()->selectedItems().first().folder; };
     auto isPin = [this] { return m_pins.contains(Location::normal(view()->selectedItems().first().target)); };
     add("pin", "Pin to Quick access", {}, [this] { changePins(NavPane::withPin(m_pins, view()->selectedItems().first().target)); },
         [folder, isPin] { return folder() && !isPin(); });
@@ -309,7 +311,7 @@ void MainWindow::addCommands()
         },
         [this, real] { return real() && m_files->canOpenTerminal(view()->url()); });
     add("openInNewWindow", "Open in new window", {}, [this] { openWindow(view()->selectedItems().first().target); },
-        [this, one] { return one() && view()->selectedItems().first().folder; });
+        folder);
     add("openFileLocation", "Open file location", {}, [this] { view()->openFileLocation(); }, [this, one] { return one() && view()->isSearch(); });
     add("newWindow", "Open new window", {Qt::CTRL | Qt::Key_N}, [this] { openWindow(view()->url()); });
     add("close", "Close", {Qt::CTRL | Qt::Key_W}, [this] { closeView(m_current); });
@@ -482,6 +484,8 @@ void MainWindow::fillMenu(QMenu *menu, bool onFile, bool more)
         const bool place = !items.isEmpty() && items.first().place;
         if (!items.isEmpty() && !items.first().folder)
             menu->addActions(m_files->openWithEntries(items, this, menu));
+        if (m_commands->isEnabled(QStringLiteral("eject")))
+            put("eject");
         if (!place)
             menu->addActions(m_files->otherEntries(items, this, menu)); // Compress, Extract, ...
         menu->addSeparator();
