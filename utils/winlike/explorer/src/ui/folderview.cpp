@@ -44,6 +44,7 @@ FolderView::FolderView(Files *files, QWidget *parent)
     m_split->addWidget(m_text);
     m_split->setHandleWidth(1);
     m_split->setChildrenCollapsible(false);
+    m_split->handle(1)->setCursor(Qt::SizeVerCursor);
     m_split->setStretchFactor(0, 1);
     m_split->setStretchFactor(1, 0);
     usePlainStyle(m_split);

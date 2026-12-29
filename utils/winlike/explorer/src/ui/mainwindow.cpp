@@ -77,6 +77,7 @@ MainWindow::MainWindow(Files *files, Theme theme)
     m_split->setHandleWidth(1);
     usePlainStyle(m_split);
     m_split->setChildrenCollapsible(false);
+    m_split->handle(1)->setCursor(Qt::SizeHorCursor); // as on the edge of the window. Qt gives the one for columns
     m_split->setStretchFactor(1, 1);
 
     QSettings s = settings();

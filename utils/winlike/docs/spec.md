@@ -515,6 +515,7 @@ numbers of the Details view.
 | Rows of the text pane | 21 px apart, highlight 22 px | Details view |
 | Title of the text pane | 25 px high, colour of the column header | Details view |
 | Divider | 1 px, colour of the navigation divider | Navigation pane |
+| Pointer on a divider | As on the edge of the window. Only the edge of a column has the split pointer | Measured |
 | Text pane, first height | 200 px | Our choice |
 | Path and size in a list of another width | They move with the width | Our choice |
 | Order of the results | By name | Our choice |
