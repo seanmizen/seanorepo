@@ -59,12 +59,14 @@ install a real computer.
 ## Explorer
 
 `explorer/` is a C++ program with Qt Widgets and KIO. The window, the address
-row, the Details view and the navigation pane work. The ribbon, the search and
-the preview pane are not there yet. [`docs/explorer-checklist.md`](docs/explorer-checklist.md)
+row, the Details view and the navigation pane work. The search box finds
+names in the folder and its subfolders. At the same time, ripgrep finds text in
+local files, and a second pane shows it. The ribbon and the preview pane are not
+there yet. [`docs/explorer-checklist.md`](docs/explorer-checklist.md)
 lists each Windows 10 item, and what we do with it.
 
 ```bash
-sudo apt-get install -y cmake g++ ninja-build qt6-base-dev libkf6kio-dev extra-cmake-modules
+sudo apt-get install -y cmake g++ ninja-build qt6-base-dev libkf6kio-dev extra-cmake-modules ripgrep
 cmake -S explorer -B explorer/build -G Ninja && cmake --build explorer/build
 ctest --test-dir explorer/build --output-on-failure
 explorer/build/winlike-explorer ~/Documents   # --light, --dark, or as the desktop

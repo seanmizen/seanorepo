@@ -11,11 +11,16 @@
 # -Part menus captures the ribbon buttons and the context menus instead. It only
 # points at the menu items. It never clicks one.
 #
+# -Part search captures a search in the test tree, the preview pane, the details
+# pane, and the pointer on their dividers. It adds test files to the tree. It
+# turns each pane on and off again, also when it stops early. If a pane was on
+# before, the captures of "pane on" and "pane off" are the other way round.
+#
 # Do not use the mouse or the keyboard while it runs. Before each key or click,
 # the script checks that its own Explorer window has the focus, and that a click
 # is on that window. If not, it stops.
 param([string]$Out = 'D:\winlike-ref\out', [string]$Tree = 'D:\winlike-ref\tree',
-      [ValidateSet('window', 'menus')][string]$Part = 'window')
+      [ValidateSet('window', 'menus', 'search')][string]$Part = 'window')
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
 Add-Type @'
@@ -36,6 +41,11 @@ public static class W {
   [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, IntPtr e);
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, string l, uint f, uint t, out IntPtr r);
+  public struct C { public int Size, Flags; public IntPtr Cursor; public P At; }
+  [DllImport("user32.dll")] static extern bool GetCursorInfo(ref C c);
+  [DllImport("user32.dll")] static extern IntPtr LoadCursor(IntPtr h, IntPtr id);
+  // True when the pointer is the left and right arrow, thus on a divider.
+  public static bool OnDivider() { C c = new C(); c.Size = Marshal.SizeOf(typeof(C)); GetCursorInfo(ref c); return c.Cursor == LoadCursor(IntPtr.Zero, (IntPtr)32644); }
   [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int a, out R r, int s);
 }
 '@
@@ -129,7 +139,45 @@ function RibbonPart {
   if ((Rows) -notmatch '^Beta') { Click ($o.L + 300) ($o.T + 195) }
 }
 
+# Finds the dividers: moves the pointer along a line in the file area.
+function Dividers($name) {
+  $o = Bounds; $y = $o.B - 120; $on = @()
+  for ($x = $o.L + 150; $x -lt $o.Rt - 10; $x += 2) { [void][W]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 12; if ([W]::OnDivider()) { $on += ($x - $o.L) } }
+  Note "$name`: the divider pointer shows at x = $($on -join ' ')"
+  if ($on.Count) { Point ($o.L + $on[-1]) $y; Shot "$name-divider-hover" }
+}
+# One pane: on, captures, off. The key is a switch, and Windows remembers it.
+function PanePart($name, $keys) {
+  Focus; Keys $keys
+  try {
+    $o = Bounds; Point ($o.L + 500) ($o.B - 60); Shot "$name-none"
+    Focus; Click ($o.L + 400) ($o.T + 287); Point ($o.L + 500) ($o.B - 60); Start-Sleep -Milliseconds 800
+    Shot "$name-file"; Dump "uia-$name"; Dividers $name
+  } finally { Focus; Keys $keys }
+  Shot "$name-off"
+}
+function SearchPart {
+  foreach ($t in @(@('dark', 0), @('light', 1))) {
+    $n = $t[0]; SetTheme $t[1]
+    PanePart "$n-preview" '%p'
+    PanePart "$n-details" '%+p'
+    foreach ($s in @(@('name', 'needle'), @('text', 'winlike'), @('none', 'zzqqzz'))) {
+      Focus; Keys '^e'; Keys $s[1]; Shot "$n-search-$($s[0])-first"
+      Start-Sleep -Seconds 4; $o = Bounds; Point ($o.L + 900) ($o.B - 40); Shot "$n-search-$($s[0])"
+      if ($n -eq 'dark') { Dump "uia-search-$($s[0])"; Note "search $($s[0]): $(Focused)" }
+      if ($s[0] -eq 'name') { Point ($o.L + 400) ($o.T + 215); Shot "$n-search-row-hover"; Click ($o.L + 400) ($o.T + 215); Shot "$n-search-row-selected" }
+      Focus; Keys '^e'; Keys '{ESC}'; Keys '{ESC}'; Shot "$n-search-$($s[0])-after-esc"
+      Focus; Keys '%{LEFT}'; Shot "$n-search-$($s[0])-after-back"; Focus; Keys '%{RIGHT}'
+      if ($n -eq 'dark') { Shot "dark-search-$($s[0])-after-forward" }
+      Focus; Keys '^e'; Keys '^a'; Keys '{DEL}'; Start-Sleep -Milliseconds 800
+    }
+  }
+}
+
 try {
+  if ($Part -eq 'search') {
+    foreach ($f in 'needle one.txt', 'Beta\needle two.txt', 'Gamma\Needle three.csv') { if (-not (Test-Path "$Tree\Alpha\$f")) { Set-Content "$Tree\Alpha\$f" 'a line with the word winlike in it' } }
+  }
   Start-Process explorer.exe "/n,`"$Tree\Alpha`""
   $shell = New-Object -ComObject Shell.Application
   $url = ([Uri]"$Tree\Alpha").AbsoluteUri
@@ -141,7 +189,7 @@ try {
   [void][W]::SetWindowPos($script:h, [IntPtr](-1), 200, 120, 1100, 640, 0x40)
   Start-Sleep -Milliseconds 700
 
-  if ($Part -eq 'menus') { RibbonPart }
+  if ($Part -eq 'menus') { RibbonPart } elseif ($Part -eq 'search') { SearchPart }
   else { foreach ($t in @(@('dark', 0), @('light', 1))) {
     $n = $t[0]; SetTheme $t[1]; Focus; Guard
     $o = Bounds

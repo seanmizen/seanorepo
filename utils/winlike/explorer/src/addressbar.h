@@ -36,6 +36,9 @@ public:
     void edit();        // Ctrl+L, Alt+D: text state, all text selected
     void openHistory(); // F4: text state, cursor at the end, history list open
     void cancelEdit();
+    void setBusy(bool on) { m_busy = on; update(); } // Refresh becomes Stop
+    bool isBusy() const { return m_busy; }
+    QRect refreshRect() const;
 
     // For the tests and for accessibility.
     const QList<Crumb> &crumbs() const { return m_crumbs; }
@@ -54,6 +57,7 @@ public:
 Q_SIGNALS:
     void navigate(const QUrl &url);
     void refresh();
+    void stop();
     void invalidText(const QString &text);
 
 protected:
@@ -82,7 +86,7 @@ private:
     void accept(const QString &text);
     void suggest(const QString &text);
     QRect historyRect() const;
-    QRect refreshRect() const;
+    bool m_busy = false;
 
     QUrl m_url;
     QList<Crumb> m_crumbs;

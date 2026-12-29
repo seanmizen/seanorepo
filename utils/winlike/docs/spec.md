@@ -158,7 +158,43 @@ different background in light mode (`#f2f2f2`).
 | Name, descending | Folders last |
 | Type, descending | Folders first |
 
+## Search
+
+Windows shows one list. We show two: names on the left side, text in files on
+the right side. The right pane has no equivalent in Windows 10, so it uses the
+measured numbers of the Details view.
+
+| Part of ours | Value | From |
+| --- | --- | --- |
+| Rows of the text pane | 21 px apart, highlight 22 px | Details view |
+| Title of the text pane | 25 px high, colour of the column header | Details view |
+| Divider | 1 px, colour of the navigation divider | Navigation pane |
+| Text pane, first width | 320 px | Our choice |
+| Name results | Details view with one more column, Folder (240 px) | Our choice |
+
 ## Not measured yet
+
+These parts of the search are not captured. `measure/capture-explorer.ps1
+-Part search` captures them. Until then, our version is the nearest measured
+value or our choice:
+
+- The search results page: its row layout, its columns, and the highlight of the
+  found text.
+- The text while it works ("Working on it...") and when it finds nothing ("No
+  items match your search."), and the position of both.
+- The window title and the address row during a search.
+- The time before a search starts (we wait 250 ms).
+- Esc, Back and Forward during a search. In ours, Esc and Back close the search,
+  and Forward does not open it again.
+- The Stop symbol in place of Refresh.
+- The preview pane and the details pane: width, colours, and text when no file is
+  selected.
+- The divider of a side pane: colour, hover, and the width that the pointer can
+  hold.
+- The progress bar in the address bar. Ours has none.
+
+Other parts:
+
 
 Ribbon buttons (captured, not measured), the maximised window, the inactive window, row hover in light
 mode (we use `#e5f3ff`, the hover colour of the address bar), scroll bar states, and other scaling values.

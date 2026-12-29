@@ -268,7 +268,7 @@ void AddressBar::paintEvent(QPaintEvent *)
         p.fillRect(refreshRect(), m_pal.hover);
     p.fillRect(QRect(refreshRect().left() - 1, 1, 1, Height - 2), m_pal.band.lightness() < 128 ? QColor(0x151515) : m_pal.border);
     Glyphs::chevronDownLarge(p, centre(historyRect()) + QPointF(-1, 1), m_pal.glyph);
-    Glyphs::refresh(p, centre(refreshRect()), m_pal.glyph);
+    m_busy ? Glyphs::cross(p, centre(refreshRect()), m_pal.glyph) : Glyphs::refresh(p, centre(refreshRect()), m_pal.glyph);
 }
 
 void AddressBar::resizeEvent(QResizeEvent *)
@@ -320,7 +320,7 @@ void AddressBar::mouseReleaseEvent(QMouseEvent *e)
     if (down.part == Name)
         Q_EMIT navigate(m_crumbs[down.i].url);
     else if (down.part == Refresh)
-        Q_EMIT refresh();
+        m_busy ? Q_EMIT stop() : Q_EMIT refresh();
 }
 void AddressBar::contextMenuEvent(QContextMenuEvent *e)
 {

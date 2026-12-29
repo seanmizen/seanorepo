@@ -25,7 +25,9 @@ AddressRow::AddressRow(QWidget *parent)
     usePlainStyle(m_search);
     m_search->setAccessibleName(QStringLiteral("Search"));
     connect(m_bar, &AddressBar::navigate, this, &AddressRow::navigate);
-    connect(m_search, &QLineEdit::textChanged, this, &AddressRow::searchChanged);
+    connect(m_search, &QLineEdit::textEdited, this, &AddressRow::searchChanged);
+    connect(m_search, &QLineEdit::returnPressed, this, &AddressRow::searchNow);
+    m_search->installEventFilter(this);
 
     setPalette10(m_pal);
 }
@@ -46,12 +48,25 @@ void AddressRow::setState(const QUrl &url, const QList<QUrl> &steps, int at)
     m_at = at;
     if (other) {
         m_bar->setUrl(url);
-        m_search->clear();
         m_search->setPlaceholderText(QStringLiteral("Search %1").arg(m_bar->crumbs().last().name));
     }
     update();
 }
 
+void AddressRow::setSearch(const QString &text)
+{
+    if (m_search->text() != text) // else the cursor moves while the user types
+        m_search->setText(text);
+}
+bool AddressRow::eventFilter(QObject *o, QEvent *e)
+{
+    if (o == m_search && e->type() == QEvent::KeyPress && static_cast<QKeyEvent *>(e)->key() == Qt::Key_Escape) {
+        m_search->clear();
+        Q_EMIT searchChanged({});
+        return true;
+    }
+    return QWidget::eventFilter(o, e);
+}
 QRect AddressRow::searchRect() const { return {width() - RightEdge - m_searchWidth, BarY, m_searchWidth, AddressBar::Height}; }
 QRect AddressRow::dividerRect() const { return {searchRect().left() - Gap, 0, Gap, Height}; }
 void AddressRow::resizeEvent(QResizeEvent *)

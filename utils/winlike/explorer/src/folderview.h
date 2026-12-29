@@ -9,6 +9,11 @@
 #include <QWidget>
 
 class FileList;
+class NameResults;
+class QSplitter;
+class QTimer;
+class Search;
+class TextPane;
 class KDirModel;
 class KDirSortFilterProxyModel;
 class QListWidget;
@@ -24,14 +29,27 @@ public:
 
     QUrl url() const { return m_url; }
     QString title() const;
-    const QList<QUrl> &steps() const { return m_steps; }
-    int stepIndex() const { return m_at; }
+    // While a search is open it is one more step, so Back closes it.
+    QList<QUrl> steps() const;
+    int stepIndex() const { return isSearch() ? m_at + 1 : m_at; }
     bool canGoUp() const;
 
     void open(const QUrl &url); // checks the folder, then adds a history step
     void goToStep(int index);
     void up();
     void reload();
+
+    // The search in this folder. Each view has its own.
+    void setSearch(const QString &text); // starts soon, when the user stops typing. Empty: closes it
+    void searchNow();
+    void stopSearch(); // keeps what it found
+    bool isSearch() const { return !m_searchText.isEmpty(); }
+    bool isSearching() const;
+    QString searchText() const { return m_searchText; }
+    void openFileLocation();
+    TextPane *textPane() const { return m_text; }
+    int textPaneWidth() const { return m_textWidth; }
+    void setTextPaneWidth(int w);
 
     int count() const;
     KFileItemList selectedItems() const;
@@ -55,22 +73,33 @@ public:
     bool showsExtensions() const { return m_extensions; }
     void setShowsExtensions(bool on);
     void setPalette10(const WindowPalette &p);
-    FileList *list() const { return m_list; }
+    FileList *list() const { return isSearch() ? m_found : m_list; }
 
 Q_SIGNALS:
     void locationChanged();
     void selectionChanged();
     void countChanged();
+    void searchStateChanged();
+    void textPaneResized(int width);
     void failed(const QString &message);
     void menuRequested(QPoint global, bool onFile);
 
+protected:
+    bool eventFilter(QObject *o, QEvent *e) override;
+
 private:
+    void setUpList(FileList *list);
+    void removeResults(const QList<QUrl> &urls);
+    void showSearchState();
+    void rememberSearch();
     void arriveAt(const QUrl &url, const QString &select);
     void show(const QUrl &url);
     void activate(const QModelIndex &index);
+    void openItem(const KFileItem &item);
     QList<QUrl> selectedUrls() const;
     QUrl m_url;
     QList<QUrl> m_steps;
+    QStringList m_stepSearch; // the search that was open in each step
     int m_at = -1, m_request = 0;
     bool m_extensions = true;
     QString m_pendingName;
@@ -80,4 +109,14 @@ private:
     QStackedWidget *m_stack;
     FileList *m_list;
     QListWidget *m_places; // This PC
+    QSplitter *m_split;
+    QTimer *m_delay;
+    Search *m_search;
+    NameResults *m_names;
+    KDirSortFilterProxyModel *m_namesProxy;
+    FileList *m_found;
+    TextPane *m_text;
+    bool m_textActive = false; // the user works in the text pane
+    int m_textWidth = 320;
+    QString m_searchText;
 };

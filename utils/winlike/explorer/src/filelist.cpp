@@ -52,7 +52,7 @@ QString FileDelegate::display(const QModelIndex &index) const
     const KFileItem item = index.data(KDirModel::FileItemRole).value<KFileItem>();
     switch (index.column()) {
     case KDirModel::Name: {
-        const QString name = item.text();
+        const QString name = item.text().replace(QLatin1Char('\n'), QLatin1Char(' '));
         const qsizetype dot = name.lastIndexOf(QLatin1Char('.'));
         return extensions || item.isDir() || dot <= 0 ? name : name.left(dot);
     }
@@ -163,6 +163,15 @@ void FileList::setPalette10(const WindowPalette &p)
     setStyleSheet(QStringLiteral("QTreeView{background:%1;border:0;outline:0}").arg(p.list.name()) + scrollBarStyle(p));
     m_header->viewport()->update();
     viewport()->update();
+}
+void FileList::paintEvent(QPaintEvent *e)
+{
+    QTreeView::paintEvent(e);
+    if (m_message.isEmpty() || !model() || model()->rowCount() > 0)
+        return;
+    QPainter p(viewport());
+    p.setPen(m_pal->detail);
+    p.drawText(QRect(0, 14, viewport()->width(), 22), Qt::AlignCenter, m_message);
 }
 QRect FileList::rowRect(const QModelIndex &index) const
 {

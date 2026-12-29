@@ -116,6 +116,13 @@ MainWindow::MainWindow(Theme theme)
     connect(m_row, &AddressRow::navigate, this, [this](const QUrl &u) { view()->open(u); view()->setFocus(); });
     connect(m_row, &AddressRow::step, this, [this](int i) { view()->goToStep(i); });
     connect(m_row, &AddressRow::up, this, [this] { view()->up(); });
+    connect(m_row, &AddressRow::searchChanged, this, [this](const QString &t) {
+        view()->setSearch(t);
+        if (t.isEmpty())
+            view()->setFocus();
+    });
+    connect(m_row, &AddressRow::searchNow, this, [this] { view()->searchNow(); });
+    connect(m_row->bar(), &AddressBar::stop, this, [this] { view()->stopSearch(); });
     connect(m_row->bar(), &AddressBar::refresh, this, [this] { view()->reload(); });
     connect(m_row->bar(), &AddressBar::invalidText, this,
             [this](const QString &t) { showError(QStringLiteral("Cannot find '%1'. Check the spelling and try again.").arg(t)); });
@@ -141,6 +148,17 @@ int MainWindow::addView(const QUrl &url)
     connect(v, &FolderView::locationChanged, this, ifCurrent([this] { syncView(); }));
     connect(v, &FolderView::selectionChanged, this, ifCurrent([this] { Q_EMIT m_commands->changed(); }));
     connect(v, &FolderView::countChanged, this, ifCurrent([this] { Q_EMIT m_commands->changed(); }));
+    connect(v, &FolderView::searchStateChanged, this, ifCurrent([this] {
+        m_row->bar()->setBusy(view()->isSearching());
+        Q_EMIT m_commands->changed();
+    }));
+    v->setTextPaneWidth(settings().value(QStringLiteral("textPaneWidth"), v->textPaneWidth()).toInt());
+    connect(v, &FolderView::textPaneResized, this, [this, v](int w) {
+        settings().setValue(QStringLiteral("textPaneWidth"), w);
+        for (FolderView *other : m_views)
+            if (other != v)
+                other->setTextPaneWidth(w);
+    });
     connect(v, &FolderView::failed, this, &MainWindow::showError);
     connect(v, &FolderView::menuRequested, this, &MainWindow::showMenu);
     v->setShowsHidden(settings().value(QStringLiteral("hidden"), false).toBool());
@@ -179,6 +197,8 @@ void MainWindow::syncView()
     if (view()->url().isEmpty()) // a new view, before its folder arrives
         return;
     m_row->setState(view()->url(), view()->steps(), view()->stepIndex());
+    m_row->setSearch(view()->searchText());
+    m_row->bar()->setBusy(view()->isSearching());
     m_nav->setCurrent(view()->url());
     m_title->setTitle(view()->title());
     setWindowTitle(view()->title());
@@ -213,13 +233,13 @@ void MainWindow::addCommands()
             QApplication::clipboard()->setText(out.join(QLatin1Char('\n')));
         },
         some);
-    add("paste", "Paste", {Qt::CTRL | Qt::Key_V}, [this] { view()->paste(); }, [real] { return real() && FolderView::clipboardHasFiles(); });
+    add("paste", "Paste", {Qt::CTRL | Qt::Key_V}, [this] { view()->paste(); }, [this, real] { return real() && !view()->isSearch() && FolderView::clipboardHasFiles(); });
     add("undo", "Undo", {Qt::CTRL | Qt::Key_Z}, [] { KIO::FileUndoManager::self()->undo(); },
         [] { return KIO::FileUndoManager::self()->isUndoAvailable(); });
     add("delete", "Delete", {Qt::Key_Delete, Qt::CTRL | Qt::Key_D}, [this] { view()->remove(false); }, some);
     add("deletePermanently", "Permanently delete", {Qt::SHIFT | Qt::Key_Delete}, [this] { view()->remove(true); }, some);
     add("rename", "Rename", {Qt::Key_F2}, [this] { view()->rename(); }, one);
-    add("newFolder", "New folder", {Qt::CTRL | Qt::SHIFT | Qt::Key_N}, [this] { view()->newFolder(); }, real);
+    add("newFolder", "New folder", {Qt::CTRL | Qt::SHIFT | Qt::Key_N}, [this] { view()->newFolder(); }, [this, real] { return real() && !view()->isSearch(); });
     add("properties", "Properties", {Qt::ALT | Qt::Key_Return}, [this] { view()->properties(); }, real);
     add("selectAll", "Select all", {Qt::CTRL | Qt::Key_A}, [this] { view()->selectAll(); }, real);
     add("selectNone", "Select none", {}, [this] { view()->selectNone(); }, some);
@@ -259,6 +279,7 @@ void MainWindow::addCommands()
         [this, real] { return real() && view()->url().isLocalFile(); });
     add("openInNewWindow", "Open in new window", {}, [this] { openWindow(view()->selectedItems().first().targetUrl()); },
         [this, one] { return one() && view()->selectedItems().first().isDir(); });
+    add("openFileLocation", "Open file location", {}, [this] { view()->openFileLocation(); }, [this, one] { return one() && view()->isSearch(); });
     add("newWindow", "Open new window", {Qt::CTRL | Qt::Key_N}, [this] { openWindow(view()->url()); });
     add("close", "Close", {Qt::CTRL | Qt::Key_W}, [this] { closeView(m_current); });
     // Tested on Windows 10: Ctrl+L and Alt+D select all the text. F4 opens the
@@ -330,6 +351,8 @@ void MainWindow::fillMenu(QMenu *menu, KFileItemActions *actions, bool onFile, b
         menu->setDefaultAction(put("open"));
         if (items.size() == 1 && items.first().isDir())
             put("openInNewWindow");
+        if (view()->isSearch())
+            put("openFileLocation");
         actions->setItemListProperties(KFileItemListProperties(items));
         actions->setParentWidget(this);
         if (!items.isEmpty() && !items.first().isDir())

@@ -20,15 +20,18 @@ public:
     QRect dividerRect() const;
     // The row holds no history. Each folder view has its own, so that tabs work.
     void setState(const QUrl &url, const QList<QUrl> &steps, int at);
+    void setSearch(const QString &text); // the text of the view that is shown now
     void setPalette10(const Palette &p);
 
 Q_SIGNALS:
     void navigate(const QUrl &url);
     void step(int index); // Back, Forward and the Recent menu
     void up();
-    void searchChanged(const QString &text);
+    void searchChanged(const QString &text); // by the user, not by setSearch
+    void searchNow();                        // Enter
 
 protected:
+    bool eventFilter(QObject *o, QEvent *e) override;
     void paintEvent(QPaintEvent *) override;
     void resizeEvent(QResizeEvent *) override;
     void mouseMoveEvent(QMouseEvent *) override;
