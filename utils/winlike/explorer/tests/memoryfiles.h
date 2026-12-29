@@ -74,6 +74,8 @@ public:
     Task *rename(const FileInfo &file, const QString &name, QWidget *owner) override;
     Task *renameAll(const QList<FileInfo> &files, const QStringList &names, QWidget *owner) override;
     Task *askRename(const QList<FileInfo> &files, QWidget *owner) override;
+    Task *restore(const QList<FileInfo> &files, QWidget *owner) override;
+    Task *emptyBin(QWidget *owner) override;
     Task *remove(const QList<FileInfo> &files, bool permanently, QWidget *owner) override;
     void putInClipboard(const QList<FileInfo> &files, bool cut) override;
     bool clipboardHasFiles() const override { return !m_clipboard.isEmpty(); }
@@ -109,6 +111,7 @@ private:
     void move(const QString &from, const QString &to);
     void told(std::function<void(MemoryWatch *)> tell);
     QList<Crumb> m_places;
+    QHash<QUrl, std::pair<QUrl, QDateTime>> m_deleted; // files in the bin: the place before, and when
     QMap<QString, Node> m_nodes; // by the path in small letters
     QStringList m_clipboard;
     bool m_cut = false;

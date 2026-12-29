@@ -33,6 +33,8 @@ struct FileInfo {
     // target, and Files::open() gives it.
     bool place = false;
     QString note; // why it does not open at once: "Not mounted". It shows below the name, and the icon is pale
+    QUrl original;    // only in the Recycle Bin: where the file was. Files::restore() puts it back there
+    QDateTime deleted; // and when it went
     bool ejects = false; // Files::eject() can take it out
     quint64 total = 0, free = 0;            // the space of a disk. Total 0: this is no disk, or nobody knows yet
     // Empty until Files::describe() fills them, because that can read the file.

@@ -31,6 +31,10 @@ The useful part of it is the disks that are not mounted, and This PC shows those
 |---|---|---|---|
 | Hidden files | An attribute | A name that starts with a dot | Linux |
 | Types in the New menu | Each program adds its own | Text Document, and the files in the Templates folder of the user | Linux |
+| Many files that are `x (1)` to `x (3)`, renamed to `x` | One keeps its name | All get new numbers | Choice |
+| Recycle Bin | On the desktop only | On the desktop and in the navigation pane | Choice |
+| Undo of Restore | Yes | No | For now |
+| Icon of an empty bin | Different from a full one | The same | For now |
 | New, Shortcut | A wizard with two pages and Browse | One question for the location | Choice |
 
 ## Mouse

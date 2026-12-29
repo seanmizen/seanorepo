@@ -21,7 +21,7 @@ class FileTable : public QAbstractTableModel
     Q_OBJECT
 public:
     // The first four are the standard ones. columns.h has the names and the order.
-    enum Column { Name, Size, Modified, Type, Folder, FolderPath, Created, Accessed, Attributes, Extension, LinkTarget, Owner, TotalSize, FreeSpace, ColumnCount };
+    enum Column { Name, Size, Modified, Type, Folder, FolderPath, Created, Accessed, Attributes, Extension, LinkTarget, Owner, TotalSize, FreeSpace, Original, Deleted, ColumnCount };
     enum Role { FileRole = Qt::UserRole + 100 }; // a FileInfo, without the type and the icon
     static constexpr int Together = 100; // ms. New files show at most this often, all together
     // The results of a search can hold a folder and the files in it.

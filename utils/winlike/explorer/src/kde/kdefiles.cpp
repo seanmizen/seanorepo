@@ -1,4 +1,5 @@
 #include "kdefiles.h"
+#include "bin.h"
 #include "disks.h"
 #include "guard.h"
 #include "jobs.h"
@@ -60,6 +61,8 @@ FileInfo infoOf(const KFileItem &item)
     f.created = time(KIO::UDSEntry::UDS_CREATION_TIME);
     f.accessed = time(KIO::UDSEntry::UDS_ACCESS_TIME);
     f.own = QVariant::fromValue(item);
+    if (Bin::holds(f.url))
+        Bin::fill(f, item);
     return f;
 }
 KFileItem itemOf(const FileInfo &file)
@@ -143,6 +146,8 @@ Task *KdeFiles::list(const QUrl &folder, bool hidden, QObject *owner)
 }
 Watch *KdeFiles::watch(const QUrl &folder, QWidget *owner)
 {
+    if (folder == Location::recycleBin())
+        return new KdeWatch(Bin::url(), owner);
     if (folder.isLocalFile())
         m_places->learn(folder.toLocalFile());
     return new KdeWatch(folder, owner);
@@ -462,6 +467,28 @@ Task *KdeFiles::remove(const QList<FileInfo> &files, bool permanently, QWidget *
     return task;
 }
 
+Task *KdeFiles::restore(const QList<FileInfo> &files, QWidget *owner)
+{
+    if (const QString why = ::problemOf(files); !why.isEmpty())
+        return new RefusedTask(why, owner);
+    QList<RestoreJob::Step> steps;
+    for (const FileInfo &f : files)
+        if (Bin::holds(f.url) && !f.original.isEmpty())
+            steps.append({f.url, f.original});
+    auto *job = new RestoreJob(steps, owner->window());
+    auto *task = new JobTask(job, JobTask::Change, owner);
+    startSoon(job);
+    return task;
+}
+Task *KdeFiles::emptyBin(QWidget *owner)
+{
+    using Ask = KIO::AskUserActionInterface;
+    auto *job = new KIO::DeleteOrTrashJob({}, Ask::EmptyTrash, Ask::ForceConfirmation, nullptr);
+    KJobWidgets::setWindow(job, owner->window());
+    auto *task = new JobTask(job, JobTask::Change, owner);
+    startSoon(job);
+    return task;
+}
 void KdeFiles::putInClipboard(const QList<FileInfo> &files, bool cut)
 {
     if (const QString why = ::problemOf(files); !why.isEmpty()) {

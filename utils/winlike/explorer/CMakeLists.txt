@@ -32,7 +32,7 @@ target_include_directories(explorer-ui PUBLIC src/ui)
 target_link_libraries(explorer-ui PUBLIC explorer-files Qt6::Widgets)
 
 add_library(explorer-kde STATIC
-  src/kde/disks.cpp src/kde/guard.cpp src/kde/jobs.cpp src/kde/kdefiles.cpp src/kde/links.cpp src/kde/paths.cpp src/kde/places.cpp src/kde/ripgrep.cpp src/kde/shadow.cpp)
+  src/kde/bin.cpp src/kde/disks.cpp src/kde/guard.cpp src/kde/jobs.cpp src/kde/kdefiles.cpp src/kde/links.cpp src/kde/paths.cpp src/kde/places.cpp src/kde/ripgrep.cpp src/kde/shadow.cpp)
 target_include_directories(explorer-kde PUBLIC src/kde)
 target_link_libraries(explorer-kde PUBLIC explorer-files
   PRIVATE Qt6::Widgets KF6::KIOCore KF6::KIOGui KF6::KIOWidgets KF6::KIOFileWidgets KF6::Solid KF6::WindowSystem)

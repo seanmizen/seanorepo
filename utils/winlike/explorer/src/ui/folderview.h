@@ -30,8 +30,8 @@ public:
     ~FolderView() override;
 
     // Each kind of place has its own list, with its own view, columns and order.
-    enum class Kind { Folder, Results, ThisPc, QuickAccess };
-    static constexpr std::array Kinds{Kind::Folder, Kind::Results, Kind::ThisPc, Kind::QuickAccess};
+    enum class Kind { Folder, Results, ThisPc, QuickAccess, Bin };
+    static constexpr std::array Kinds{Kind::Folder, Kind::Results, Kind::ThisPc, Kind::QuickAccess, Kind::Bin};
     Kind kind() const;
     FileList *list(Kind kind) const { return m_lists[size_t(kind)]; }
     Look look() const { return look(kind()); }
@@ -80,6 +80,8 @@ public:
     void remove(bool permanently);
     void properties();
     void eject();
+    void restore(); // the selected files, or all files if there are none
+    void emptyBin();
 
     bool showsHidden() const;
     void setShowsHidden(bool on);

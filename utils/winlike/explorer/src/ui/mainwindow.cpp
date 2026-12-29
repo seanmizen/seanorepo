@@ -39,6 +39,7 @@ static KindKeys keysOf(Kind kind)
     case Kind::Results: return {QStringLiteral("resultsView"), QStringLiteral("resultsColumns"), Columns::Set::Results};
     case Kind::ThisPc: return {QStringLiteral("thisPcView"), QStringLiteral("thisPcColumns"), Columns::Set::ThisPc};
     case Kind::QuickAccess: return {QStringLiteral("quickAccessView"), QStringLiteral("quickAccessColumns"), Columns::Set::Folder};
+    case Kind::Bin: return {QStringLiteral("binView"), QStringLiteral("binColumns"), Columns::Set::Bin};
     case Kind::Folder: break;
     }
     return {QStringLiteral("view"), QStringLiteral("columns"), Columns::Set::Folder};
@@ -221,6 +222,7 @@ void MainWindow::addCommands()
     // This PC and Quick access show their items as a folder does, but the items stay.
     auto listed = [this] { return view() && !view()->url().isEmpty() && view()->url() != Location::network(); };
     auto free = [this, some] { return some() && !view()->selectedItems().first().place; };
+    auto bin = [this] { return view() && view()->kind() == Kind::Bin; };
     auto there = [this, some] { return some() && !view()->selectedItems().first().target.isEmpty(); }; // not a disk that is not mounted
     auto has = [this, listed](int column) {
         const ColumnList all = listed() ? view()->list()->columns() : ColumnList();
@@ -240,7 +242,7 @@ void MainWindow::addCommands()
     add("refresh", "Refresh", {Qt::Key_F5, Qt::CTRL | Qt::Key_R}, [this] { view()->reload(); }, listed);
     add("open", "Open", {}, [this] { view()->openSelected(); }, some);
     add("cut", "Cut", {Qt::CTRL | Qt::Key_X}, [this] { view()->copy(true); }, free);
-    add("copy", "Copy", {Qt::CTRL | Qt::Key_C}, [this] { view()->copy(false); }, there);
+    add("copy", "Copy", {Qt::CTRL | Qt::Key_C}, [this] { view()->copy(false); }, [there, bin] { return there() && !bin(); });
     add("copyPath", "Copy path", {Qt::CTRL | Qt::SHIFT | Qt::Key_C},
         [this] {
             QStringList out;
@@ -254,7 +256,10 @@ void MainWindow::addCommands()
         [this] { return m_files->canUndo(); });
     add("delete", "Delete", {Qt::Key_Delete, Qt::CTRL | Qt::Key_D}, [this] { view()->remove(false); }, free);
     add("deletePermanently", "Permanently delete", {Qt::SHIFT | Qt::Key_Delete}, [this] { view()->remove(true); }, free);
-    add("rename", "Rename", {Qt::Key_F2}, [this] { view()->rename(); }, free);
+    add("rename", "Rename", {Qt::Key_F2}, [this] { view()->rename(); }, [free, bin] { return free() && !bin(); });
+    add("restore", "Restore", {}, [this] { view()->restore(); }, [bin, some] { return bin() && some(); });
+    add("restoreAll", "Restore all items", {}, [this] { view()->selectNone(); view()->restore(); }, [this, bin] { return bin() && view()->count(); });
+    add("emptyBin", "Empty Recycle Bin", {}, [this] { view()->emptyBin(); }, [this, bin] { return bin() && view()->count(); });
     add("newFolder", "New folder", {Qt::CTRL | Qt::SHIFT | Qt::Key_N}, [this] { view()->newFolder(); }, [this, real] { return real() && !view()->isSearch(); });
     add("properties", "Properties", {Qt::ALT | Qt::Key_Return}, [this] { view()->properties(); }, [real, there] { return real() || there(); });
     add("eject", "Eject", {}, [this] { view()->eject(); }, [this, one] { return one() && view()->selectedItems().first().ejects; });
@@ -281,7 +286,8 @@ void MainWindow::addCommands()
         [] { return true; }, [this] { return view()->showsHidden(); });
     for (auto [id, text, column] : {std::tuple{"sortName", "Name", int(FileTable::Name)}, {"sortDate", "Date modified", int(FileTable::Modified)},
                                     {"sortType", "Type", int(FileTable::Type)}, {"sortSize", "Size", int(FileTable::Size)},
-                                    {"sortTotal", "Total size", int(FileTable::TotalSize)}, {"sortFree", "Free space", int(FileTable::FreeSpace)}})
+                                    {"sortTotal", "Total size", int(FileTable::TotalSize)}, {"sortFree", "Free space", int(FileTable::FreeSpace)},
+                                    {"sortOriginal", "Original location", int(FileTable::Original)}, {"sortDeleted", "Date deleted", int(FileTable::Deleted)}})
         add(id, text, {}, [this, column = column] { sortBy(column, view()->list()->header()->sortIndicatorOrder()); }, [has, column = column] { return has(column); },
             [this, column = column] { return view()->list()->header()->sortIndicatorSection() == column; }, "Sort by");
     for (auto [id, text, order] : {std::tuple{"sortUp", "Ascending", Qt::AscendingOrder}, {"sortDown", "Descending", Qt::DescendingOrder}})
@@ -293,7 +299,7 @@ void MainWindow::addCommands()
     auto details = [this, listed] { return listed() && view()->look() == Looks::Details; };
     add("fitColumns", "Size all columns to fit", {}, [this] { view()->list()->fitAllColumns(); }, details);
     add("chooseColumns", "Choose columns...", {}, [this] { view()->list()->chooseColumns(); }, details);
-    auto folder = [this, one, there] { return one() && there() && view()->selectedItems().first().folder; };
+    auto folder = [this, one, there, bin] { return one() && there() && !bin() && view()->selectedItems().first().folder; };
     auto isPin = [this] { return m_pins.contains(Location::normal(view()->selectedItems().first().target)); };
     add("pin", "Pin to Quick access", {}, [this] { changePins(NavPane::withPin(m_pins, view()->selectedItems().first().target)); },
         [folder, isPin] { return folder() && !isPin(); });
@@ -508,7 +514,13 @@ void MainWindow::fillMenu(QMenu *menu, bool onFile, bool more)
         return a;
     };
     auto put = [&](const char *id) { return putIn(menu, QString::fromLatin1(id)); };
-    if (onFile) {
+    if (view()->kind() == Kind::Bin && onFile) { // the menu of Windows
+        put("restore");
+        menu->addSeparator();
+        put("cut");
+        menu->addSeparator();
+        put("delete");
+    } else if (onFile) {
         const QList<FileInfo> items = view()->selectedItems();
         menu->setDefaultAction(put("open"));
         if (items.size() == 1 && items.first().folder) {
@@ -552,7 +564,7 @@ void MainWindow::fillMenu(QMenu *menu, bool onFile, bool more)
         putIn(show, QStringLiteral("hidden"));
         QMenu *sort = menu->addMenu(QStringLiteral("Sort by"));
         QStringList orders;
-        for (const char *id : {"sortName", "sortDate", "sortType", "sortSize", "sortTotal", "sortFree"})
+        for (const char *id : {"sortName", "sortDate", "sortType", "sortSize", "sortTotal", "sortFree", "sortOriginal", "sortDeleted"})
             if (m_commands->isEnabled(QString::fromLatin1(id)))
                 orders.append(QString::fromLatin1(id));
         choice(sort, orders);
@@ -560,6 +572,11 @@ void MainWindow::fillMenu(QMenu *menu, bool onFile, bool more)
         choice(sort, {QStringLiteral("sortUp"), QStringLiteral("sortDown")});
         put("refresh");
         menu->addSeparator();
+        if (view()->kind() == Kind::Bin) {
+            put("emptyBin");
+            put("restoreAll");
+            menu->addSeparator();
+        }
         put("paste");
         if (m_commands->isEnabled(QStringLiteral("undo")))
             put("undo");

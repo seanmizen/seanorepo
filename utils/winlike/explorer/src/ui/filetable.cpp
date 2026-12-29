@@ -93,6 +93,8 @@ QString FileTable::text(const Row &r, int column) const
     case Owner: return described(r).owner;
     case TotalSize: return f.total ? sizeText(f.total) : QString();
     case FreeSpace: return f.total ? sizeText(f.free) : QString();
+    case Original: return f.original.isEmpty() ? QString() : m_source->shownPath(m_source->parentOf(f.original));
+    case Deleted: return dateText(f.deleted);
     default: return {};
     }
 }
@@ -117,6 +119,7 @@ void FileTable::makeKey(Row &r) const
     case Modified: r.number = number(f.modified); return;
     case Created: r.number = number(f.created); return;
     case Accessed: r.number = number(f.accessed); return;
+    case Deleted: r.number = number(f.deleted); return;
     case Size: r.number = f.folder ? 0 : qint64(f.size); return;
     case TotalSize: r.number = qint64(f.total); return;
     case FreeSpace: r.number = qint64(f.free); return;

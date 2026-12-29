@@ -195,6 +195,16 @@ setting kwinrc org.kde.kdecoration2 BorderSize Tiny
 # Left: the icon with the window menu. Right: minimise, maximise, close.
 setting kwinrc org.kde.kdecoration2 ButtonsOnLeft M
 setting kwinrc org.kde.kdecoration2 ButtonsOnRight IAX
+# The Recycle Bin on the desktop. A link to trash:/ would open Dolphin. The file is
+# executable, because Plasma asks before it starts one that is not.
+desktop="$(xdg-user-dir DESKTOP 2> /dev/null || echo "$HOME/Desktop")"
+bin="$desktop/recycle-bin.desktop"
+bin_text=$'[Desktop Entry]\nType=Application\nName=Recycle Bin\nExec=sexplorer winlike:/recycle-bin\nIcon=user-trash\n'
+if [ -d "$desktop" ] && command -v sexplorer > /dev/null && ! { [ -x "$bin" ] && printf %s "$bin_text" | cmp -s - "$bin"; }; then
+    printf %s "$bin_text" > "$bin"
+    chmod +x "$bin"
+    changed "Recycle Bin on the desktop"
+fi
 # The Explorer had a different name before.
 while read -r line; do changed "$line"; done < <(bash "$HERE/rename-explorer.sh")
 # The Start key needs no setting. Plasma opens the launcher with it, and the

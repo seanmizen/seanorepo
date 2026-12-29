@@ -17,7 +17,8 @@ namespace Location {
 QUrl quickAccess();
 QUrl thisPc();
 QUrl network();
-bool isVirtual(const QUrl &url); // one of these three
+QUrl recycleBin();
+bool isVirtual(const QUrl &url); // one of these four
 // One place has one URL, without a separator at the end. All URLs that the
 // interface gives have this form, so the user interface can compare them.
 QUrl normal(const QUrl &url);

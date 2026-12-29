@@ -316,6 +316,70 @@ private Q_SLOTS:
         const auto *b = w.findChild<QMessageBox *>();
         QVERIFY(b && b->text().contains("not valid text"));
     }
+    void recycleBin()
+    {
+        const QString top = m_home.path() + "/binned";
+        auto write = [&](const QString &name, const QByteArray &text) {
+            QDir().mkpath(QFileInfo(top + u'/' + name).path());
+            QFile f(top + u'/' + name);
+            return f.open(QIODevice::WriteOnly) && f.write(text) == text.size();
+        };
+        auto text = [&](const QString &name) {
+            QFile f(top + u'/' + name);
+            return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString("none");
+        };
+        QVERIFY(write("one.txt", "one") && write("gone/two.txt", "two") && write("folder/in.txt", "in"));
+        QWidget owner;
+        auto end = [](Task *t) {
+            QSignalSpy spy(t, &Task::done);
+            return spy.wait() ? spy[0][0].value<Task::End>() : Task::End::Cancelled;
+        };
+        QList<FileInfo> all;
+        for (const char *n : {"one.txt", "gone/two.txt", "folder"}) {
+            FileInfo f;
+            f.url = u(top + u'/' + n);
+            all << f;
+        }
+        QCOMPARE(end(m_files->remove(all, false, &owner)), Task::End::Good);
+        QVERIFY(QDir().rmdir(top + "/gone"));
+        QHash<QString, FileInfo> bin;
+        auto look = [&] {
+            bin.clear();
+            std::unique_ptr<Watch> w(m_files->watch(Location::recycleBin(), &owner));
+            connect(w.get(), &Watch::added, this, [&](const QList<FileInfo> &files) {
+                for (const FileInfo &f : files)
+                    bin.insert(f.name, f);
+            });
+            connect(w.get(), &Watch::reset, this, [&] { bin.clear(); });
+            QSignalSpy done(w.get(), &Watch::done);
+            if (!done.wait())
+                return false;
+            // Without a session bus, KDE does not tell the list about changes.
+            done.clear();
+            w->reload();
+            return done.wait();
+        };
+        QVERIFY(look());
+        QVERIFY(bin.contains("one.txt") && bin.contains("two.txt") && bin.contains("folder"));
+        QCOMPARE(bin["one.txt"].original, u(top + "/one.txt"));
+        QVERIFY(qAbs(bin["one.txt"].deleted.secsTo(QDateTime::currentDateTimeUtc())) < 60);
+        // The old folder is gone, so it comes back.
+        QCOMPARE(end(m_files->restore({bin["two.txt"], bin["folder"]}, &owner)), Task::End::Good);
+        QCOMPARE(text("gone/two.txt") + text("folder/in.txt"), QString("twoin"));
+        // A new file has the name now: a question, and the file stays.
+        QVERIFY(write("one.txt", "new"));
+        Task *t = m_files->restore({bin["one.txt"]}, &owner);
+        QSignalSpy done(t, &Task::done);
+        QTRY_VERIFY(QApplication::activeModalWidget() || !done.isEmpty());
+        QCOMPARE(text("one.txt"), QString("new"));
+        QVERIFY(done.isEmpty());
+        static_cast<QDialog *>(QApplication::activeModalWidget())->reject();
+        QTRY_COMPARE(done.size(), 1);
+        QCOMPARE(done[0][0].value<Task::End>(), Task::End::Cancelled);
+        QCOMPARE(text("one.txt"), QString("new"));
+        QVERIFY(look());
+        QVERIFY(bin.contains("one.txt") && !bin.contains("two.txt"));
+    }
     void newFiles()
     {
         const QString top = m_home.path() + "/made", from = m_home.path() + "/Templates";
