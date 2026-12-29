@@ -13,6 +13,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QScreen>
+#include <QStyle>
 #include <algorithm>
 #include <memory>
 
@@ -120,6 +121,53 @@ void AddressBar::setSearching(bool on)
     layoutCrumbs();
 }
 
+void AddressBar::setBusy(bool on)
+{
+    if (on == m_busy)
+        return;
+    m_busy = on;
+    if (on)
+        m_busySince.start();
+    moveBusy();
+    update();
+}
+void AddressBar::moveBusy()
+{
+    m_busy && isVisible() ? m_busyTimer.start(BusyStep, this) : m_busyTimer.stop();
+}
+void AddressBar::timerEvent(QTimerEvent *e)
+{
+    if (e->timerId() != m_busyTimer.timerId())
+        return QWidget::timerEvent(e);
+    if (!showsBusy())
+        return;
+    // The user can turn animations off. Then the bar is there, but still.
+    if (!style()->styleHint(QStyle::SH_Widget_Animation_Duration, nullptr, this))
+        m_busyTimer.stop();
+    update();
+}
+void AddressBar::showEvent(QShowEvent *e)
+{
+    moveBusy();
+    QWidget::showEvent(e);
+}
+void AddressBar::hideEvent(QHideEvent *e)
+{
+    moveBusy();
+    QWidget::hideEvent(e);
+}
+bool AddressBar::showsBusy() const { return m_busy && !isEditing() && m_busySince.elapsed() >= BusyDelay; }
+// Windows fills the bar from the left. We do not know how much is left, so a
+// part of the bar moves from left to right, again and again.
+QRect AddressBar::busyRect(qint64 ms) const
+{
+    const QRect all = rect().adjusted(1, 1, -1, -1);
+    if (!style()->styleHint(QStyle::SH_Widget_Animation_Duration, nullptr, this))
+        return all;
+    const int w = all.width() / 3, way = all.width() + w;
+    return QRect(all.x() - w + int(ms % BusyRound * way / BusyRound), all.y(), w, all.height()) & all;
+}
+
 // The last folder has a chevron only if it has subfolders. The step of a search
 // always has one.
 void AddressBar::checkSubfolders()
@@ -218,6 +266,13 @@ void AddressBar::paintEvent(QPaintEvent *)
     QPainter p(this);
     p.fillRect(rect(), m_pal.border);
     p.fillRect(rect().adjusted(1, 1, -1, -1), m_pal.band);
+    const bool busy = showsBusy();
+    if (busy) {
+        p.fillRect(rect(), m_pal.busyEdge);
+        p.fillRect(rect().adjusted(1, 1, -1, -1), m_pal.busyBack);
+        p.fillRect(busyRect(m_busySince.elapsed() - BusyDelay), m_pal.busy);
+    }
+    const QColor glyph = busy ? m_pal.text : m_pal.glyph; // grey on grey is not visible
 
     auto button = [&](const QRect &r, bool pressed) { // one cell, with a 1 px edge
         p.fillRect(r, pressed ? m_pal.pressedEdge : m_pal.hoverEdge);
@@ -241,11 +296,11 @@ void AddressBar::paintEvent(QPaintEvent *)
         if (active.part == Root)
             button(rootRect(), pressed);
         if (m_first > 0)
-            Glyphs::overflow(p, centre(rootRect()), m_pal.glyph);
+            Glyphs::overflow(p, centre(rootRect()), glyph);
         else if (rootOpen)
-            Glyphs::chevronDown(p, centre(rootRect()) - QPointF(0, 1), m_pal.glyph);
+            Glyphs::chevronDown(p, centre(rootRect()) - QPointF(0, 1), glyph);
         else
-            Glyphs::chevronRight(p, centre(rootRect()), m_pal.glyph);
+            Glyphs::chevronRight(p, centre(rootRect()), glyph);
 
         for (int i = m_first; i < m_crumbs.size(); ++i) {
             // The name and its chevron light together, as in Windows.
@@ -265,18 +320,20 @@ void AddressBar::paintEvent(QPaintEvent *)
             if (m_chevrons[i].isEmpty())
                 continue;
             if (open)
-                Glyphs::chevronDown(p, centre(m_chevrons[i]) - QPointF(0, 1), m_pal.glyph);
+                Glyphs::chevronDown(p, centre(m_chevrons[i]) - QPointF(0, 1), glyph);
             else
-                Glyphs::chevronRight(p, centre(m_chevrons[i]), m_pal.glyph);
+                Glyphs::chevronRight(p, centre(m_chevrons[i]), glyph);
         }
         if (m_hot.part == History)
             p.fillRect(historyRect(), m_pal.hover);
     }
     if (m_hot.part == Refresh)
         p.fillRect(refreshRect(), m_pal.hover);
-    p.fillRect(QRect(refreshRect().left() - 1, 1, 1, Height - 2), m_pal.band.lightness() < 128 ? QColor(0x151515) : m_pal.border);
-    Glyphs::chevronDownLarge(p, centre(historyRect()) + QPointF(-1, 1), m_pal.glyph);
-    m_busy ? Glyphs::cross(p, centre(refreshRect()), m_pal.glyph) : Glyphs::refresh(p, centre(refreshRect()), m_pal.glyph);
+    if (!busy) { // Windows hides the arrow while the bar moves
+        p.fillRect(QRect(refreshRect().left() - 1, 1, 1, Height - 2), m_pal.band.lightness() < 128 ? QColor(0x151515) : m_pal.border);
+        Glyphs::chevronDownLarge(p, centre(historyRect()) + QPointF(-1, 1), m_pal.glyph);
+    }
+    m_busy ? Glyphs::cross(p, centre(refreshRect()), glyph) : Glyphs::refresh(p, centre(refreshRect()), m_pal.glyph);
 }
 
 void AddressBar::resizeEvent(QResizeEvent *)

@@ -7,6 +7,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QScrollBar>
+#include <QStyle>
 #include <QVBoxLayout>
 #include <algorithm>
 
@@ -14,7 +15,7 @@ struct TextResults::Node {
     Kind kind = Folder;
     Node *parent = nullptr;
     int row = 0, count = 0; // the lines below
-    QString label;
+    QString label, where; // where: only of a file, if flat
     FileInfo file;     // of a folder and of a file
     TextMatch match;   // of a line, without the file
     QList<QUrl> path;  // of a folder: each folder from the top of the search down to it
@@ -22,7 +23,10 @@ struct TextResults::Node {
 
     bool before(const Node &o) const // folders, then files, each by name
     {
-        return kind != o.kind ? kind < o.kind : kind == Line ? match.line < o.match.line : Location::compareNames(label, o.label) < 0;
+        if (kind != o.kind || kind == Line)
+            return kind != o.kind ? kind < o.kind : match.line < o.match.line;
+        const int folder = Location::compareNames(where, o.where); // flat: the files of one folder stay together
+        return (folder ? folder : Location::compareNames(label, o.label)) < 0;
     }
     void number(size_t from = 0)
     {
@@ -66,12 +70,13 @@ QVariant TextResults::data(const QModelIndex &i, int role) const
     case MatchRole: return QVariant::fromValue(n->match.at);
     case KindRole: return n->kind;
     case CountRole: return n->count;
+    case WhereRole: return n->where;
     case Qt::DisplayRole: return n->kind == Line ? n->match.text : n->label;
     case Qt::AccessibleTextRole: { // the view itself tells if a row is open
         if (n->kind == Line)
             return QStringLiteral("Line %1: %2").arg(n->match.line).arg(n->match.text);
         const QString lines = n->count == 1 ? QStringLiteral("1 line") : QStringLiteral("%1 lines").arg(n->count);
-        return n->kind == Folder ? QStringLiteral("%1, folder, %2").arg(n->label, lines) : QStringLiteral("%1, %2").arg(n->label, lines);
+        return n->kind == Folder ? QStringLiteral("%1, folder, %2").arg(n->label, lines) : n->where.isEmpty() ? QStringLiteral("%1, %2").arg(n->label, lines) : QStringLiteral("%1, in %2, %3").arg(n->label, n->where, lines);
     }
     case Qt::DecorationRole:
         if (n->kind == File && n->file.icon.isNull())
@@ -104,17 +109,74 @@ TextResults::Node *TextResults::insert(Node *parent, std::unique_ptr<Node> n)
     endInsertRows();
     return out;
 }
-// The path from the row above. Files knows how a path looks, and we do not.
-void TextResults::setLabel(Node *n)
+// The path of a folder, from one of its parents. Files knows how a path looks,
+// and we do not.
+QString TextResults::pathFrom(const QUrl &first, const QUrl &folder) const
 {
-    const QUrl first = n->path[n->parent ? n->parent->path.size() : 0];
-    const QString all = m_source->shownPath(n->path.last()), up = m_source->shownPath(m_source->parentOf(first));
+    const QString all = m_source->shownPath(folder), up = m_source->shownPath(m_source->parentOf(first));
     const qsizetype at = first.fileName().isEmpty() || !all.startsWith(up) ? -1 : all.indexOf(first.fileName(), up.size());
-    n->label = at < 0 ? all : all.mid(at);
+    return at < 0 ? all : all.mid(at);
+}
+void TextResults::setLabel(Node *n) { n->label = pathFrom(n->path[n->parent ? n->parent->path.size() : 0], n->path.last()); } // from the row above
+QString TextResults::where(const QUrl &file) const
+{
+    const QUrl folder = m_source->parentOf(file);
+    for (QUrl u = folder; u != m_top;) {
+        const QUrl up = m_source->parentOf(u);
+        if (up == m_top || up == u || up.isEmpty())
+            return pathFrom(u, folder);
+        u = up;
+    }
+    return {};
+}
+QModelIndex TextResults::find(const QUrl &file, int line) const
+{
+    const Node *f = m_fileOf.value(file);
+    if (!f || line < 0)
+        return f ? indexOf(f) : QModelIndex();
+    for (const auto &l : f->children)
+        if (l->match.line == line)
+            return indexOf(l.get());
+    return indexOf(f);
+}
+void TextResults::setFlat(bool on)
+{
+    if (on == m_flat)
+        return;
+    std::vector<std::unique_ptr<Node>> files;
+    auto collect = [&files](auto &self, std::unique_ptr<Node> n) -> void {
+        if (n->kind == File)
+            files.push_back(std::move(n));
+        else
+            for (auto &c : n->children)
+                self(self, std::move(c));
+    };
+    beginResetModel();
+    collect(collect, std::exchange(m_root, std::make_unique<Node>()));
+    m_folderOf.clear();
+    m_flat = on;
+    for (auto &f : files)
+        f->where = on ? where(f->file.url) : QString();
+    if (on) {
+        std::sort(files.begin(), files.end(), [](const auto &a, const auto &b) { return a->before(*b); });
+        for (auto &f : files) {
+            f->parent = m_root.get();
+            m_root->children.push_back(std::move(f));
+        }
+        m_root->number();
+    }
+    endResetModel();
+    if (!on)
+        for (auto &f : files) { // as if they came now
+            Node *up = folder(m_source->parentOf(f->file.url));
+            const int lines = f->count;
+            insert(up, std::move(f));
+            count(up, lines);
+        }
 }
 TextResults::Node *TextResults::folder(const QUrl &url)
 {
-    if (url == m_top || url.isEmpty())
+    if (m_flat || url == m_top || url.isEmpty())
         return m_root.get();
     if (Node *known = m_folderOf.value(url))
         return known;
@@ -196,6 +258,8 @@ void TextResults::add(const QList<TextMatch> &matches)
             f->kind = File;
             f->file = file;
             f->label = file.label;
+            if (m_flat)
+                f->where = where(file.url);
         }
         const int old = int(f->children.size());
         if (known)
@@ -254,9 +318,10 @@ public:
 class PaneButton : public QAbstractButton
 {
 public:
-    PaneButton(bool open, const QString &name, TextPane *pane)
+    enum Sign { Open, Close, Flat };
+    PaneButton(Sign sign, const QString &name, TextPane *pane)
         : QAbstractButton(pane)
-        , m_open(open)
+        , m_sign(sign)
         , m_pane(pane)
     {
         setAccessibleName(name);
@@ -271,22 +336,29 @@ protected:
     {
         const WindowPalette &pal = *m_pane->list()->pal;
         QPainter p(this);
-        p.fillRect(rect(), underMouse() ? pal.rowHover : pal.list);
+        p.fillRect(rect(), isChecked() ? pal.rowSelected : underMouse() ? pal.rowHover : pal.list);
         if (hasFocus()) {
             p.setPen(pal.rowSelectedEdge);
             p.drawRect(rect().adjusted(0, 0, -1, -1));
         }
-        // Two squares, and a plus or a minus.
         p.setPen(pal.headerText);
+        if (m_sign == Flat) { // rows, all at the same depth
+            for (int y : {5, 10, 15}) {
+                p.drawLine(5, y, 6, y);
+                p.drawLine(9, y, 16, y);
+            }
+            return;
+        }
+        // Two squares, and a plus or a minus.
         p.drawPolyline(QList<QPoint>{{8, 6}, {8, 4}, {17, 4}, {17, 13}, {15, 13}});
         p.drawRect(5, 7, 9, 9);
         p.drawLine(7, 11, 12, 11);
-        if (m_open)
+        if (m_sign == Open)
             p.drawLine(9, 9, 9, 14);
     }
 
 private:
-    bool m_open;
+    Sign m_sign;
     TextPane *m_pane;
 };
 }
@@ -356,7 +428,13 @@ void TextList::drawRow(QPainter *p, const QStyleOptionViewItem &o, const QModelI
         p->setPen(pal->name);
         p->drawText(QRect(x, r.y(), end - x, 21), Qt::AlignVCenter | Qt::TextSingleLine, name);
         p->setPen(pal->detail);
-        p->drawText(QRect(x + o.fontMetrics.horizontalAdvance(name) + 10, r.y(), side, 21), Qt::AlignVCenter, count);
+        x += o.fontMetrics.horizontalAdvance(name) + 10;
+        if (const QString where = i.data(TextResults::WhereRole).toString(); !where.isEmpty() && end - x - side > 20) {
+            const QString shown = o.fontMetrics.elidedText(where, Qt::ElideMiddle, end - x - side);
+            p->drawText(QRect(x, r.y(), end - x, 21), Qt::AlignVCenter | Qt::TextSingleLine, shown);
+            x += o.fontMetrics.horizontalAdvance(shown) + 10;
+        }
+        p->drawText(QRect(x, r.y(), side, 21), Qt::AlignVCenter, count);
         return;
     }
     const int line = i.data(TextResults::LineRole).toInt();
@@ -487,12 +565,17 @@ TextPane::TextPane(const Files *files, QWidget *parent)
     , m_results(new TextResults(files, this))
     , m_list(new TextList(this))
 {
-    auto *open = new PaneButton(true, QStringLiteral("Expand all"), this);
-    auto *close = new PaneButton(false, QStringLiteral("Collapse all"), this);
-    m_open = open;
-    m_close = close;
-    connect(open, &QAbstractButton::clicked, m_list, &TextList::openAll);
-    connect(close, &QAbstractButton::clicked, m_list, &TextList::closeAll);
+    m_flat = new PaneButton(PaneButton::Flat, QStringLiteral("Flat list"), this);
+    m_flat->setCheckable(true);
+    m_flat->setToolTip(QStringLiteral("Show the files without the folder tree"));
+    m_open = new PaneButton(PaneButton::Open, QStringLiteral("Expand all"), this);
+    m_close = new PaneButton(PaneButton::Close, QStringLiteral("Collapse all"), this);
+    connect(m_flat, &QAbstractButton::toggled, this, [this](bool on) {
+        setFlat(on);
+        Q_EMIT flatChanged(on);
+    });
+    connect(m_open, &QAbstractButton::clicked, m_list, &TextList::openAll);
+    connect(m_close, &QAbstractButton::clicked, m_list, &TextList::closeAll);
     m_list->setModel(m_results);
     auto *box = new QVBoxLayout(this);
     box->setContentsMargins(0, 31, 0, 0); // the header of the file list, and its space
@@ -507,8 +590,58 @@ void TextPane::setTitle(const QString &t)
     m_title = t;
     update(0, 0, width(), 31);
 }
+void TextPane::setFlat(bool on)
+{
+    if (on == isFlat())
+        return;
+    const QModelIndex i = m_list->currentIndex();
+    const bool open = m_list->opensNew(), line = i.isValid() && i.data(TextResults::KindRole).toInt() == TextResults::Line;
+    const QUrl file = i.isValid() ? m_results->file(i).url : QUrl();
+    const int number = line ? i.data(TextResults::LineRole).toInt() : -1;
+    m_results->setFlat(on);
+    m_flat->setChecked(on);
+    open ? m_list->openAll() : m_list->closeAll();
+    if (QModelIndex now = m_results->find(file, number); now.isValid()) {
+        while (!open && now.parent().isValid())
+            now = now.parent();
+        m_list->setCurrentIndex(now);
+        m_list->scrollTo(now, QAbstractItemView::PositionAtCenter);
+    }
+}
+void TextPane::setBusy(bool on)
+{
+    if (on == m_busy)
+        return;
+    m_busy = on;
+    m_dots = 3;
+    moveDots();
+    update(0, 0, width(), 31);
+}
+void TextPane::moveDots()
+{
+    const bool still = !style()->styleHint(QStyle::SH_Widget_Animation_Duration, nullptr, this);
+    m_busy && isVisible() && !still ? m_dotTimer.start(400, this) : m_dotTimer.stop();
+}
+void TextPane::timerEvent(QTimerEvent *e)
+{
+    if (e->timerId() != m_dotTimer.timerId())
+        return QWidget::timerEvent(e);
+    m_dots = m_dots % 3 + 1;
+    update(0, 0, width(), 31);
+}
+void TextPane::showEvent(QShowEvent *e)
+{
+    moveDots();
+    QWidget::showEvent(e);
+}
+void TextPane::hideEvent(QHideEvent *e)
+{
+    moveDots();
+    QWidget::hideEvent(e);
+}
 void TextPane::resizeEvent(QResizeEvent *)
 {
+    m_flat->move(width() - 78, 2);
     m_close->move(width() - 30, 2);
     m_open->move(width() - 54, 2);
 }
@@ -547,6 +680,8 @@ void TextPane::paintEvent(QPaintEvent *)
     QPainter p(this);
     p.fillRect(rect(), m_list->pal->list);
     p.setPen(m_list->pal->headerText);
-    const QRect t(8, 0, width() - 70, 25);
-    p.drawText(t, Qt::AlignVCenter, fontMetrics().elidedText(m_title, Qt::ElideRight, t.width()));
+    const int dots = m_busy ? fontMetrics().horizontalAdvance(QStringLiteral("...")) : 0;
+    const QRect t(8, 0, width() - 94, 25);
+    const QString title = fontMetrics().elidedText(m_title, Qt::ElideRight, t.width() - dots);
+    p.drawText(t, Qt::AlignVCenter, title + QString(m_busy ? m_dots : 0, QLatin1Char('.')));
 }

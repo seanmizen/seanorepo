@@ -9,6 +9,7 @@
 #include "search.h"
 #include <QAbstractButton>
 #include <QAbstractItemModelTester>
+#include <QStyle>
 #include <QAccessible>
 #include <QLineEdit>
 #include <QRandomGenerator>
@@ -63,6 +64,11 @@ class TestLists : public QObject
         walk(walk, {}, 0);
         return out;
     }
+    static void shoot(QWidget &w, const QString &name)
+    {
+        if (const QString d = qEnvironmentVariable("WINLIKE_SHOTS"); !d.isEmpty())
+            w.grab().save(d + "/" + name + ".png");
+    }
     struct Pane { // with a tree that has each case
         TextPane pane;
         QAbstractItemModelTester tester;
@@ -82,6 +88,84 @@ private Q_SLOTS:
         QSettings::setDefaultFormat(QSettings::IniFormat);
         QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, m_settings.path());
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, m_settings.path());
+    }
+
+    void flatListHasNoFolders()
+    {
+        Pane p(&m);
+        p.pane.add({match("C:\\top\\src\\ui\\b.txt", 1), match("C:\\top\\src\\ui\\b.txt", 9), match("C:\\top\\z.txt", 2), match("C:\\top\\src\\a.txt", 3)});
+        const QStringList tree = shown(p.pane);
+        auto *l = p.pane.list();
+        l->setCurrentIndex(p.pane.results()->find(u("C:\\top\\src\\ui\\b.txt"), 9));
+
+        QSignalSpy changed(&p.pane, &TextPane::flatChanged);
+        auto buttons = p.pane.findChildren<QAbstractButton *>();
+        const auto flat = std::find_if(buttons.begin(), buttons.end(), [](auto *b) { return b->accessibleName() == "Flat list"; });
+        QVERIFY(flat != buttons.end());
+        QTest::mouseClick(*flat, Qt::LeftButton);
+        QCOMPARE(changed.size(), 1);
+        QCOMPARE(shown(p.pane), QStringList({"z.txt [1]", "  2", "a.txt [1]", "  3", "b.txt [2]", "  1", "  9"}));
+        QCOMPARE(l->currentIndex().data(TextResults::LineRole).toInt(), 9);
+        QCOMPARE(l->currentIndex().parent().data(TextResults::WhereRole).toString(), QString("src\\ui"));
+        QVERIFY(l->currentIndex().parent().data(Qt::AccessibleTextRole).toString().contains("in src\\ui"));
+        shoot(p.pane, "flat");
+
+        // What comes later is at its place, and a file that goes takes no other.
+        p.pane.add({match("C:\\top\\src\\c.txt", 5), match("C:\\top\\z.txt", 8)});
+        QCOMPARE(shown(p.pane), QStringList({"z.txt [2]", "  2", "  8", "a.txt [1]", "  3", "c.txt [1]", "  5", "b.txt [2]", "  1", "  9"}));
+        p.pane.results()->remove({u("C:\\top\\src\\c.txt")});
+        QCOMPARE(p.pane.results()->matches(), 5);
+
+        // Back: the same tree as if it was never flat, with the same current line.
+        QTest::mouseClick(*flat, Qt::LeftButton);
+        QCOMPARE(l->currentIndex().data(TextResults::LineRole).toInt(), 9);
+        p.pane.results()->remove({u("C:\\top\\z.txt")});
+        p.pane.add({match("C:\\top\\z.txt", 2)});
+        QCOMPARE(shown(p.pane), tree);
+
+        // Closed stays closed.
+        l->closeAll();
+        p.pane.setFlat(true);
+        QCOMPARE(shown(p.pane), QStringList({"z.txt [1]", "a.txt [1]", "b.txt [2]"}));
+        p.pane.add({match("C:\\top\\d.txt", 1)});
+        QVERIFY(!shown(p.pane).contains("  1"));
+    }
+    void flatIsQuick()
+    {
+        struct { TextPane pane; } p{{&m, nullptr}}; // no model tester: it looks at all rows at each change
+        p.pane.resize(600, 400);
+        p.pane.results()->clear(u("C:\\top"));
+        p.pane.show();
+        QList<TextMatch> all;
+        for (int i = 0; i < 2000; ++i) // the most that a search gives, each in its own file
+            all << match(QStringLiteral("C:\\top\\d%1\\e%2\\f%3.txt").arg(i % 37).arg(i % 11).arg(i), 1);
+        p.pane.add(all);
+        const QStringList tree = shown(p.pane);
+        QElapsedTimer t;
+        t.start();
+        p.pane.setFlat(true);
+        const qint64 flat = t.restart();
+        QCOMPARE(p.pane.results()->rowCount(), 2000);
+        t.restart();
+        p.pane.setFlat(false);
+        qInfo("2000 files: flat %lld ms, tree %lld ms", flat, t.elapsed());
+        QCOMPARE(shown(p.pane), tree);
+    }
+    void dotsMoveOnlyDuringASearch()
+    {
+        Pane p(&m);
+        p.pane.setTitle("Text in files: searching");
+        QVERIFY(!p.pane.isMoving());
+        p.pane.setBusy(true);
+        QCOMPARE(p.pane.title(), QString("Text in files: searching")); // a screen reader gets no dots
+        const bool moves = p.pane.style()->styleHint(QStyle::SH_Widget_Animation_Duration, nullptr, &p.pane);
+        QCOMPARE(p.pane.isMoving(), moves);
+        p.pane.hide();
+        QVERIFY(!p.pane.isMoving());
+        p.pane.show();
+        QCOMPARE(p.pane.isMoving(), moves);
+        p.pane.setBusy(false);
+        QVERIFY(!p.pane.isMoving());
     }
 
     void orderIsRightAfterEachChange_data()

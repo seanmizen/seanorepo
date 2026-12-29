@@ -99,7 +99,7 @@ void Search::endText()
     if (m_textTask)
         m_textTask->cancel();
     m_textTask = nullptr;
-    if (std::exchange(m_text, false) && !m_names)
+    if (std::exchange(m_text, false))
         Q_EMIT stateChanged();
 }
 

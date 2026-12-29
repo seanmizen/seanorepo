@@ -258,7 +258,12 @@ void FolderView::showSearchState()
         title += QStringLiteral(" in %L1 files").arg(t->files());
     if (t->matches() >= Search::MaxMatches)
         title = QStringLiteral("Text in files: the first %L1 lines").arg(t->matches());
-    m_text->setTitle(on && !t->matches() ? QStringLiteral("Text in files: working on it...") : title);
+    // The pane draws the dots. The names can take longer than the text.
+    const bool reading = isSearch() && (m_delay->isActive() || m_search->isReadingText());
+    if (reading)
+        title = t->matches() ? title + QStringLiteral(", still searching") : QStringLiteral("Text in files: searching");
+    m_text->setTitle(title);
+    m_text->setBusy(reading);
     m_found->setMessage(!isSearch() ? QString() : on ? QStringLiteral("Working on it...") : QStringLiteral("No items match your search."));
     Q_EMIT searchStateChanged();
 }
