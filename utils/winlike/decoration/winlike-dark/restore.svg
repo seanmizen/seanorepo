@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="46" height="190" viewBox="0 0 46 190">
+<g id="active-center"><rect x="0" y="0" width="46" height="30" fill="#000000" fill-opacity="0"/><path d="M18 11h8v8h-8zm1 1v6h6v-6z" fill="#ffffff" fill-rule="evenodd"/><path d="M20 9h8v8h-2v-1h1v-6h-6v1h-1z" fill="#ffffff"/></g>
+<g id="inactive-center"><rect x="0" y="40" width="46" height="30" fill="#000000" fill-opacity="0"/><path d="M18 51h8v8h-8zm1 1v6h6v-6z" fill="#aaaaaa" fill-rule="evenodd"/><path d="M20 49h8v8h-2v-1h1v-6h-6v1h-1z" fill="#aaaaaa"/></g>
+<g id="hover-center"><rect x="0" y="80" width="46" height="30" fill="#000000" fill-opacity="0"/><rect x="1" y="80" width="45" height="29" fill="#1a1a1a"/><path d="M18 91h8v8h-8zm1 1v6h6v-6z" fill="#ffffff" fill-rule="evenodd"/><path d="M20 89h8v8h-2v-1h1v-6h-6v1h-1z" fill="#ffffff"/></g>
+<g id="pressed-center"><rect x="0" y="120" width="46" height="30" fill="#000000" fill-opacity="0"/><rect x="1" y="120" width="45" height="29" fill="#333333"/><path d="M18 131h8v8h-8zm1 1v6h6v-6z" fill="#ffffff" fill-rule="evenodd"/><path d="M20 129h8v8h-2v-1h1v-6h-6v1h-1z" fill="#ffffff"/></g>
+<g id="deactivated-center"><rect x="0" y="160" width="46" height="30" fill="#000000" fill-opacity="0"/><path d="M18 171h8v8h-8zm1 1v6h6v-6z" fill="#aaaaaa" fill-rule="evenodd"/><path d="M20 169h8v8h-2v-1h1v-6h-6v1h-1z" fill="#aaaaaa"/></g>
+</svg>

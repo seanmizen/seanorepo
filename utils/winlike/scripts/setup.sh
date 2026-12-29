@@ -30,6 +30,7 @@ changed() { CHANGES=$((CHANGES + 1)); log "  changed: $*"; }
 . /etc/os-release
 [ "${ID:-}${VERSION_ID:-}" = debian13 ] || die "this needs Debian 13. This machine has ${PRETTY_NAME:-an unknown system}"
 sudo -n true 2> /dev/null || sudo -v || die "sudo is necessary"
+HERE="$(cd "$(dirname "$0")" && pwd)"
 CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}"
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/winlike"
 
@@ -37,7 +38,7 @@ STATE="${XDG_STATE_HOME:-$HOME/.local/state}/winlike"
 # 1. Packages
 #------------------------------------------------------------------------------
 PACKAGES=(
-    kde-plasma-desktop kwin-wayland sddm plasma-systemmonitor
+    kde-plasma-desktop kwin-wayland kwin-common sddm plasma-systemmonitor
     dolphin konsole kde-spectacle ark kio-extras ffmpegthumbs
     baloo6 fsearch ripgrep
     fonts-open-sans locales
@@ -122,6 +123,27 @@ for entry in _add\ panel _lock_screen _logout _run_command _wallpaper 'add widge
 if ls /usr/lib/*/qt6/plugins/styles/winlike.so > /dev/null 2>&1; then
     setting kdeglobals KDE widgetStyle winlike
 fi
+# Title bars. The theme is two sets of pictures, one dark and one light. KWin
+# cannot change the set when the colours change, so this takes the set for the
+# present colour scheme. Run the script again after a change of the scheme.
+THEMES="${XDG_DATA_HOME:-$HOME/.local/share}/aurorae/themes"
+for theme in winlike-dark winlike-light; do
+    diff -rq "$HERE/../decoration/$theme" "$THEMES/$theme" > /dev/null 2>&1 && continue
+    mkdir -p "$THEMES/$theme"
+    cp "$HERE/../decoration/$theme/"* "$THEMES/$theme/"
+    changed "title bar theme $theme"
+done
+background="$(kreadconfig6 --file kdeglobals --group Colors:Window --key BackgroundNormal --default 239,240,241)"
+IFS=, read -r red green blue <<< "$background"
+if [ $((red + green + blue)) -lt 384 ]; then theme=winlike-dark; else theme=winlike-light; fi
+setting kwinrc org.kde.kdecoration2 library org.kde.kwin.aurorae
+setting kwinrc org.kde.kdecoration2 theme "__aurorae__svg__$theme"
+# Tiny is the 1 px border of the theme. Larger sizes add more.
+setting kwinrc org.kde.kdecoration2 BorderSizeAuto false bool
+setting kwinrc org.kde.kdecoration2 BorderSize Tiny
+# Left: the icon with the window menu. Right: minimise, maximise, close.
+setting kwinrc org.kde.kdecoration2 ButtonsOnLeft M
+setting kwinrc org.kde.kdecoration2 ButtonsOnRight IAX
 # The Start key needs no setting. Plasma opens the launcher with it, and the
 # launcher has the focus in its search field.
 

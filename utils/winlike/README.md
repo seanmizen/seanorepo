@@ -106,6 +106,19 @@ Context Menu.
 
 Firefox, GTK and Flatpak programs do not use this style.
 
+## Title bars
+
+`decoration/` contains our title bar theme for KWin, dark and light. `setup.sh`
+installs both and selects the one for your colour scheme. If you change the
+colour scheme, run `setup.sh` again. Log out and log in to see the change in
+all windows. Our Explorer draws its own title bar and does not use the theme.
+
+Programs that draw their own title bar do not use the theme either. For GTK
+programs, KDE sets the order of the buttons. It also copies our button pictures,
+but only for the GTK theme Breeze, and it makes them square.
+
+`docs/spec.md` gives the sizes, and shows which values are not measured.
+
 ## winlike and debbie
 
 [debbie](../debbie/README.md) sets up servers. winlike can use its permanent

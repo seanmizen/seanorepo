@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="46" height="190" viewBox="0 0 46 190">
+<g id="active-center"><rect x="0" y="0" width="46" height="30" fill="#000000" fill-opacity="0"/><path d="M18 9h10v10h-10zm1 1v8h8v-8z" fill="#ffffff" fill-rule="evenodd"/></g>
+<g id="inactive-center"><rect x="0" y="40" width="46" height="30" fill="#000000" fill-opacity="0"/><path d="M18 49h10v10h-10zm1 1v8h8v-8z" fill="#aaaaaa" fill-rule="evenodd"/></g>
+<g id="hover-center"><rect x="0" y="80" width="46" height="30" fill="#000000" fill-opacity="0"/><rect x="1" y="80" width="45" height="29" fill="#1a1a1a"/><path d="M18 89h10v10h-10zm1 1v8h8v-8z" fill="#ffffff" fill-rule="evenodd"/></g>
+<g id="pressed-center"><rect x="0" y="120" width="46" height="30" fill="#000000" fill-opacity="0"/><rect x="1" y="120" width="45" height="29" fill="#333333"/><path d="M18 129h10v10h-10zm1 1v8h8v-8z" fill="#ffffff" fill-rule="evenodd"/></g>
+<g id="deactivated-center"><rect x="0" y="160" width="46" height="30" fill="#000000" fill-opacity="0"/><path d="M18 169h10v10h-10zm1 1v8h8v-8z" fill="#aaaaaa" fill-rule="evenodd"/></g>
+</svg>
