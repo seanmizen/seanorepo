@@ -1,0 +1,94 @@
+name: Packages (winlike)
+
+# Builds the Debian packages of utils/winlike on Debian 13, for amd64 and arm64.
+# The tests of the Explorer and of the style are a part of the build. Then each
+# package goes through an install, an upgrade and a removal.
+#
+# The packages are artifacts of the run. This workflow publishes nothing.
+
+on:
+  pull_request:
+    paths:
+      - 'utils/winlike/**'
+      - '.github/workflows/winlike-packages.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'utils/winlike/**'
+      - '.github/workflows/winlike-packages.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: winlike-packages-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: build + test (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # Real machines for the two architectures. No emulation.
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    container: debian:13
+    timeout-minutes: 30
+    steps:
+      - name: Install git
+        # Without git, checkout gets no history, and the version needs the commit.
+        run: apt-get update -q && apt-get install -y -q --no-install-recommends git ca-certificates
+
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install the build dependencies
+        run: bash utils/winlike/scripts/build-deb.sh --install-deps
+
+      - name: Build and test
+        # Not as root: root can read all files, and the tests need a refusal.
+        run: |
+          useradd -m builder
+          install -d -o builder out
+          runuser -u builder -- bash utils/winlike/scripts/build-deb.sh out
+
+      - name: Upload the packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: winlike-${{ matrix.arch }}
+          path: out/
+          if-no-files-found: error
+          retention-days: 30
+
+  install:
+    name: install + upgrade + remove (${{ matrix.arch }})
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    # A clean Debian, thus a dependency that is missing in a package shows here.
+    container: debian:13
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Download the packages
+        uses: actions/download-artifact@v4
+        with:
+          name: winlike-${{ matrix.arch }}
+          path: out
+
+      - name: Install, upgrade and remove
+        run: bash utils/winlike/scripts/test-deb.sh out

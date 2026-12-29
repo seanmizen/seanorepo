@@ -68,8 +68,10 @@ local files, and a second pane shows it. The ribbon and the preview pane are not
 there yet. [`docs/explorer-checklist.md`](docs/explorer-checklist.md)
 lists each Windows 10 item, and what we do with it.
 
+To get it as a package, see [Packages](#packages). To work on it:
+
 ```bash
-sudo apt-get install -y cmake g++ ninja-build qt6-base-dev libkf6kio-dev extra-cmake-modules ripgrep
+sudo bash scripts/build-deb.sh --install-deps
 cmake -S explorer -B explorer/build -G Ninja && cmake --build explorer/build
 ctest --test-dir explorer/build --output-on-failure
 explorer/build/sexplorer ~/Documents   # --light, --dark, or as the desktop
@@ -121,6 +123,44 @@ programs, KDE sets the order of the buttons. It also copies our button pictures,
 but only for the GTK theme Breeze, and it makes them square.
 
 `docs/spec.md` gives the sizes, and shows which values are not measured.
+
+## Packages
+
+`debian/` makes three packages for Debian 13, on amd64 and arm64:
+
+| Package | Contains |
+|---|---|
+| `sexplorer` | the Explorer |
+| `winlike-style` | the menu style |
+| `winlike-decoration` | the title bars, dark and light |
+
+There are two ways to get them.
+
+**Build them on your computer.** One command installs the build dependencies,
+builds, runs all tests, and installs the Explorer:
+
+```bash
+bash explorer/build.sh         # --all adds the menu style and the title bars
+```
+
+**Take them from GitHub.** The workflow
+[Packages (winlike)](../../.github/workflows/winlike-packages.yml) builds and
+tests them for each change. Open a run, and download `winlike-amd64` or
+`winlike-arm64`. You must be logged in to GitHub, and GitHub deletes them after
+30 days. Then, in the directory of the download:
+
+```bash
+sha256sum -c SHA256SUMS && sudo apt install ./*.deb
+```
+
+A package replaces the files of an earlier `cmake --install`. The version
+contains the time of the commit, so a later build upgrades an earlier one.
+`sudo apt remove sexplorer` removes the Explorer. It does not remove your
+settings in `~/.config/sexplorer`.
+
+`setup.sh` does not install the packages. The package of the title bars does not
+change the copy that `setup.sh` makes in your home directory, and KWin uses that
+copy first.
 
 ## winlike and debbie
 

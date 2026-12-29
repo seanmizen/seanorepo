@@ -1,0 +1,43 @@
+Source: winlike
+Section: kde
+Priority: optional
+Maintainer: Sean Mizen <seanmizen@users.noreply.github.com>
+Rules-Requires-Root: no
+Standards-Version: 4.7.2
+Homepage: https://github.com/seanmizen/seanorepo
+Build-Depends:
+ cmake,
+ debhelper-compat (= 13),
+ extra-cmake-modules,
+ libkf6kio-dev (>= 6.13),
+ libkf6windowsystem-dev (>= 6.13),
+ ninja-build,
+ qt6-base-dev (>= 6.8),
+ breeze-icon-theme <!nocheck>,
+ fonts-open-sans <!nocheck>,
+ kde-style-breeze <!nocheck>,
+ kio6 <!nocheck>,
+ libqt6svg6 <!nocheck>,
+ ripgrep <!nocheck>
+
+Package: sexplorer
+Architecture: any
+Depends: kio6, libqt6svg6, ${misc:Depends}, ${shlibs:Depends}
+Recommends: breeze-icon-theme, fonts-open-sans, kio-extras, ripgrep
+Suggests: ark, winlike-style
+Description: file manager that looks and works like Windows 10 Explorer
+ sean's explorer has the address bar, the Details view and the search of
+ Explorer in Windows 10. KIO does all file work. With ripgrep, the search also
+ finds text in files.
+
+Package: winlike-style
+Architecture: any
+Depends: kde-style-breeze, ${misc:Depends}, ${shlibs:Depends}
+Description: Qt style that draws menus as in Windows 10
+ This style draws the menus of Qt and KDE programs. Breeze draws all the rest.
+
+Package: winlike-decoration
+Architecture: all
+Depends: kwin-common, ${misc:Depends}
+Description: title bars for KWin as in Windows 10
+ Two themes, one dark and one light, for the theme engine Aurorae.

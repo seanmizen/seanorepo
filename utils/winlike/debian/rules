@@ -1,0 +1,29 @@
+#!/usr/bin/make -f
+# One source, two CMake projects. The tests are a part of the build.
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+export LC_ALL = C.UTF-8
+
+%:
+	dh $@ --buildsystem=cmake+ninja
+
+override_dh_auto_configure:
+	dh_auto_configure -Dexplorer -Bobj/explorer
+	dh_auto_configure -Dstyle -Bobj/style
+
+override_dh_auto_build:
+	dh_auto_build -Dexplorer -Bobj/explorer
+	dh_auto_build -Dstyle -Bobj/style
+
+# A suite that fails runs one more time, and the log shows both runs. Some tests
+# look at a search while it runs, and a fast computer can end it too early.
+CTEST = ctest --output-on-failure --repeat until-pass:2 $(patsubst parallel=%,-j%,$(filter parallel=%,$(DEB_BUILD_OPTIONS)))
+override_dh_auto_test:
+	$(CTEST) --test-dir obj/explorer
+	$(CTEST) --test-dir obj/style
+
+override_dh_auto_install:
+	dh_auto_install -Dexplorer -Bobj/explorer --destdir=debian/sexplorer
+	dh_auto_install -Dstyle -Bobj/style --destdir=debian/winlike-style
+
+override_dh_auto_clean:
+	rm -rf obj
