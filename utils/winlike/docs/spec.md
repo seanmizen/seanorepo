@@ -229,6 +229,19 @@ different background in light mode (`#f2f2f2`).
 
 The current row is the row that the user clicked. A folder in Quick access has a
 second row in This PC, and that one does not change.
+The clicked row becomes current at once, before its folder is open. If the folder
+does not open, the row before it is current again.
+
+Only a click makes the row in Quick access current. Back, and a link to the
+folder, make the row in This PC current. We did not measure the address bar, or a
+folder that is only in Quick access. For that folder, we use its row there.
+
+### A folder with 40,000 files
+
+Measured on a hard disk, while other programs used the processor. The first files
+show after about 0.3 s, and the last change is after about 1.5 s. A sort by type
+needs more than 3.5 s. During the sort, the old rows stay, and the address bar
+shows the progress. The End key shows the last page after about 2.3 s.
 
 | Current row | Dark: fill, 1 px edge | Light: fill, 1 px edge |
 |---|---|---|

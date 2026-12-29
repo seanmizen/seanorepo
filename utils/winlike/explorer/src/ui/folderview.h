@@ -86,6 +86,7 @@ public:
 
 Q_SIGNALS:
     void locationChanged();
+    void stayed(); // the place that open() asked for did not open
     void selectionChanged();
     void countChanged();
     void searchStateChanged();

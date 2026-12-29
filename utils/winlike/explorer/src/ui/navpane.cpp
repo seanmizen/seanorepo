@@ -67,8 +67,9 @@ void NavPane::setPinned(const QList<QUrl> &urls)
         else
             addChild(m_quick, m_files->crumbs(url).last().name, url)->leaf = Location::isVirtual(url);
     }
-    if (m_clicked && !holds(&m_root, m_clicked))
-        m_clicked = nullptr;
+    for (NavNode **n : {&m_chosen, &m_arrived})
+        if (*n && !holds(&m_root, *n))
+            *n = nullptr;
     m_down = -1;
     layoutRows();
 }
@@ -91,7 +92,18 @@ QList<QUrl> NavPane::withPin(QList<QUrl> pins, const QUrl &url, int at)
 }
 void NavPane::setCurrent(const QUrl &url)
 {
-    m_current = Location::normal(url);
+    const QUrl now = Location::normal(url);
+    if (now == m_current) // the window can tell the same place again while a click waits for its folder
+        return;
+    m_current = now;
+    if (m_chosen && m_chosen->url != now) // the folder came from somewhere else
+        m_chosen = nullptr;
+    m_arrived = m_chosen;
+    viewport()->update();
+}
+void NavPane::stay()
+{
+    m_chosen = m_arrived;
     viewport()->update();
 }
 int NavPane::currentRow() const
@@ -99,10 +111,10 @@ int NavPane::currentRow() const
     int first = -1, pin = -1;
     for (int i = 0; i < m_rows.size(); ++i) {
         const NavNode *n = m_rows[i].node;
+        if (n == m_chosen)
+            return i;
         if (n->url != m_current)
             continue;
-        if (n == m_clicked)
-            return i;
         int &found = n != m_quick && holds(m_quick, n) ? pin : first;
         found = found < 0 ? i : found;
     }
@@ -232,9 +244,11 @@ void NavPane::toggle(NavNode *n)
 }
 void NavPane::go(int i)
 {
-    m_clicked = m_rows[i].node;
+    m_chosen = m_rows[i].node;
+    if (m_chosen->url == m_current)
+        m_arrived = m_chosen;
     viewport()->update();
-    Q_EMIT navigate(m_clicked->url);
+    Q_EMIT navigate(QUrl(m_chosen->url)); // a copy, because a slot can change the rows
 }
 void NavPane::mouseMoveEvent(QMouseEvent *e)
 {

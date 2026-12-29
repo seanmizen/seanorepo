@@ -28,7 +28,8 @@ public:
     ~NavPane() override;
     // One place can have two rows: in Quick access, and in This PC. The current
     // row is the one that the user clicked.
-    void setCurrent(const QUrl &url);
+    void setCurrent(const QUrl &url); // the folder that is open now
+    void stay(); // the folder of a click did not open, so the row before it is current again
     void setPinned(const QList<QUrl> &urls);
     QList<QUrl> pinned() const;
     static QList<QUrl> withPin(QList<QUrl> pins, const QUrl &url, int at = -1); // moves it if it is there. -1: the end
@@ -84,7 +85,10 @@ private:
     Files *m_files;
     NavNode m_root;
     NavNode *m_quick, *m_pc;
-    NavNode *m_clicked = nullptr;
+    // The row that the user chose is the current row at once, before its folder is
+    // open. Without one, the current row is the first with the URL of the folder.
+    NavNode *m_chosen = nullptr;
+    NavNode *m_arrived = nullptr; // m_chosen when the last folder opened
     QList<Row> m_rows;
     int m_hot = -1, m_down = -1, m_dropRow = -1, m_insertY = -1;
     QPoint m_downAt;
