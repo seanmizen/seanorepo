@@ -52,6 +52,12 @@ void Glyphs::arrowBack(QPainter &p, QPointF c, const QColor &col, bool forward)
     path.addPath(lines({{-3.5 * d, 0}, {forward ? -7.5 : 6.5, 0}}, c));
     stroke(p, col, 2, path);
 }
+void Glyphs::go(QPainter &p, QPointF c, const QColor &col)
+{
+    QPainterPath path = lines({{1, -4.2}, {5.2, 0}, {1, 4.2}}, c);
+    path.addPath(lines({{-5.5, 0}, {5.2, 0}}, c));
+    stroke(p, col, 1.7, path);
+}
 void Glyphs::arrowUp(QPainter &p, QPointF c, const QColor &col)
 {
     QPainterPath path = lines({{-5.3, 0.8}, {0, -4.5}, {5.3, 0.8}}, c);
