@@ -1924,7 +1924,7 @@ private Q_SLOTS:
         QVERIFY(names(v).contains("n & <u>[U+202E]x"));
         const int row = int(names(v).indexOf(html));
         v->list()->header()->resizeSection(0, 80);
-        for (const auto look : {FileList::Look::Details, FileList::Look::LargeIcons}) {
+        for (const auto look : {Looks::Details, Looks::LargeIcons, Looks::MediumIcons, Looks::Tiles}) {
             v->list()->setLook(look);
             QToolTip::hideText();
             const QModelIndex i = v->list()->model()->index(row, 0);
@@ -1935,7 +1935,7 @@ private Q_SLOTS:
             QVERIFY(!tip.isEmpty());
             QCOMPARE(QTextDocumentFragment::fromHtml(tip).toPlainText().simplified(), html);
         }
-        v->list()->setLook(FileList::Look::Details);
+        v->list()->setLook(Looks::Details);
         // A rename starts with the real name.
         v->selectName(turned);
         QVERIFY(run(w.get(), "rename"));
