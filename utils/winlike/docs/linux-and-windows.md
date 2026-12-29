@@ -34,7 +34,7 @@ The useful part of it is the disks that are not mounted, and This PC shows those
 | Many files that are `x (1)` to `x (3)`, renamed to `x` | One keeps its name | All get new numbers | Choice |
 | Keep both files | In a second window | In the first window | Choice |
 | Questions during a copy | At the end of the copy | When the copy comes to the file | For now |
-| Recycle Bin | On the desktop only | On the desktop and in the navigation pane | Choice |
+| Recycle Bin on the desktop | A special icon. Desktop icon settings shows or hides it | A normal link. A menu entry makes or deletes it | Choice |
 | Undo of Restore | Yes | No | For now |
 | Icon of an empty bin | Different from a full one | The same | For now |
 | New, Shortcut | A wizard with two pages and Browse | One question for the location | Choice |

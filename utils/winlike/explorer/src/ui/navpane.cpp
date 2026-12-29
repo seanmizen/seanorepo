@@ -29,7 +29,6 @@ NavPane::NavPane(Files *files, QWidget *parent)
     setChildren(m_pc, m_files->places());
     m_pc->expanded = m_pc->loaded = true;
     addChild(&m_root, m_files->toText(Location::network()), Location::network())->leaf = true;
-    addChild(&m_root, m_files->toText(Location::recycleBin()), Location::recycleBin())->leaf = true;
     setFrameShape(QFrame::NoFrame);
     setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     setMouseTracking(true);
@@ -83,6 +82,22 @@ void NavPane::setPinned(const QList<QUrl> &urls)
     }
     setChildren(m_quick, pins);
     m_down = -1;
+    layoutRows();
+}
+bool NavPane::showsBin() const { return m_root.children.back()->url == Location::recycleBin(); }
+void NavPane::setShowsBin(bool on)
+{
+    if (on == showsBin())
+        return;
+    QList<Crumb> top;
+    for (const auto &n : m_root.children)
+        top.append({n->name, n->url});
+    if (on)
+        top.append(m_files->crumbs(Location::recycleBin()).last());
+    else
+        top.removeLast();
+    setChildren(&m_root, top);
+    m_down = m_hot = m_dropRow = -1;
     layoutRows();
 }
 // A drive came or went, maybe while the user looks at the pane or uses it. The
@@ -410,8 +425,11 @@ void NavPane::contextMenuEvent(QContextMenuEvent *e)
 {
     const bool keys = e->reason() == QContextMenuEvent::Keyboard;
     const int i = keys ? currentRow() : rowAt(e->pos());
-    if (i < 0)
+    if (i < 0) {
+        if (!keys)
+            Q_EMIT emptyPartMenuWanted(e->globalPos());
         return;
+    }
     QMenu m(this);
     fillMenu(&m, i);
     m.exec(keys ? viewport()->mapToGlobal(rowRect(i).center()) : e->globalPos());

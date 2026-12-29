@@ -416,6 +416,11 @@ and Date modified, in this order. The widths are ours.
 - Restore puts a file back. If its folder is gone, the folder comes back too. If a
   different file has the name now, the system asks. Without an answer, it replaces nothing.
 - Restore all items and Empty Recycle Bin are in the menu of the empty part.
+- The navigation pane hides the bin by default, as Windows. The menu of the empty
+  part of the pane shows it.
+- On the desktop, the bin is a normal link that the user can delete. The entry
+  "Recycle Bin on desktop" makes or deletes it. Its tick comes from a look at the
+  desktop. `setup.sh` makes the link on the first run only.
 
 ## Copies and conflicts
 

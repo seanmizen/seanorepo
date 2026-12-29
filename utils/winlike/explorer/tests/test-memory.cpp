@@ -334,7 +334,7 @@ private Q_SLOTS:
         QTRY_COMPARE(w->view()->count(), 4);
         NavPane *n = w->navPane();
         n->setPinned({u(Docs)});
-        QCOMPARE(n->shownNames(), QStringList({"Quick access", "Documents", "This PC", "Desktop", "Documents", "Local Disk (C:)", "Data (D:)", "Network", "Recycle Bin"}));
+        QCOMPARE(n->shownNames(), QStringList({"Quick access", "Documents", "This PC", "Desktop", "Documents", "Local Disk (C:)", "Data (D:)", "Network"}));
         QTest::mouseClick(n->viewport(), Qt::LeftButton, {}, n->arrowRect(1).center());
         QTRY_COMPARE(n->shownNames().mid(1, 3), QStringList({"Documents", "Sub 2", "Sub 10"}));
         QTest::mouseClick(n->viewport(), Qt::LeftButton, {}, n->rowRect(3).center());
@@ -378,6 +378,46 @@ private Q_SLOTS:
         QCOMPARE(go("x", {"README", ".profile", "A.TXT", "b.txt"}, {"X (1).txt"}), QString("x (1)|x (2)|x (2).TXT|x (3).txt"));
         QCOMPARE(go("%1 %3.txt", {"a.txt"}), QString("%1 %3 (1).txt"));
     }
+    // Windows hides the bin in the pane. On the desktop it is a normal link.
+    void whereTheBinIs()
+    {
+        const QString link = "C:\\Users\\Ann\\Desktop\\Recycle Bin - Shortcut";
+        auto w = open(Docs);
+        auto tick = [&](const char *text) -> int {
+            QMenu menu;
+            w->fillNavMenu(&menu);
+            QSignalSpy looked(m.get(), &Files::binOnDesktopChanged);
+            looked.wait();
+            for (QAction *a : menu.actions())
+                if (a->text() == QLatin1String(text))
+                    return a->isChecked();
+            return -1;
+        };
+        QCOMPARE(tick("Show Recycle Bin"), 0);
+        QVERIFY(run(w.get(), "navBin"));
+        QCOMPARE(w->navPane()->shownNames().last(), QString("Recycle Bin"));
+        QCOMPARE(tick("Show Recycle Bin"), 1);
+        QCOMPARE(open(Docs)->navPane()->shownNames().last(), QString("Recycle Bin")); // a new window too
+        // Its row goes while it is the current row.
+        const int row = w->navPane()->shownNames().size() - 1;
+        QTest::mouseClick(w->navPane()->viewport(), Qt::LeftButton, {}, w->navPane()->rowRect(row).center());
+        QTRY_COMPARE(w->view()->url(), Location::recycleBin());
+        QVERIFY(run(w.get(), "navBin"));
+        QCOMPARE(w->navPane()->shownNames().last(), QString("Network"));
+        w->navPane()->grab();
+
+        QCOMPARE(tick("Recycle Bin on desktop"), 0);
+        QVERIFY(run(w.get(), "binOnDesktop"));
+        QTRY_VERIFY(m->has(link));
+        QCOMPARE(tick("Recycle Bin on desktop"), 1);
+        m->take(link); // by the user, on the desktop
+        QCOMPARE(tick("Recycle Bin on desktop"), 0);
+        QVERIFY(run(w.get(), "binOnDesktop"));
+        QTRY_VERIFY(m->has(link));
+        QCOMPARE(tick("Recycle Bin on desktop"), 1);
+        QVERIFY(run(w.get(), "binOnDesktop"));
+        QTRY_VERIFY(!m->has(link));
+    }
     void recycleBin()
     {
         const QString dir = "C:\\del";
@@ -418,7 +458,7 @@ private Q_SLOTS:
         w->fillMenu(&one, true, false);
         QCOMPARE(texts(one), QString("Restore|-|Cut|-|Delete|-|Properties"));
         w->fillMenu(&none, false, false);
-        QVERIFY2(texts(none).contains("|-|Empty Recycle Bin|Restore all items|-|"), qPrintable(texts(none)));
+        QVERIFY2(texts(none).contains("|-|Empty Recycle Bin|Restore all items|-|Recycle Bin on desktop|-|"), qPrintable(texts(none)));
         // Other places can change now, and the bin stays.
         Q_EMIT m->placesChanged();
         QCOMPARE(v->count(), 4);

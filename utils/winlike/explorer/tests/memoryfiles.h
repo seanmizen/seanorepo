@@ -76,6 +76,9 @@ public:
     Task *askRename(const QList<FileInfo> &files, QWidget *owner) override;
     Task *restore(const QList<FileInfo> &files, QWidget *owner) override;
     Task *emptyBin(QWidget *owner) override;
+    bool binOnDesktop() const override { return m_binOnDesktop; }
+    void lookForBinOnDesktop() override;
+    Task *putBinOnDesktop(bool on, QWidget *owner) override;
     Task *remove(const QList<FileInfo> &files, bool permanently, QWidget *owner) override;
     void putInClipboard(const QList<FileInfo> &files, bool cut) override;
     bool clipboardHasFiles() const override { return !m_clipboard.isEmpty(); }
@@ -117,4 +120,5 @@ private:
     bool m_cut = false;
     QList<std::function<void()>> m_undo;
     QList<QPointer<MemoryWatch>> m_watches;
+    bool m_binOnDesktop = false;
 };

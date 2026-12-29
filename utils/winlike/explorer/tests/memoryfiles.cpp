@@ -545,6 +545,28 @@ Task *MemoryFiles::restore(const QList<FileInfo> &files, QWidget *owner)
         return QList<FileInfo>();
     });
 }
+static const QString BinLink = QStringLiteral("C:\\Users\\Ann\\Desktop\\Recycle Bin - Shortcut");
+void MemoryFiles::lookForBinOnDesktop()
+{
+    QTimer::singleShot(0, this, [this] {
+        m_binOnDesktop = has(BinLink);
+        Q_EMIT binOnDesktopChanged();
+    });
+}
+Task *MemoryFiles::putBinOnDesktop(bool on, QWidget *owner)
+{
+    return change(owner, [this, on] {
+        if (on && !has(BinLink)) {
+            put(BinLink);
+            m_nodes[BinLink.toLower()].target = Location::recycleBin();
+        } else if (!on) {
+            take(BinLink);
+        }
+        m_binOnDesktop = on;
+        Q_EMIT binOnDesktopChanged();
+        return QList<FileInfo>();
+    });
+}
 Task *MemoryFiles::emptyBin(QWidget *owner)
 {
     calls << QStringLiteral("emptyBin");

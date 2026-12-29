@@ -134,6 +134,11 @@ public:
     // a file replaces a different one.
     virtual Task *restore(const QList<FileInfo> &files, QWidget *owner) = 0; // a folder that is gone comes back too
     virtual Task *emptyBin(QWidget *owner) = 0;
+    // The bin on the desktop is a normal link, and the user can delete it as each
+    // file. So nothing keeps the state. This is what the last look found.
+    virtual bool binOnDesktop() const = 0;
+    virtual void lookForBinOnDesktop() = 0; // binOnDesktopChanged() tells the answer, also if it is the same
+    virtual Task *putBinOnDesktop(bool on, QWidget *owner) = 0; // makes the link, or deletes each link to the bin. Shows no error
     virtual void putInClipboard(const QList<FileInfo> &files, bool cut) = 0;
     virtual bool clipboardHasFiles() const = 0;
     // Runs when a copy or a move finds a different file with the same name. The
@@ -171,6 +176,7 @@ Q_SIGNALS:
     void clipboardChanged();
     void undoChanged();
     void templatesChanged();
+    void binOnDesktopChanged();
 
 protected:
     // The same, but never for the places of location.h or for an empty text.

@@ -1,5 +1,6 @@
 // The rules of task.h, on the implementation for Linux.
 #include "kdefiles.h"
+#include <QStandardPaths>
 #include <QApplication>
 #include <QDropEvent>
 #include <QKeyEvent>
@@ -315,6 +316,47 @@ private Q_SLOTS:
         m_files->dragFiles(DraggedFiles({one, u(m_home.path() + "/x" + QChar(0xfffd))}, {}), QPixmap(4, 4), {}, &w);
         const auto *b = w.findChild<QMessageBox *>();
         QVERIFY(b && b->text().contains("not valid text"));
+    }
+    void binOnDesktop()
+    {
+        const QString desktop = QStandardPaths::writableLocation(QStandardPaths::DesktopLocation);
+        QVERIFY(desktop.startsWith(m_home.path())); // never the real one
+        QVERIFY(QDir().mkpath(desktop));
+        auto write = [&](const QString &name, const QByteArray &text) {
+            QFile f(desktop + u'/' + name);
+            return f.open(QIODevice::WriteOnly) && f.write(text) == text.size();
+        };
+        QWidget owner;
+        auto look = [&] {
+            QSignalSpy known(m_files.get(), &Files::binOnDesktopChanged);
+            m_files->lookForBinOnDesktop();
+            return known.wait() && m_files->binOnDesktop();
+        };
+        auto put = [&](bool on) {
+            QSignalSpy spy(m_files->putBinOnDesktop(on, &owner), &Task::done);
+            return spy.wait() ? spy[0][0].value<Task::End>() : Task::End::Failed;
+        };
+        // Other files of the user, which must stay.
+        const QByteArray link = "[Desktop Entry]\nType=Link\nName=Recycle Bin\nURL=winlike:/recycle-bin\nIcon=user-trash\n";
+        QVERIFY(write("other.desktop", "[Desktop Entry]\nType=Link\nURL=winlike:/this-pc\n") && write("note.txt", link) && write("app.desktop", "[Desktop Entry]\nType=Application\nURL=winlike:/recycle-bin\n"));
+        QVERIFY(QFile::link(desktop + "/note.txt", desktop + "/sym.desktop"));
+        const QStringList before = QDir(desktop).entryList(QDir::Files);
+        QVERIFY(!look());
+        QCOMPARE(put(true), Task::End::Good);
+        QVERIFY(m_files->binOnDesktop() && look());
+        QFile made(desktop + "/Recycle Bin - Shortcut.desktop");
+        QVERIFY(made.open(QIODevice::ReadOnly));
+        QCOMPARE(made.readAll(), link);
+        QCOMPARE(put(true), Task::End::Good); // it is there, so no second one
+        QCOMPARE(QDir(desktop).entryList(QDir::Files).size(), before.size() + 1);
+        QVERIFY(QFile::rename(made.fileName(), desktop + "/my bin.desktop")); // by the user
+        QVERIFY(look());
+        QCOMPARE(put(false), Task::End::Good);
+        QVERIFY(!m_files->binOnDesktop() && !look());
+        QCOMPARE(QDir(desktop).entryList(QDir::Files), before);
+        QCOMPARE(put(false), Task::End::Good);
+        QVERIFY(QDir(desktop).removeRecursively()); // of this test
+        QVERIFY(!look());
     }
     void recycleBin()
     {
