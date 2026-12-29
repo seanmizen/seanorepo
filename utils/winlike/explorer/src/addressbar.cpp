@@ -1,5 +1,6 @@
 #include "addressbar.h"
 #include "crumbmenu.h"
+#include "filelist.h"
 #include "glyphs.h"
 #include <KIO/ListJob>
 #include <KUrlCompletion>
@@ -34,6 +35,8 @@ AddressBar::AddressBar(QWidget *parent)
     setAccessibleName(QStringLiteral("Address"));
 
     m_edit->setFrame(false);
+    usePlainStyle(m_edit);
+    usePlainStyle(m_completer->popup());
     m_edit->setTextMargins(-2, 0, 0, 0); // QLineEdit adds 2 px of its own.
     m_edit->installEventFilter(this);
     m_edit->hide();

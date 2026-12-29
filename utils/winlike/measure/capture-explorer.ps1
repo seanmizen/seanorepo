@@ -8,10 +8,14 @@
 # The captures contain Microsoft artwork and the names of your folders. Do not
 # commit them. Commit only the numbers that you measure.
 #
+# -Part menus captures the ribbon buttons and the context menus instead. It only
+# points at the menu items. It never clicks one.
+#
 # Do not use the mouse or the keyboard while it runs. Before each key or click,
 # the script checks that its own Explorer window has the focus, and that a click
 # is on that window. If not, it stops.
-param([string]$Out = 'D:\winlike-ref\out', [string]$Tree = 'D:\winlike-ref\tree')
+param([string]$Out = 'D:\winlike-ref\out', [string]$Tree = 'D:\winlike-ref\tree',
+      [ValidateSet('window', 'menus')][string]$Part = 'window')
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
 Add-Type @'
@@ -85,6 +89,46 @@ function Focused { $e = [System.Windows.Automation.AutomationElement]::FocusedEl
   $s = ''; try { $s = ($e.GetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern).GetSelection() | ForEach-Object { $_.GetText(300) }) -join '' } catch {}
   '{0} name="{1}" value="{2}" selected="{3}"' -f $e.Current.ControlType.ProgrammaticName, $e.Current.Name, $v, $s }
 
+# A right click, with the same check as Click.
+function RightClick($x, $y) { Guard; Point $x $y; if ([W]::RootAt($x, $y) -ne $script:h) { throw "The point $x,$y is not on the test window. Stopped." } [W]::mouse_event(8,0,0,0,[IntPtr]::Zero); [W]::mouse_event(16,0,0,0,[IntPtr]::Zero); Start-Sleep -Milliseconds 1200 }
+function Esc { [W]::keybd_event(0x1B, 0, 0, [IntPtr]::Zero); [W]::keybd_event(0x1B, 0, 2, [IntPtr]::Zero); Start-Sleep -Milliseconds 350 }
+function Menus { $c = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::ClassNameProperty), '#32768'
+  @([System.Windows.Automation.AutomationElement]::RootElement.FindAll('Children', $c)) + @((Root).FindAll('Children', $c)) }
+function ShotBox($name, $x, $y, $w, $t) {
+  $b = New-Object System.Drawing.Bitmap ([int]$w), ([int]$t); $g = [System.Drawing.Graphics]::FromImage($b)
+  $g.CopyFromScreen([int]$x, [int]$y, 0, 0, $b.Size); $g.Dispose(); $b.Save("$Out\$name.png"); $b.Dispose() }
+# Saves the open menu: its picture with 8 px around it, and a hover.
+function SaveMenu($name) {
+  $m = Menus | Select-Object -First 1
+  if (-not $m) { Note "$name`: no menu"; return }
+  $q = $m.Current.BoundingRectangle; $o = Bounds
+  Note ("{0}: menu at {1},{2} size {3}x{4}" -f $name, ($q.X - $o.L), ($q.Y - $o.T), $q.Width, $q.Height)
+  ShotBox $name ($q.X - 8) ($q.Y - 8) ($q.Width + 16) ($q.Height + 16)
+  # Explorer gives no item list. The last item is 14 px above the lower edge.
+  Point ($q.X + 60) ($q.Y + $q.Height - 14); ShotBox "$name-hover" ($q.X - 8) ($q.Y - 8) ($q.Width + 16) ($q.Height + 16)
+}
+function Rows { $c = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::ControlTypeProperty), ([System.Windows.Automation.ControlType]::ListItem)
+  ((Root).FindAll('Descendants', $c) | ForEach-Object { $_.Current } | Where-Object { $_.Name -match '^(Beta|Gamma|Delta|notes|data)' } | Sort-Object { $_.BoundingRectangle.Y } | ForEach-Object Name) -join ', ' }
+function RibbonPart {
+  foreach ($t in @(@('dark', 0), @('light', 1))) {
+    $n = $t[0]; SetTheme $t[1]; Focus; Guard; $o = Bounds; $quietX = $o.L + 950; $quietY = $o.B - 60
+    Click ($o.L + 86) ($o.T + 43); Click ($o.L + 400) ($o.T + 287)   # Home, and one file, so that the buttons are on
+    Point $quietX $quietY; Shot "$n-home-on"; if ($n -eq 'dark') { Dump 'uia-home-on' }
+    foreach ($b in @(@('large', 94, 85), @('small', 186, 70), @('split-top', 380, 75), @('split-bottom', 380, 112), @('tab', 145, 43), @('file', 28, 43), @('collapse', 1052, 43))) {
+      Point ($o.L + $b[1] + 1) ($o.T + $b[2]); Point ($o.L + $b[1]) ($o.T + $b[2]); Shot "$n-home-hover-$($b[0])" }
+    Click ($o.L + 200) ($o.T + 43); Point $quietX $quietY; Shot "$n-view-on"; if ($n -eq 'dark') { Dump 'uia-view-on' }
+    Click ($o.L + 609) ($o.T + 105); SaveMenu "$n-menu-sort"; Esc; Esc
+    Focus; Click ($o.L + 86) ($o.T + 43)
+    Click ($o.L + 950) ($o.T + 500); Point ($o.L + 401) ($o.T + 245); Point ($o.L + 400) ($o.T + 245); Shot "$n-row-hover2"
+    foreach ($m in @(@('file', 285, 308), @('folder', 285, 224), @('background', 700, 480), @('header', 540, 195))) {
+      Focus; RightClick ($o.L + $m[1]) ($o.T + $m[2]); SaveMenu "$n-menu-$($m[0])"; Esc; Esc }
+  }
+  Focus; $o = Bounds
+  foreach ($c in @(@('Date', 560), @('Type', 700), @('Size', 800), @('Name', 300))) {
+    foreach ($i in 1, 2) { Click ($o.L + $c[1]) ($o.T + 195); Note "$($c[0]) click $i`: $(Rows)" } }
+  if ((Rows) -notmatch '^Beta') { Click ($o.L + 300) ($o.T + 195) }
+}
+
 try {
   Start-Process explorer.exe "/n,`"$Tree\Alpha`""
   $shell = New-Object -ComObject Shell.Application
@@ -97,7 +141,8 @@ try {
   [void][W]::SetWindowPos($script:h, [IntPtr](-1), 200, 120, 1100, 640, 0x40)
   Start-Sleep -Milliseconds 700
 
-  foreach ($t in @(@('dark', 0), @('light', 1))) {
+  if ($Part -eq 'menus') { RibbonPart }
+  else { foreach ($t in @(@('dark', 0), @('light', 1))) {
     $n = $t[0]; SetTheme $t[1]; Focus; Guard
     $o = Bounds
     Point ($o.L + 700) ($o.B - 60)
@@ -134,13 +179,13 @@ try {
     Point ($o.Rt - 23) ($o.T + 15); Shot "$n-hover-close"
     Point ($o.Rt - 69) ($o.T + 15); Shot "$n-hover-max"
     Point ($o.L + 700) ($o.B - 60)
-  }
+  } }
 }
 catch { Note "STOPPED: $_ (line $($_.InvocationInfo.ScriptLineNumber))" }
 finally {
   if ($script:h -ne [IntPtr]::Zero) { [void][W]::PostMessage($script:h, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) }
   SetTheme $firstTheme
   [void][W]::SetCursorPos($firstPos.X, $firstPos.Y)
-  $notes | Set-Content -Encoding UTF8 "$Out\notes.txt"
+  $notes | Set-Content -Encoding UTF8 "$Out\notes-$Part.txt"
   Write-Output "theme now: $((Get-ItemProperty $key).AppsUseLightTheme) (was $firstTheme)"
 }

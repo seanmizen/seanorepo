@@ -1,6 +1,7 @@
 #include "mainwindow.h"
 #include "addressbar.h"
 #include "addressrow.h"
+#include "filelist.h"
 #include "folderview.h"
 #include "location.h"
 #include "navpane.h"
@@ -8,7 +9,10 @@
 #include <KFileItemActions>
 #include <KFileItemListProperties>
 #include <KIO/FileUndoManager>
+#include <KDirModel>
 #include <KIO/Global>
+#include <KIO/JobUiDelegateFactory>
+#include <KTerminalLauncherJob>
 #include <KWindowShadow>
 #include <QApplication>
 #include <QClipboard>
@@ -93,6 +97,7 @@ MainWindow::MainWindow(Theme theme)
     m_split->addWidget(m_nav);
     m_split->addWidget(m_stack);
     m_split->setHandleWidth(1);
+    usePlainStyle(m_split);
     m_split->setChildrenCollapsible(false);
     m_split->setStretchFactor(1, 1);
 
@@ -237,12 +242,24 @@ void MainWindow::addCommands()
             Q_EMIT m_commands->changed();
         },
         [] { return true; }, [this] { return view()->showsHidden(); });
-    add("newWindow", "Open new window", {Qt::CTRL | Qt::Key_N}, [this] {
-        auto *w = new MainWindow(m_theme);
-        w->setAttribute(Qt::WA_DeleteOnClose);
-        w->addView(view()->url());
-        w->show();
-    });
+    for (auto [id, text, column] : {std::tuple{"sortName", "Name", int(KDirModel::Name)}, {"sortDate", "Date modified", int(KDirModel::ModifiedTime)},
+                                    {"sortType", "Type", int(KDirModel::Type)}, {"sortSize", "Size", int(KDirModel::Size)}})
+        add(id, text, {}, [this, column = column] { sortBy(column, view()->list()->header()->sortIndicatorOrder()); }, real,
+            [this, column = column] { return view()->list()->header()->sortIndicatorSection() == column; });
+    for (auto [id, text, order] : {std::tuple{"sortUp", "Ascending", Qt::AscendingOrder}, {"sortDown", "Descending", Qt::DescendingOrder}})
+        add(id, text, {}, [this, order = order] { sortBy(view()->list()->header()->sortIndicatorSection(), order); }, real,
+            [this, order = order] { return view()->list()->header()->sortIndicatorOrder() == order; });
+    add("terminal", "Open in Terminal", {},
+        [this] {
+            auto *job = new KTerminalLauncherJob(QString());
+            job->setWorkingDirectory(view()->url().toLocalFile());
+            job->setUiDelegate(KIO::createDefaultJobUiDelegate(KJobUiDelegate::AutoHandlingEnabled, this));
+            job->start();
+        },
+        [this, real] { return real() && view()->url().isLocalFile(); });
+    add("openInNewWindow", "Open in new window", {}, [this] { openWindow(view()->selectedItems().first().targetUrl()); },
+        [this, one] { return one() && view()->selectedItems().first().isDir(); });
+    add("newWindow", "Open new window", {Qt::CTRL | Qt::Key_N}, [this] { openWindow(view()->url()); });
     add("close", "Close", {Qt::CTRL | Qt::Key_W}, [this] { closeView(m_current); });
     // Tested on Windows 10: Ctrl+L and Alt+D select all the text. F4 opens the
     // history. Ctrl+E, Ctrl+F and F3 go to the search box.
@@ -272,14 +289,34 @@ void MainWindow::addCommands()
         m_status->update();
     });
 }
+void MainWindow::openWindow(const QUrl &url)
+{
+    auto *w = new MainWindow(m_theme);
+    w->setAttribute(Qt::WA_DeleteOnClose);
+    w->addView(url);
+    w->show();
+}
+void MainWindow::sortBy(int column, Qt::SortOrder order)
+{
+    view()->list()->sortByColumn(column, order);
+    Q_EMIT m_commands->changed();
+}
 QString MainWindow::statusText() const { return m_status->parts.join(QStringLiteral(" | ")); }
 
+// The order of Windows: open, the entries of other programs, the clipboard,
+// change, Properties. The look comes from the style of the desktop.
 void MainWindow::showMenu(QPoint global, bool onFile)
 {
     QMenu m(this);
-    auto put = [&](const char *id) {
+    KFileItemActions actions; // it owns entries of m, so it must live as long
+    fillMenu(&m, &actions, onFile, QGuiApplication::keyboardModifiers() & Qt::ShiftModifier);
+    m.exec(global);
+}
+void MainWindow::fillMenu(QMenu *menu, KFileItemActions *actions, bool onFile, bool more)
+{
+    auto putIn = [this](QMenu *m, const char *id) {
         const Command *c = m_commands->find(QString::fromLatin1(id));
-        QAction *a = m.addAction(c->text, this, [this, id] { m_commands->run(QString::fromLatin1(id)); });
+        QAction *a = m->addAction(c->text, this, [this, id] { m_commands->run(QString::fromLatin1(id)); });
         a->setEnabled(c->enabled());
         if (c->checked) {
             a->setCheckable(true);
@@ -287,32 +324,56 @@ void MainWindow::showMenu(QPoint global, bool onFile)
         }
         return a;
     };
-    KFileItemActions actions;
+    auto put = [&](const char *id) { return putIn(menu, id); };
     if (onFile) {
-        m.setDefaultAction(put("open"));
-        actions.setItemListProperties(KFileItemListProperties(view()->selectedItems()));
-        actions.setParentWidget(this);
-        actions.insertOpenWithActionsTo(nullptr, &m, {});
-        m.addSeparator();
-        for (const char *id : {"cut", "copy", "copyPath"})
-            put(id);
-        m.addSeparator();
-        for (const char *id : {"delete", "rename"})
-            put(id);
+        const KFileItemList items = view()->selectedItems();
+        menu->setDefaultAction(put("open"));
+        if (items.size() == 1 && items.first().isDir())
+            put("openInNewWindow");
+        actions->setItemListProperties(KFileItemListProperties(items));
+        actions->setParentWidget(this);
+        if (!items.isEmpty() && !items.first().isDir())
+            actions->insertOpenWithActionsTo(nullptr, menu, {});
+        // Compress, Extract and the others. The program that does the work
+        // gives the entry, so it goes when the program goes.
+        actions->addActionsTo(menu);
+        menu->addSeparator();
+        put("cut");
+        put("copy");
+        if (more) // Windows shows it with Shift only
+            put("copyPath");
+        menu->addSeparator();
+        put("delete");
+        put("rename");
     } else {
+        QMenu *show = menu->addMenu(QStringLiteral("View"));
+        putIn(show, "extensions");
+        putIn(show, "hidden");
+        QMenu *sort = menu->addMenu(QStringLiteral("Sort by"));
+        for (const char *id : {"sortName", "sortDate", "sortType", "sortSize"})
+            putIn(sort, id);
+        sort->addSeparator();
+        putIn(sort, "sortUp");
+        putIn(sort, "sortDown");
         put("refresh");
-        m.addSeparator();
-        for (const char *id : {"extensions", "hidden"})
-            put(id);
-        m.addSeparator();
-        for (const char *id : {"paste", "undo"})
-            put(id);
-        m.addSeparator();
+        menu->addSeparator();
+        put("paste");
+        if (m_commands->isEnabled(QStringLiteral("undo")))
+            put("undo");
+        put("terminal");
+        menu->addSeparator();
         put("newFolder");
     }
-    m.addSeparator();
+    menu->addSeparator();
     put("properties");
-    m.exec(global);
+    // KDE adds its own lines, so two can be together.
+    bool line = true;
+    for (QAction *a : menu->actions()) {
+        if (a->isSeparator() && line)
+            menu->removeAction(a);
+        else if (a->isVisible())
+            line = a->isSeparator();
+    }
 }
 void MainWindow::showError(const QString &message)
 {

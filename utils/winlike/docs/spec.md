@@ -121,10 +121,46 @@ The menu is light in dark mode too. We copy that.
 | Row, selected, light | `#cce8ff`, edge `#99d1ff`. Hover does not change it |
 | Navigation pane | 222 wide, line at x 225: dark `#2b2b2b`, light `#f7f7f7` |
 
+## Context menus
+
+All menus of Explorer have this look. The folder menu of the address bar is
+different. It has its own table above. `x` and `y` start at the border.
+
+| Part | Dark | Light |
+|---|---|---|
+| Border, 1 px | `#a0a0a0` | `#a0a0a0` |
+| Background | `#2b2b2b` | `#eeeeee` |
+| Highlight | `#414141` | `#ffffff` |
+| Line between groups | `#808080` | `#919191` |
+| Text | `#ffffff` | `#000000` |
+| Text, disabled | `#6d6d6d` | `#6d6d6d` |
+| Box of the check mark, 22 x 22 | `#414141` | `#90c8f6` |
+
+| Part | Value |
+|---|---|
+| Row | 22 high, the first at y 5, and 5 below the last |
+| Line between groups | 7 high, drawn at 3, from x 11 to 11 before the right edge |
+| Highlight | 3 px from the left and right edges |
+| Icon | x 11, 16 x 16 |
+| Text | x 35. The menu is 79 px wider than the end of the longest text |
+| Arrow of a submenu | 7 x 13, its point 11 px from the right edge |
+| Shadow | About 5 px, right and bottom |
+
+The capture of the check mark is from the column menu, which has a slightly
+different background in light mode (`#f2f2f2`).
+
+## Sort order
+
+| Action | Result |
+|---|---|
+| First click on Date modified or Size | Descending. Folders last |
+| Second click on them | Ascending. Folders first |
+| Name, descending | Folders last |
+| Type, descending | Folders first |
+
 ## Not measured yet
 
-The sort order of folders when the user reverses the date, type or size column,
-ribbon buttons, the maximised window, the inactive window, row hover in light
+Ribbon buttons (captured, not measured), the maximised window, the inactive window, row hover in light
 mode (we use `#e5f3ff`, the hover colour of the address bar), scroll bar states, and other scaling values.
 
 ## How close the address row is

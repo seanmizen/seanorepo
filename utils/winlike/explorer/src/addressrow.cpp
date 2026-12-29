@@ -1,5 +1,6 @@
 #include "addressrow.h"
 #include "addressbar.h"
+#include "filelist.h"
 #include "glyphs.h"
 #include <QLineEdit>
 #include <QMenu>
@@ -21,6 +22,7 @@ AddressRow::AddressRow(QWidget *parent)
     setMouseTracking(true);
     setFocusPolicy(Qt::ClickFocus);
     m_search->setFrame(false);
+    usePlainStyle(m_search);
     m_search->setAccessibleName(QStringLiteral("Search"));
     connect(m_bar, &AddressBar::navigate, this, &AddressRow::navigate);
     connect(m_search, &QLineEdit::textChanged, this, &AddressRow::searchChanged);

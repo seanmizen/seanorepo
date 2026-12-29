@@ -126,13 +126,19 @@ push() { # SRC DEST
 
 explorer() {
     push "$HERE/../../explorer" winlike-explorer
+    push "$HERE/../../style" winlike-style
     vm_ssh 'set -e
         dpkg-query -W libkf6kio-dev ninja-build g++ cmake extra-cmake-modules > /dev/null 2>&1 ||
             sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -q cmake g++ ninja-build qt6-base-dev libkf6kio-dev extra-cmake-modules
         cd winlike-explorer
         cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release > /dev/null
         cmake --build build
-        ctest --test-dir build --output-on-failure' < /dev/null
+        ctest --test-dir build --output-on-failure
+        cd ../winlike-style
+        cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr > /dev/null
+        cmake --build build
+        ctest --test-dir build --output-on-failure
+        sudo cmake --install build' < /dev/null
 }
 
 stop() {
@@ -155,8 +161,8 @@ case "${1:-}" in
         push "$2" "$3" ;;
     autologin) autologin ;;
     explorer) explorer ;;
-    demo) vm_ssh "export XDG_RUNTIME_DIR=/run/user/\$(id -u) WAYLAND_DISPLAY=wayland-0 QT_QPA_PLATFORM=wayland
-        setsid nohup winlike-explorer/build/winlike-explorer ${2:-Documents} > /dev/null 2>&1 < /dev/null &" ;;
+    # systemd-run gives the program the environment of the desktop session.
+    demo) vm_ssh "export XDG_RUNTIME_DIR=/run/user/\$(id -u); systemd-run --user --quiet --collect --working-directory=\$HOME \$HOME/winlike-explorer/build/winlike-explorer ${2:-Documents}" ;;
     shot)
         [ $# -eq 2 ] || die "usage: vm.sh shot FILE"
         vbox controlvm "$VM" screenshotpng "$(wslpath -w "$DIR")\\shot.png"

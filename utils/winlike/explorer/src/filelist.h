@@ -59,6 +59,11 @@ private:
     FileDelegate *m_delegate;
     QPersistentModelIndex m_hot;
     bool m_keys = false;
+    int m_sorted = 0; // the column of the last sort
 };
+// Our own controls (fields, lists) are drawn as measured, so they need a plain
+// style. The style of the desktop adds its own outlines. Menus and dialogs keep
+// the style of the desktop.
+void usePlainStyle(QWidget *w);
 // The style sheet for the thin Windows 10 scroll bars.
 QString scrollBarStyle(const WindowPalette &p);

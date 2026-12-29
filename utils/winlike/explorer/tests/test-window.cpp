@@ -11,7 +11,11 @@
 #include <QClipboard>
 #include <QDir>
 #include <QLineEdit>
+#include <KDirModel>
+#include <KFileItemActions>
 #include <KPropertiesDialog>
+#include <QMenu>
+#include <QRegularExpression>
 #include <QMessageBox>
 #include <QMimeData>
 #include <QPushButton>
@@ -80,14 +84,16 @@ private Q_SLOTS:
         QVERIFY(run(w.get(), "hidden"));
         QTRY_COMPARE(w->view()->count(), 4);
     }
-    void reversedNamesPutFoldersLast()
+    void reversedOrderLikeWindows()
     {
         auto w = open(m_dir);
         QTRY_COMPARE(w->view()->count(), 4);
         w->view()->list()->sortByColumn(0, Qt::DescendingOrder);
         QCOMPARE(names(w->view()), QStringList({"b.txt", "a.tar", "Sub 10", "Sub 2"}));
         w->view()->list()->sortByColumn(1, Qt::DescendingOrder);
-        QCOMPARE(names(w->view()), QStringList({"Sub 10", "Sub 2", "b.txt", "a.tar"}));
+        QCOMPARE(names(w->view()), QStringList({"b.txt", "a.tar", "Sub 10", "Sub 2"}));
+        w->view()->list()->sortByColumn(KDirModel::Type, Qt::DescendingOrder);
+        QCOMPARE(names(w->view()).mid(0, 2), QStringList({"Sub 10", "Sub 2"}));
     }
     void sizesLikeWindows()
     {
@@ -281,6 +287,41 @@ private Q_SLOTS:
         }
         QVERIFY(!QFileInfo::exists(m_dir + "/Sub 2/a.tar"));
         QVERIFY(QFileInfo::exists(m_dir + "/a.tar"));
+    }
+
+    void menusHaveTheOrderOfWindows()
+    {
+        auto w = open(m_dir);
+        QTRY_COMPARE(w->view()->count(), 4);
+        auto texts = [&](bool onFile, bool more) {
+            QMenu m;
+            KFileItemActions a;
+            w->fillMenu(&m, &a, onFile, more);
+            QStringList out;
+            for (QAction *x : m.actions())
+                out << (x->isSeparator() ? QStringLiteral("-") : x->text().remove(QLatin1Char('&')));
+            return out.join(QLatin1Char('|'));
+        };
+        w->view()->selectNone();
+        QVERIFY2(QRegularExpression("^View\\|Sort by\\|Refresh\\|-\\|Paste\\|(Undo[^|]*\\|)?Open in Terminal\\|-\\|New folder\\|-\\|Properties$").match(texts(false, false)).hasMatch(), qPrintable(texts(false, false)));
+        w->view()->selectName("Sub 2");
+        QString t = texts(true, false);
+        QVERIFY2(t.startsWith("Open|Open in new window|"), qPrintable(t));
+        QVERIFY2(t.endsWith("-|Cut|Copy|-|Delete|Rename|-|Properties"), qPrintable(t));
+        QVERIFY2(!t.contains("-|-"), qPrintable(t));
+        w->view()->selectName("a.tar");
+        t = texts(true, true);
+        QVERIFY2(t.startsWith("Open|") && !t.contains("new window") && t.contains("|Copy|Copy path|"), qPrintable(t));
+    }
+    void sortCommands()
+    {
+        auto w = open(m_dir);
+        QTRY_COMPARE(w->view()->count(), 4);
+        QVERIFY(run(w.get(), "sortSize"));
+        QVERIFY(run(w.get(), "sortDown"));
+        QCOMPARE(names(w->view()).first(), QString("b.txt"));
+        QVERIFY(w->commands()->find("sortSize")->checked());
+        QVERIFY(!w->commands()->find("sortUp")->checked());
     }
 
     void titleBarButtonsAreASetting()
