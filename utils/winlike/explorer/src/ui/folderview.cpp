@@ -66,7 +66,7 @@ FolderView::FolderView(Files *files, QWidget *parent)
 
     setUpList(m_list);
     setUpList(m_found);
-    showViews();
+    m_found->setLook(Looks::Content);
     auto check = [this] {
         if (!m_pendingName.isEmpty())
             selectName(m_pendingName);
@@ -122,12 +122,12 @@ void FolderView::setUpList(FileList *list)
     // Files that arrive above the first visible row do not move it.
     auto *table = static_cast<FileTable *>(list->model());
     connect(table, &FileTable::aboutToGrow, list, [this, list] {
-        m_top = list->verticalScrollBar()->value() > 0 ? list->indexAt({1, 1}) : QModelIndex();
-        m_topAt = m_top.isValid() ? list->visualRect(m_top).y() : 0;
+        m_top = list->verticalScrollBar()->value() > 0 || list->horizontalScrollBar()->value() > 0 ? list->firstVisible() : QModelIndex();
+        m_topAt = list->visualRect(m_top).topLeft();
     });
     connect(table, &FileTable::grown, list, [this, list] {
         if (m_top.isValid())
-            list->verticalScrollBar()->setValue(list->verticalScrollBar()->value() + list->visualRect(m_top).y() - m_topAt);
+            list->scrollSoThat(m_top, m_topAt);
         m_top = QModelIndex();
     });
     list->setColumns(Columns::standard(list == m_found));
@@ -214,25 +214,6 @@ void FolderView::setSearch(const QString &text)
     }
     showSearchState();
     Q_EMIT locationChanged();
-}
-void FolderView::setResultsView(View v)
-{
-    if (v == m_resultsView)
-        return;
-    m_resultsView = v;
-    showViews();
-    Q_EMIT searchStateChanged();
-}
-void FolderView::setFolderView(View v)
-{
-    m_folderView = v;
-    showViews();
-}
-void FolderView::showViews()
-{
-    auto look = [](View v) { return v == View::Content ? FileList::Look::Content : v == View::LargeIcons ? FileList::Look::LargeIcons : FileList::Look::Details; };
-    m_list->setLook(look(m_folderView));
-    m_found->setLook(look(m_resultsView));
 }
 void FolderView::searchNow()
 {
@@ -648,10 +629,8 @@ void FolderView::setShowsHidden(bool on)
 void FolderView::setShowsExtensions(bool on)
 {
     m_extensions = on;
-    for (FileList *l : {m_list, m_found}) {
-        l->names()->extensions = on;
-        l->viewport()->update();
-    }
+    for (FileList *l : {m_list, m_found})
+        l->setExtensions(on);
 }
 void FolderView::setPalette10(const WindowPalette &p)
 {

@@ -26,7 +26,7 @@ target_link_libraries(explorer-files PUBLIC Qt6::Gui)
 add_library(explorer-ui STATIC
   src/ui/addressbar.cpp src/ui/addressrow.cpp src/ui/columns.cpp src/ui/crumbmenu.cpp src/ui/draglabel.cpp src/ui/filelist.cpp src/ui/filetable.cpp
   src/ui/folderview.cpp src/ui/glyphs.cpp src/ui/historylist.cpp src/ui/mainwindow.cpp src/ui/navpane.cpp src/ui/options.cpp src/ui/results.cpp
-  src/ui/search.cpp src/ui/selectionbox.cpp src/ui/statusbar.cpp src/ui/titlebar.cpp src/ui/commands.h)
+  src/ui/search.cpp src/ui/selectionbox.cpp src/ui/statusbar.cpp src/ui/titlebar.cpp src/ui/viewlayout.cpp src/ui/commands.h)
 target_include_directories(explorer-ui PUBLIC src/ui)
 target_link_libraries(explorer-ui PUBLIC explorer-files Qt6::Widgets)
 

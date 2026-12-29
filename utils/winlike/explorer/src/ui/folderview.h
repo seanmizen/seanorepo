@@ -3,6 +3,7 @@
 // This class knows nothing about the window. The window holds a list of folder
 // views and shows one of them. A tab, when we add tabs, is one FolderView.
 #pragma once
+#include "filelist.h"
 #include "files.h"
 #include "palette.h"
 #include <QPersistentModelIndex>
@@ -26,13 +27,13 @@ public:
     explicit FolderView(Files *files, QWidget *parent = nullptr);
     ~FolderView() override;
 
-    // How the files show. The folders have one choice, and the results of a
-    // search have their own.
-    enum class View { Details, Content, LargeIcons };
-    View view() const { return isSearch() ? m_resultsView : m_folderView; }
-    void setFolderView(View v);
-    View resultsView() const { return m_resultsView; }
-    void setResultsView(View v);
+    // How the files show. Each kind of place remembers its own view, and This PC
+    // gets one more line here.
+    enum class Kind { Folder, Results };
+    Kind kind() const { return isSearch() ? Kind::Results : Kind::Folder; }
+    Look look() const { return look(kind()); }
+    Look look(Kind kind) const { return (kind == Kind::Results ? m_found : m_list)->look(); }
+    void setLook(Kind kind, Look look) { (kind == Kind::Results ? m_found : m_list)->setLook(look); }
 
     QUrl url() const { return m_url; }
     QString title() const;
@@ -100,7 +101,6 @@ protected:
 
 private:
     void setUpList(FileList *list);
-    void showViews();
     void showPlaces();
     bool dragEvent(FileList *list, QEvent *e);
     void removeResults(const QList<QUrl> &urls);
@@ -117,7 +117,6 @@ private:
     QPointer<Task> m_look;
     QUrl m_url;
     QList<QUrl> m_pins;
-    View m_folderView = View::Details, m_resultsView = View::Content;
     QList<QUrl> m_steps;
     QStringList m_stepSearch; // the search that was open in each step
     int m_at = -1;
@@ -126,7 +125,7 @@ private:
     bool m_pendingEdit = false;
     FileTable *m_table;
     QPersistentModelIndex m_top; // while files arrive
-    int m_topAt = 0;
+    QPoint m_topAt;
     QStackedWidget *m_stack;
     FileList *m_list;
     QListWidget *m_places; // This PC
