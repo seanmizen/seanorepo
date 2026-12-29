@@ -29,6 +29,7 @@ public:
     ~AddressBar() override;
 
     void setUrl(const QUrl &url);
+    void placesChanged(); // the same folder can have other crumbs now
     void setSearching(bool on); // one step, "Search Results in Alpha"
     QUrl url() const { return m_url; }
     void setPalette10(const Palette &p);

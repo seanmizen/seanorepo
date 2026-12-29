@@ -108,6 +108,14 @@ void AddressBar::setUrl(const QUrl &url)
     layoutCrumbs();
 }
 
+void AddressBar::placesChanged()
+{
+    if (m_url.isEmpty() || m_searching || m_files->crumbs(m_url) == m_crumbs)
+        return;
+    m_crumbs = m_files->crumbs(m_url);
+    m_hot = m_down = {};
+    layoutCrumbs();
+}
 void AddressBar::setSearching(bool on)
 {
     if (on == m_searching)

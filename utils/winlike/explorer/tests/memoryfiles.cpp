@@ -36,6 +36,10 @@ QString MemoryFiles::parentPath(const QString &path) const { return pathOf(paren
 
 MemoryFiles::MemoryFiles()
 {
+    m_places = {{QStringLiteral("Desktop"), u(QStringLiteral("C:\\Users\\Ann\\Desktop"))},
+                {QStringLiteral("Documents"), u(QStringLiteral("C:\\Users\\Ann\\Documents"))},
+                {QStringLiteral("Local Disk (C:)"), u(QStringLiteral("C:\\"))},
+                {QStringLiteral("Data (D:)"), u(QStringLiteral("D:\\"))}};
     putFolder(QStringLiteral("C:\\Users\\Ann\\Desktop"));
     putFolder(QStringLiteral("C:\\Users\\Ann\\Documents"));
     putFolder(QStringLiteral("D:\\"));
@@ -180,15 +184,13 @@ void MemoryFiles::disk(const char *call) const
         QThread::msleep(slowDisk);
     }
 }
-QList<Crumb> MemoryFiles::places() const
+QList<Crumb> MemoryFiles::places() const { return m_places; }
+void MemoryFiles::setPlaces(const QList<Crumb> &places)
 {
-    disk("places");
-    return {{QStringLiteral("Desktop"), u(QStringLiteral("C:\\Users\\Ann\\Desktop"))},
-            {QStringLiteral("Documents"), u(QStringLiteral("C:\\Users\\Ann\\Documents"))},
-            {QStringLiteral("Local Disk (C:)"), u(QStringLiteral("C:\\"))},
-            {QStringLiteral("Data (D:)"), u(QStringLiteral("D:\\"))}};
+    m_places = places;
+    Q_EMIT placesChanged();
 }
-QList<QUrl> MemoryFiles::defaultPins() const { return {places()[0].url, places()[1].url}; }
+QList<QUrl> MemoryFiles::defaultPins() const { return {u(QStringLiteral("C:\\Users\\Ann\\Desktop")), u(QStringLiteral("C:\\Users\\Ann\\Documents"))}; }
 QUrl MemoryFiles::parentOf(const QUrl &url) const { return url.adjusted(QUrl::RemoveFilename | QUrl::StripTrailingSlash); }
 QString MemoryFiles::nameError(const QString &name) const
 {

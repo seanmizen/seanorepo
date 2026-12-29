@@ -38,6 +38,7 @@ public:
     int slowDisk = 0; // ms
     mutable QStringList diskCalls;
     bool textSearch = true;
+    void setPlaces(const QList<Crumb> &places); // a drive came or went
     QString failNext; // the next task fails with this text
     static QMimeData *dragData(const QList<QUrl> &places);
     QPixmap dragPicture; // of the last drag
@@ -56,7 +57,7 @@ public:
     QString typeFromName(const FileInfo &file) const override { return file.name.section(u'.', -1).toUpper() + QStringLiteral(" File"); }
     bool isRemote(const QUrl &url) const override;
     bool canSearchIn(const FileInfo &) const override { return true; }
-    bool canSearchText(const QUrl &folder) const override { disk("canSearchText"); return textSearch && !isRemote(folder); }
+    bool canSearchText(const QUrl &folder) const override { return textSearch && !isRemote(folder); }
     Task *searchText(const TextQuery &query, QObject *owner) override;
     Task *open(const FileInfo &file, QWidget *owner) override;
     bool canOpenTerminal(const QUrl &) const override { return true; }
@@ -95,6 +96,7 @@ private:
     FileInfo info(const Node &n) const;
     void move(const QString &from, const QString &to);
     void told(std::function<void(MemoryWatch *)> tell);
+    QList<Crumb> m_places;
     QMap<QString, Node> m_nodes; // by the path in small letters
     QStringList m_clipboard;
     bool m_cut = false;
