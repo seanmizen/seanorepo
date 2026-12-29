@@ -24,13 +24,13 @@
 # shadow. -Part views tries the views of the search results.
 # -Part fade times the highlight of a match. -Part large times a folder with
 # 40,000 files. -Part quick captures the menu of the quick access toolbar, and the
-# current row of the navigation pane.
+# current row of the navigation pane. -Part thispc captures This PC.
 #
 # Do not use the mouse or the keyboard while it runs. Before each key or click,
 # the script checks that its own Explorer window has the focus, and that a click
 # is on that window. If not, it stops.
 param([string]$Out = 'D:\winlike-ref\out', [string]$Tree = 'D:\winlike-ref\tree',
-      [ValidateSet('window', 'menus', 'search', 'keys', 'feel', 'parity', 'views', 'fade', 'large', 'quick')][string]$Part = 'window')
+      [ValidateSet('window', 'menus', 'search', 'keys', 'feel', 'parity', 'views', 'fade', 'large', 'quick', 'thispc')][string]$Part = 'window')
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
 Add-Type @'
@@ -358,6 +358,35 @@ function QuickPart {
 }
 
 # The views of the search results.
+# This PC in each view, with its groups. The view and the icon size of the user
+# come back at the end.
+function ThisPcPart {
+  $win = $shell.Windows() | Where-Object { [IntPtr]$_.HWND -eq $script:h } | Select-Object -First 1
+  $win.Navigate2('shell:MyComputerFolder'); Start-Sleep -Seconds 2
+  $v = $win.Document; $was = @($v.CurrentViewMode, $v.IconSize, $v.SortColumns, $v.GroupBy); Note "first: view $($was[0]) icon $($was[1]) sort $($was[2]) group $($was[3])"
+  $views = @(@('tiles', 6, 48), @('details', 4, 16), @('large', 1, 96), @('medium', 1, 48), @('content', 8, 32), @('list', 3, 16), @('small', 1, 16))
+  function Headers { $c = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::ControlTypeProperty), ([System.Windows.Automation.ControlType]::Group)
+    @((Root).FindAll('Descendants', $c) | Where-Object { $_.Current.ClassName -eq 'UIGroupItem' }) }
+  try {
+    foreach ($t in @(@('dark', 0), @('light', 1))) {
+      SetTheme $t[1]; Focus; $o = Bounds
+      foreach ($w in $views) {
+        if ($t[0] -eq 'light' -and $w[0] -notin 'tiles', 'details') { continue }
+        $v.CurrentViewMode = $w[1]; $v.IconSize = $w[2]; Start-Sleep -Milliseconds 700; $n = "pc-$($t[0])-$($w[0])"
+        Point ($o.Rt - 60) ($o.B - 45); Shot "$n-rest"; if ($t[0] -eq 'dark') { Dump "uia-$n" }
+        $g = Headers; if ($g.Count) { $q = $g[-1].Current.BoundingRectangle; Note "$n groups: $($g.Count)"; Point ($q.X + 60) ($q.Y + 10); Shot "$n-group-hover" }
+        if ($w[0] -in 'tiles', 'details') {
+          $c = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::ClassNameProperty), 'UIItem'
+          $items = @((Root).FindAll('Descendants', $c)); if ($items.Count -gt 8) { $q = $items[8].Current.BoundingRectangle; Point ($q.X + 40) ($q.Y + 10); Shot "$n-drive-hover"; Click ($q.X + 40) ($q.Y + 10); Point ($o.Rt - 60) ($o.B - 45); Shot "$n-drive-selected"
+            if ($t[0] -eq 'dark' -and $w[0] -eq 'tiles') { RightClick ($q.X + 40) ($q.Y + 10); SaveMenu 'pc-menu-drive'; Esc; Esc; Focus } }
+          if ($g.Count) { $q = $g[0].Current.BoundingRectangle; Click ($q.X + 60) ($q.Y + 10); Point ($o.Rt - 60) ($o.B - 45); Shot "$n-group-selected"
+            Focus; Keys '{LEFT}'; Shot "$n-group-left-key"; Note "$n after Left: $(Who)"; Keys '{RIGHT}'; Shot "$n-group-right-key"; Note "$n after Right: $(Who)" }
+        } } }
+    SetTheme 0; Focus; $v.CurrentViewMode = 6; Start-Sleep -Milliseconds 600; $o = Bounds; RightClick ($o.Rt - 60) ($o.B - 45); SaveMenu 'pc-menu-empty'; Esc; Esc
+    Focus; Click ($o.L + 90) ($o.T + 43); Shot 'pc-tab-computer'; Dump 'uia-pc-computer'; Esc; Esc
+  } finally { $v.CurrentViewMode = [int]$was[0]; $v.IconSize = [int]$was[1]; Start-Sleep -Milliseconds 500; Note "last: view $($v.CurrentViewMode) icon $($v.IconSize) sort $($v.SortColumns) group $($v.GroupBy)" }
+}
+
 function ViewsPart {
   # Does Windows remember the view of the search results? Content is put back.
   SetTheme 0; Focus; $o = Bounds
@@ -387,7 +416,7 @@ try {
   [void][W]::SetWindowPos($script:h, [IntPtr](-1), 200, 120, 1100, 640, 0x40)
   Start-Sleep -Milliseconds 700
 
-  if ($Part -eq 'menus') { RibbonPart } elseif ($Part -eq 'search') { SearchPart } elseif ($Part -eq 'keys') { KeysPart } elseif ($Part -eq 'feel') { FeelPart } elseif ($Part -eq 'parity') { ParityPart } elseif ($Part -eq 'views') { ViewsPart } elseif ($Part -eq 'fade') { FadePart } elseif ($Part -eq 'large') { LargePart } elseif ($Part -eq 'quick') { QuickPart }
+  if ($Part -eq 'menus') { RibbonPart } elseif ($Part -eq 'search') { SearchPart } elseif ($Part -eq 'keys') { KeysPart } elseif ($Part -eq 'feel') { FeelPart } elseif ($Part -eq 'parity') { ParityPart } elseif ($Part -eq 'views') { ViewsPart } elseif ($Part -eq 'fade') { FadePart } elseif ($Part -eq 'large') { LargePart } elseif ($Part -eq 'quick') { QuickPart } elseif ($Part -eq 'thispc') { ThisPcPart }
   else { foreach ($t in @(@('dark', 0), @('light', 1))) {
     $n = $t[0]; SetTheme $t[1]; Focus; Guard
     $o = Bounds
