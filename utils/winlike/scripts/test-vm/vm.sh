@@ -125,14 +125,20 @@ push() { # SRC DEST
 }
 
 explorer() {
-    # A source file that moved must not stay at its old place in the VM.
     # winlike-explorer is the old name of the whole directory.
-    vm_ssh 'rm -rf -- sexplorer/src sexplorer/tests winlike-explorer'
-    push "$HERE/../../explorer" sexplorer
-    push "$HERE/../../style" winlike-style
+    vm_ssh 'rm -rf -- new-source winlike-explorer'
+    push "$HERE/../../explorer" new-source/sexplorer
+    push "$HERE/../../style" new-source/winlike-style
     vm_ssh 'set -e
-        dpkg-query -W ripgrep libkf6kio-dev ninja-build g++ cmake extra-cmake-modules > /dev/null 2>&1 ||
-            sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -q ripgrep cmake g++ ninja-build qt6-base-dev libkf6kio-dev extra-cmake-modules
+        dpkg-query -W rsync ripgrep libkf6kio-dev ninja-build g++ cmake extra-cmake-modules > /dev/null 2>&1 ||
+            sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -q rsync ripgrep cmake g++ ninja-build qt6-base-dev libkf6kio-dev extra-cmake-modules
+        # Two worktrees can have different versions of a file, and the newer one
+        # can have the older date. So compare the content, and give a file that
+        # changed the date of now. --delete removes a file that moved.
+        for d in sexplorer winlike-style; do
+            rsync -rlp --checksum --delete --exclude="/build*/" "new-source/$d/" "$d/"
+        done
+        rm -rf -- new-source
         cd sexplorer
         cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr > /dev/null
         cmake --build build
