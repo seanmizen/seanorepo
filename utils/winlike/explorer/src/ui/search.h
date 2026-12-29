@@ -22,6 +22,7 @@ public:
     void start(const QUrl &folder, const QString &text, bool hidden);
     void stop(); // No signal of the old search comes after this.
     bool isRunning() const { return m_names || m_text; }
+    bool isReadingText() const { return m_text; }
     bool isFull() const { return m_full; } // it stopped at a limit
 
     // The parts of the name that match. None for a text with "*" or "?".
@@ -34,7 +35,7 @@ Q_SIGNALS:
     void namesFound(const QList<FileInfo> &files);
     void textFound(const QList<TextMatch> &matches);
     void failed(const QString &message);
-    void stateChanged(); // running or not
+    void stateChanged(); // it runs, or the text is done, or all is done
 
 protected:
     void timerEvent(QTimerEvent *e) override;

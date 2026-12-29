@@ -202,10 +202,16 @@ private Q_SLOTS:
         QCOMPARE(total, 600);
         // Stop in the middle: nothing comes after it.
         names.clear();
+        // It stops in the signal itself, because a quick search ends before a test
+        // that looks from time to time sees it.
+        bool ran = false;
+        connect(&s, &Search::namesFound, this, [&] {
+            ran = s.isRunning();
+            s.stop();
+        }, Qt::SingleShotConnection);
         s.start(u(m_dir), "pin", false);
         QTRY_VERIFY(names.count() > 0);
-        QVERIFY(s.isRunning());
-        s.stop();
+        QVERIFY(ran);
         QVERIFY(!s.isRunning());
         names.clear();
         text.clear();

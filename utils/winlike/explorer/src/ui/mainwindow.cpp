@@ -7,6 +7,7 @@
 #include "glyphs.h"
 #include "navpane.h"
 #include "options.h"
+#include "results.h"
 #include "statusbar.h"
 #include "titlebar.h"
 #include <QApplication>
@@ -87,6 +88,11 @@ MainWindow::MainWindow(Files *files, Theme theme)
     connect(m_row->bar(), &AddressBar::refresh, this, [this] { view()->reload(); });
     connect(m_row->bar(), &AddressBar::invalidText, this,
             [this](const QString &t) { showError(QStringLiteral("Cannot find '%1'. Check the spelling and try again.").arg(t)); });
+    connect(files, &Files::placesChanged, this, [this] {
+        m_row->placesChanged();
+        if (view())
+            syncView(); // the title
+    });
     connect(files, &Files::clipboardChanged, m_commands, &Commands::changed);
     connect(files, &Files::undoChanged, m_commands, &Commands::changed);
     connect(QApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, &MainWindow::applyTheme);
@@ -114,6 +120,8 @@ int MainWindow::addView(const QUrl &url)
         Q_EMIT m_commands->changed();
     }));
     v->setTextPaneHeight(settings().value(QStringLiteral("textPaneHeight"), v->textPaneHeight()).toInt());
+    v->textPane()->setFlat(settings().value(QStringLiteral("textFlat"), false).toBool());
+    connect(v->textPane(), &TextPane::flatChanged, this, [](bool on) { settings().setValue(QStringLiteral("textFlat"), on); });
     connect(v, &FolderView::textPaneResized, this, [this, v](int h) {
         settings().setValue(QStringLiteral("textPaneHeight"), h);
         for (FolderView *other : m_views)

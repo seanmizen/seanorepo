@@ -327,6 +327,7 @@ fade, its fill is yellow, 30% opaque.
 | Part | Value |
 |---|---|
 | Address bar | One step: "Search Results in Alpha", with its own icon |
+| Address bar during the search | Dark: all of the bar is `#808080` with an edge of `#888888`, and `#0f651f` fills it from the left. The history arrow is hidden. Ours has the same colours, but a part that moves, because we do not know how much is left. It comes after 0.3 s, our choice. Light: not measured |
 | Search box with text | A cross in place of the magnifier: dark `#9a9a9a`, light `#707070` |
 | Nothing found | "No items match your search.", in the middle, dark `#ffffff`, light `#6d6d6d` |
 | Results after the last key | About 0.65 s. Ours starts the search after 0.25 s |
@@ -358,6 +359,8 @@ search view of VS Code does.
 | Folder that holds only one folder | One row for both: `src/ui` |
 | Number after a name | The lines below it |
 | New rows | Open. After "Collapse all" they are closed |
+| Flat list | A button beside "Expand all". Each file one time, with its folder in grey, in the order of the folders. Remembered. Our choice |
+| During the search | The title says "still searching", with dots that move. No percentage: ripgrep does not know the total |
 | Arrow, or Left and Right | Closes and opens a row. Left on a closed row goes to the row above it |
 | `*` | Opens all that is below the row |
 | Enter or double-click | Opens a file. Closes or opens a folder |
@@ -511,6 +514,7 @@ that starts with it. If an item has that letter underlined, that item runs.
 Until we measure these, our version is the nearest measured value or our choice:
 
 - The text while a search works ("Working on it...").
+- The colours of the address bar during a search in light mode.
 - The position of "This folder is empty.".
 - The pointer on the cross of the search box.
 - The Content view of the results with a different width.
@@ -519,7 +523,6 @@ Until we measure these, our version is the nearest measured value or our choice:
   selected.
 - The divider of a side pane: colour, hover, and the width that the pointer can
   hold.
-- The progress bar in the address bar. Ours has none.
 
 Other parts:
 
