@@ -7,8 +7,6 @@
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
-    // A fixed style. The Plasma style adds its own outlines, and it changes.
-    app.setStyle(QStringLiteral("Fusion"));
     app.setOrganizationName(QStringLiteral("winlike"));
     app.setApplicationName(QStringLiteral("explorer"));
     app.setApplicationDisplayName(QStringLiteral("File Explorer"));

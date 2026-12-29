@@ -4,8 +4,10 @@
 #include <KFileItem>
 #include <QLineEdit>
 #include <QMouseEvent>
+#include <QApplication>
 #include <QHelpEvent>
 #include <QPainter>
+#include <QStyleFactory>
 #include <QToolTip>
 
 // Measured on Windows 10 at 100% (docs/spec.md).
@@ -99,6 +101,7 @@ bool FileDelegate::helpEvent(QHelpEvent *e, QAbstractItemView *v, const QStyleOp
 QWidget *FileDelegate::createEditor(QWidget *parent, const QStyleOptionViewItem &, const QModelIndex &) const
 {
     auto *e = new QLineEdit(parent);
+    usePlainStyle(e);
     e->setFrame(false);
     e->setStyleSheet(QStringLiteral("QLineEdit{border:1px solid %1;background:%2;color:%3;selection-background-color:#0078d7;selection-color:#fff}")
                          .arg(pal->detail.name(), pal->list.name(), pal->name.name()));
@@ -145,6 +148,14 @@ FileList::FileList(QWidget *parent)
     setDragDropMode(QAbstractItemView::NoDragDrop); // The view of the folder handles drops later.
     setMouseTracking(true);
     setContextMenuPolicy(Qt::CustomContextMenu);
+    usePlainStyle(this);
+    // Windows starts with the newest or the largest file.
+    m_header->setSectionsClickable(true);
+    connect(m_header, &QHeaderView::sectionClicked, this, [this](int c) {
+        const bool other = std::exchange(m_sorted, c) != c;
+        if (other && (c == KDirModel::ModifiedTime || c == KDirModel::Size))
+            sortByColumn(c, Qt::DescendingOrder);
+    });
 }
 void FileList::setPalette10(const WindowPalette &p)
 {
@@ -220,4 +231,16 @@ void FileList::keyPressEvent(QKeyEvent *e)
 {
     m_keys = true; // Windows shows the focus frame only when the user uses keys.
     QTreeView::keyPressEvent(e);
+}
+void usePlainStyle(QWidget *w)
+{
+    static QStyle *plain = [] {
+        QStyle *s = QStyleFactory::create(QStringLiteral("Fusion"));
+        s->setParent(qApp);
+        return s;
+    }();
+    w->setStyle(plain);
+    for (QWidget *c : w->findChildren<QWidget *>())
+        if (!c->isWindow())
+            c->setStyle(plain);
 }

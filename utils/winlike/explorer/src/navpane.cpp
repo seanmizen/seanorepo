@@ -27,6 +27,7 @@ NavPane::NavPane(QWidget *parent)
     setMouseTracking(true);
     viewport()->setMouseTracking(true);
     setFocusPolicy(Qt::NoFocus);
+    usePlainStyle(this);
     layoutRows();
 }
 NavPane::~NavPane() = default;

@@ -12,8 +12,10 @@
 
 class AddressRow;
 class FolderView;
+class KFileItemActions;
 class KWindowShadow;
 class NavPane;
+class QMenu;
 class QSplitter;
 class QStackedWidget;
 class StatusBar;
@@ -38,6 +40,7 @@ public:
     TitleBar *titleBar() const { return m_title; }
     NavPane *navPane() const { return m_nav; }
     QString statusText() const;
+    void fillMenu(QMenu *menu, KFileItemActions *actions, bool onFile, bool more);
 
 protected:
     bool eventFilter(QObject *o, QEvent *e) override;
@@ -51,6 +54,8 @@ private:
     void syncView(); // the current view, or its location, is different
     void applyTheme();
     void applyShadow();
+    void openWindow(const QUrl &url);
+    void sortBy(int column, Qt::SortOrder order);
     void showMenu(QPoint global, bool onFile);
     void showError(const QString &message);
     Qt::Edges edgesAt(QPoint p) const;

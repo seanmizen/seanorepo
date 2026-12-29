@@ -33,7 +33,7 @@ and to be checked before we call the list complete.
 | Item | Status | Note |
 |---|---|---|
 | Open new window | Planned | Ctrl+N. It works, but no test covers it |
-| Open Windows PowerShell | Moved | "Open in terminal" in the context menu |
+| Open Windows PowerShell | Moved | "Open in Terminal" in the context menu. No test covers it |
 | Change folder and search options | Planned | A small options window |
 | Help, About Windows | Dropped | |
 | Close | Planned | Alt+F4, Ctrl+W |
@@ -64,7 +64,7 @@ and to be checked before we call the list complete.
 | Group | Item | Status | Note |
 |---|---|---|---|
 | Send | Share, Email | Moved | Context menu |
-| Send | Zip | Moved | Context menu, "Compress" |
+| Send | Zip | Done | Context menu, "Compress", from Ark |
 | Send | Burn to disc, Print, Fax | Dropped | |
 | Share with | Specific people, Remove access | Planned | Needs Samba |
 | | Advanced security | Moved | Permissions page in Properties |
@@ -77,7 +77,7 @@ and to be checked before we call the list complete.
 | Panes | Preview pane, Details pane | Planned | |
 | Layout | Extra large, Large, Medium-sized, Small icons | Planned | Also Ctrl+wheel |
 | Layout | List, Details, Tiles, Content | Planned | |
-| Current view | Sort by | Planned | |
+| Current view | Sort by | Done | Context menu now, ribbon later |
 | Current view | Group by | Planned | |
 | Current view | Add columns, Size all columns to fit | Planned | |
 | Show/hide | Item check boxes | Planned | |
@@ -94,7 +94,7 @@ and to be checked before we call the list complete.
 | Search Tools: kind, size, date, recent searches, save search | Planned | |
 | Drive Tools: eject, format, clean up, optimise | Planned | Eject is necessary |
 | Recycle Bin Tools: empty, restore | Planned | |
-| Compressed Folder Tools: extract all | Moved | Context menu |
+| Compressed Folder Tools: extract all | Done | Context menu, "Extract", from Ark |
 | Picture Tools: rotate, slide show, set as background | Planned | |
 | Music, Video, Application, Shortcut Tools | Planned | |
 
@@ -115,8 +115,11 @@ and to be checked before we call the list complete.
 | Menu | Items | Status |
 |---|---|---|
 | Address bar | Copy address, Edit address, Delete history | Done |
-| File | Open, Open with, Send to, Cut, Copy, Create shortcut, Delete, Rename, Properties | Planned |
-| Folder background | View, Sort by, Group by, Refresh, Paste, Undo, New, Properties | Planned |
+| File | Open, Open in new window, Cut, Copy, Copy path (with Shift), Delete, Rename, Properties | Done |
+| File | Open with, Compress, Extract, from KDE and other programs | Done |
+| File | Send to, Create shortcut | Planned |
+| Folder background | View, Sort by, Refresh, Paste, Undo, New folder, Properties | Done |
+| Folder background | Group by, Paste shortcut, New item | Planned |
 | Column header | Choose columns, size to fit | Planned |
 
 ## File list, navigation pane, status bar

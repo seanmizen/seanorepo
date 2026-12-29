@@ -3,8 +3,8 @@
 A desktop for Debian 13 that looks and works like Windows 10. It uses KDE
 Plasma on Wayland, themes of our own, and an Explorer of our own.
 
-**Status:** at the start. The test VM, the setup script and the address bar of
-the Explorer exist. There are no themes yet.
+**Status:** at the start. The test VM, the setup script, the window of the
+Explorer and the menu style exist. There are no themes yet.
 
 ## Rules
 
@@ -67,6 +67,26 @@ explorer/build/winlike-explorer ~/Documents   # --light, --dark, or as the deskt
 ```
 
 `-DSANITIZE=ON` adds the memory checks. Use it for the tests.
+
+## Menus
+
+Each program draws its own menus in Linux, but nearly all Qt and KDE programs
+ask the style of the desktop to do it. `style/` is a small style that draws
+menus as in Windows 10. Breeze draws all the rest. Thus the Explorer, Dolphin
+and the desktop have the same menu. Without this style, the Explorer has the
+menus of the user's own desktop.
+
+```bash
+cmake -S style -B style/build -G Ninja -DCMAKE_INSTALL_PREFIX=/usr && cmake --build style/build
+sudo cmake --install style/build   # then run scripts/setup.sh again
+```
+
+Entries such as Compress and Extract come from the program that does the work
+(Ark). If the user uninstalls it, the entries go. `setup.sh` hides the entries
+that most users do not need. To show them again, open Dolphin, Configure,
+Context Menu.
+
+Firefox, GTK and Flatpak programs do not use this style.
 
 ## winlike and debbie
 

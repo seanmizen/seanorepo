@@ -24,8 +24,8 @@
 #include <QVBoxLayout>
 
 namespace {
-// Folders are first. When the user reverses the order of the names, Windows
-// also puts the folders last. For the other columns the folders stay first.
+// Folders are first. When the user reverses the order, Windows puts them last,
+// but not when the type is the order.
 class SortedFiles : public KDirSortFilterProxyModel
 {
 public:
@@ -37,7 +37,7 @@ protected:
         const KFileItem a = l.data(KDirModel::FileItemRole).value<KFileItem>(), b = r.data(KDirModel::FileItemRole).value<KFileItem>();
         const int column = l.column();
         if (a.isDir() != b.isDir())
-            return a.isDir() == (column == KDirModel::Name || sortOrder() == Qt::AscendingOrder);
+            return a.isDir() == (column != KDirModel::Type || sortOrder() == Qt::AscendingOrder);
         int c = 0;
         if (column == KDirModel::ModifiedTime)
             c = a.time(KFileItem::ModificationTime) < b.time(KFileItem::ModificationTime) ? -1 : a.time(KFileItem::ModificationTime) > b.time(KFileItem::ModificationTime);
@@ -69,6 +69,7 @@ FolderView::FolderView(QWidget *parent)
     m_stack->addWidget(m_list);
     m_stack->addWidget(m_places);
     m_places->setFrameShape(QFrame::NoFrame);
+    usePlainStyle(m_places);
     setFocusProxy(m_list);
     connect(m_places, &QListWidget::itemActivated, this, [this](QListWidgetItem *i) { open(i->data(Qt::UserRole).toUrl()); });
 

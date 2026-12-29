@@ -98,6 +98,30 @@ setting kdeglobals KDE SingleClick false bool
 # Baloo keeps file names only, so search is quick and the index stays small.
 setting baloofilerc "Basic Settings" Indexing-Enabled true bool
 setting baloofilerc General "only basic indexing" true bool
+# Context menus. The user can show the entries again in Dolphin: Configure,
+# Context Menu. Compress, Extract (Ark) and Mount stay.
+for entry in forgetfileitemaction kactivitymanagerd_fileitem_linking_plugin kdeconnectfileitemaction makefileactions \
+    movetonewfolderitemaction plasmavaultfileitemaction sharefileitemaction tagsfileitemaction wallpaperfileitemaction; do
+    setting kservicemenurc Show "$entry" false bool
+done
+# The menu of the desktop background. The user can change it in Desktop and
+# Wallpaper, Mouse Actions. Plasma always adds Enter Edit Mode. Group 0 is the desktop, group 1 is the panel.
+desktop_menu() {
+    local file=plasma-org.kde.plasma.desktop-appletsrc
+    local group=(--group ActionPlugins --group 0)
+    [ "$1" = plugin ] && set -- 'RightButton;NoModifier' org.kde.contextmenu || group+=(--group 'RightButton;NoModifier')
+    [ "$(kreadconfig6 --file "$file" "${group[@]}" --key "$1")" != "$2" ] || return 0
+    kwriteconfig6 --file "$file" "${group[@]}" --key "$1" "$2"
+    changed "desktop menu: $1=$2"
+}
+desktop_menu plugin
+for entry in _context _open_terminal _display_settings configure; do desktop_menu "$entry" true; done
+for entry in _add\ panel _lock_screen _logout _run_command _wallpaper 'add widgets' 'configure shortcuts' \
+    'manage activities' remove; do desktop_menu "$entry" false; done
+# Our style draws the menus. Without it, Breeze stays.
+if ls /usr/lib/*/qt6/plugins/styles/winlike.so > /dev/null 2>&1; then
+    setting kdeglobals KDE widgetStyle winlike
+fi
 # The Start key needs no setting. Plasma opens the launcher with it, and the
 # launcher has the focus in its search field.
 
