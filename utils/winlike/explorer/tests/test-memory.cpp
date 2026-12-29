@@ -1,6 +1,7 @@
 // The user interface without KDE, on files in memory with the paths of Windows.
 #include "addressbar.h"
 #include "addressrow.h"
+#include "historylist.h"
 #include "columns.h"
 #include "crumbmenu.h"
 #include "draglabel.h"
@@ -1501,6 +1502,44 @@ private Q_SLOTS:
         type("needle");
         QCOMPARE(w->view()->url(), u(Docs));
         QVERIFY(m->has(Docs + "\\b.txt"));
+    }
+    // With the window around it, because the focus can go to other parts.
+    void arrowOpensTheHistoryFromTheText()
+    {
+        auto w = open(Docs);
+        QTRY_COMPARE(w->view()->count(), 4);
+        w->activateWindow();
+        AddressBar *bar = w->addressRow()->bar();
+        HistoryList *l = bar->historyList();
+        // The press goes to the window, as from a real mouse.
+        auto click = [&] {
+            const QPoint at = bar->mapTo(w.get(), bar->historyRect().center());
+            QTest::mouseClick(w->windowHandle(), Qt::LeftButton, {}, at);
+            QTest::qWait(50);
+        };
+        click();
+        QVERIFY(l->isVisible() && bar->isEditing());
+        QTest::keyClick(l, Qt::Key_Escape);
+        QTest::qWait(50);
+        QVERIFY(!l->isVisible() && bar->isEditing());
+        click();
+        QVERIFY(bar->isEditing());
+        QVERIFY(l->isVisible());
+        QCOMPARE(QApplication::focusWidget(), bar->lineEdit());
+        l->hide();
+        // Go, with the mouse.
+        bar->lineEdit()->selectAll();
+        QTest::keyClicks(bar->lineEdit(), "C:\\");
+        if (QWidget *p = QApplication::activePopupWidget())
+            p->hide();
+        QVERIFY(bar->isChanged());
+        QTest::mouseClick(w->windowHandle(), Qt::LeftButton, {}, bar->mapTo(w.get(), bar->refreshRect().center()));
+        QTRY_VERIFY(w->view()->url() != u(Docs));
+        QVERIFY(!bar->isEditing());
+        // A click in the files ends the text state.
+        bar->edit();
+        QTest::mouseClick(w->windowHandle(), Qt::LeftButton, {}, w->view()->mapTo(w.get(), QPoint(300, 300)));
+        QTRY_VERIFY(!bar->isEditing());
     }
     void addressTextKeepsTheFocus()
     {

@@ -503,6 +503,9 @@ void AddressBar::edit()
     m_shown = m_url;
     m_edit->setText(m_files->toText(m_url));
     m_edit->show();
+    // A click on the arrow or on Go is no click outside, so the text keeps the focus.
+    setFocusProxy(m_edit);
+    setFocusPolicy(Qt::ClickFocus);
     m_edit->setFocus(Qt::ShortcutFocusReason);
     m_edit->selectAll();
     update();
@@ -537,6 +540,8 @@ void AddressBar::cancelEdit()
     m_list->hide();
     m_changed = false;
     const bool focus = m_edit->hasFocus();
+    setFocusPolicy(Qt::NoFocus);
+    setFocusProxy(nullptr);
     m_edit->hide();
     if (focus && parentWidget())
         parentWidget()->setFocus();
