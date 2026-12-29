@@ -11,9 +11,11 @@
 #include "drop.h"
 #include "fileinfo.h"
 #include "location.h"
+#include "nameconflict.h"
 #include "task.h"
 #include <QObject>
 #include <QStringList>
+#include <functional>
 class QAction;
 class QDropEvent;
 class QPixmap;
@@ -134,6 +136,10 @@ public:
     virtual Task *emptyBin(QWidget *owner) = 0;
     virtual void putInClipboard(const QList<FileInfo> &files, bool cut) = 0;
     virtual bool clipboardHasFiles() const = 0;
+    // Runs when a copy or a move finds a different file with the same name. The
+    // answer can come later, and nothing changes before it. Without this function,
+    // the system asks in its own window. Two folders with one name become one.
+    std::function<void(const NameConflict &conflict, QWidget *window, std::function<void(ConflictAnswer)> answer)> onConflict;
     virtual Task *paste(const QUrl &folder, QWidget *owner) = 0;
     virtual bool canUndo() const = 0;
     virtual void undo() = 0;

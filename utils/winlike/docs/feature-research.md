@@ -88,7 +88,7 @@ page, L is only an article, and M is our memory. Check M on Windows first.
 | Undo | Ctrl+Z | Yes | - | - | O [W3] |
 | Redo | Ctrl+Y | No | Medium | S, but needs KIO 6.17 | O [W3] |
 | One window for all copies: pause, speed, time | It opens by itself | Part: the desktop shows the job | High | M | O [W2] |
-| Conflict of names: compare, keep both | It opens by itself. "Keep both" is in "Compare info" | Part: the window of KDE | High | M | O [W4] [W5] |
+| Conflict of names: compare, keep both | It opens by itself. "Keep both" is in "Compare info" | Done | High | M | O [W4] [W5] |
 | Recycle Bin: open, restore, empty | Desktop | Done | High | M | M |
 | Previous versions | Properties | No | Low | L | L [L7] |
 | Check boxes on the items | View tab, or Folder Options | No | Medium | S | L [L8] |

@@ -1,4 +1,5 @@
 #include "links.h"
+#include "asking.h"
 #include "guard.h"
 #include "jobs.h"
 #include "kdefiles.h"
@@ -225,6 +226,8 @@ Task *KdeFiles::transfer(const QList<QUrl> &files, const QUrl &folder, DropActio
         return task;
     }
     auto *job = action == DropAction::Move ? KIO::move(files, folder) : KIO::copy(files, folder);
+    job->setWriteIntoExistingDirectories(true);
+    Asking::attach(job, this, owner->window());
     KJobWidgets::setWindow(job, owner->window());
     KIO::FileUndoManager::self()->recordCopyJob(job);
     return new JobTask(job, JobTask::Change, owner);

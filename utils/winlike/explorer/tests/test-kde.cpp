@@ -380,6 +380,88 @@ private Q_SLOTS:
         QVERIFY(look());
         QVERIFY(bin.contains("one.txt") && !bin.contains("two.txt"));
     }
+    // Each answer, with real files. No answer: nothing changes.
+    void twoFilesOneName()
+    {
+        const QString top = m_home.path() + "/conflict";
+        auto write = [&](const QString &name, const QByteArray &text) {
+            QDir().mkpath(QFileInfo(top + u'/' + name).path());
+            QFile f(top + u'/' + name);
+            return f.open(QIODevice::WriteOnly) && f.write(text) == text.size();
+        };
+        auto text = [&](const QString &name) {
+            QFile f(top + u'/' + name);
+            return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString("none");
+        };
+        QWidget owner;
+        QList<NameConflict> asked;
+        QList<ConflictAnswer> answers;
+        std::function<void(ConflictAnswer)> later;
+        m_files->onConflict = [&](const NameConflict &c, QWidget *window, std::function<void(ConflictAnswer)> answer) {
+            QCOMPARE(window, &owner);
+            asked << c;
+            if (answers.isEmpty())
+                later = answer;
+            else
+                answer(answers.takeFirst());
+        };
+        int run = 0;
+        QString d;
+        // Copies a.txt, b.txt and sub/in.txt over older files.
+        auto go = [&](const QList<ConflictAnswer> &with, DropAction action = DropAction::Copy) {
+            d = QStringLiteral("%1/").arg(++run);
+            asked.clear();
+            answers = with;
+            for (const char *n : {"a.txt", "b.txt", "sub/in.txt"})
+                if (!write(d + "from/" + n, "new") || !write(d + "to/" + n, "older"))
+                    return Task::End::Failed;
+            const QString from = top + u'/' + d + "from/";
+            QSignalSpy spy(m_files->transfer({u(from + "a.txt"), u(from + "b.txt"), u(from + "sub")}, u(top + u'/' + d + "to"), action, &owner), &Task::done);
+            return spy.wait() ? spy[0][0].value<Task::End>() : Task::End::Failed;
+        };
+        auto all = [&](const QString &in) { return text(d + in + "/a.txt") + u'|' + text(d + in + "/b.txt") + u'|' + text(d + in + "/sub/in.txt"); };
+        using A = ConflictAnswer;
+        QCOMPARE(go({{A::Replace, true}}), Task::End::Good);
+        QCOMPARE(all("to"), QString("new|new|new"));
+        QCOMPARE(asked.size(), 1);
+        QCOMPARE(asked[0].name, QString("a.txt"));
+        QVERIFY(asked[0].more && asked[0].newSize == 3 && asked[0].oldSize == 5 && asked[0].oldTime.isValid());
+        QCOMPARE(go({{A::Skip, true}}), Task::End::Good);
+        QCOMPARE(all("to"), QString("older|older|older"));
+        QCOMPARE(asked.size(), 1);
+        QCOMPARE(go({{A::Replace, false}, {A::Skip, false}, {A::KeepBoth, false}}), Task::End::Good);
+        QCOMPARE(asked.size(), 3);
+        QCOMPARE(all("to"), QString("new|older|older"));
+        QCOMPARE(text(d + "to/sub/in (2).txt"), QString("new"));
+        QCOMPARE(go({{A::KeepBoth, true}}), Task::End::Good);
+        QCOMPARE(asked.size(), 1);
+        QCOMPARE(all("to"), QString("older|older|older"));
+        QCOMPARE(text(d + "to/a (2).txt") + text(d + "to/b (2).txt") + text(d + "to/sub/in (2).txt"), QString("newnewnew"));
+        // A move that skips keeps the first file.
+        QCOMPARE(go({{A::Skip, true}}, DropAction::Move), Task::End::Good);
+        QCOMPARE(all("to") + u' ' + all("from"), QString("older|older|older new|new|new"));
+        QCOMPARE(go({{A::Cancel, false}}), Task::End::Cancelled);
+        QCOMPARE(all("to"), QString("older|older|older"));
+        // "a (2).txt" is taken too.
+        QVERIFY(write("one/a.txt", "new") && write("two/a.txt", "older") && write("two/a (2).txt", "second"));
+        answers = {{A::KeepBoth, false}};
+        asked.clear();
+        QSignalSpy third(m_files->transfer({u(top + "/one/a.txt")}, u(top + "/two"), DropAction::Copy, &owner), &Task::done);
+        QVERIFY(third.wait());
+        QCOMPARE(asked.size(), 1);
+        QVERIFY(!asked[0].more);
+        QCOMPARE(text("two/a.txt") + text("two/a (2).txt") + text("two/a (3).txt"), QString("oldersecondnew"));
+        // The user thinks for a time.
+        QSignalSpy waits(m_files->transfer({u(top + "/one/a.txt")}, u(top + "/two"), DropAction::Move, &owner), &Task::done);
+        QTRY_VERIFY(later);
+        QTest::qWait(200);
+        QVERIFY(waits.isEmpty());
+        QCOMPARE(text("two/a.txt") + text("one/a.txt"), QString("oldernew"));
+        later({A::Skip, false});
+        QTRY_COMPARE(waits.size(), 1);
+        QCOMPARE(text("two/a.txt") + text("one/a.txt"), QString("oldernew"));
+        m_files->onConflict = {};
+    }
     void newFiles()
     {
         const QString top = m_home.path() + "/made", from = m_home.path() + "/Templates";
