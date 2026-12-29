@@ -6,7 +6,6 @@
 #include <QAbstractItemView>
 #include <QApplication>
 #include <QClipboard>
-#include <QCollator>
 #include <QCompleter>
 #include <QContextMenuEvent>
 #include <QLineEdit>
@@ -386,10 +385,7 @@ void AddressBar::list(const QUrl &folder, const QUrl &current)
         }
         // "File 2" comes before "File 10". The C locale cannot do this.
         const QLocale here;
-        QCollator order(here.language() == QLocale::C ? QLocale(QLocale::English) : here);
-        order.setNumericMode(true);
-        order.setCaseSensitivity(Qt::CaseInsensitive);
-        std::sort(found->begin(), found->end(), [&](const Crumb &a, const Crumb &b) { return order.compare(a.name, b.name) < 0; });
+        std::sort(found->begin(), found->end(), [&](const Crumb &a, const Crumb &b) { return Location::compareNames(a.name, b.name) < 0; });
         m_menu->setItems(*found, current);
     });
 }

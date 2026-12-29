@@ -12,7 +12,8 @@ with it. When no item is "Planned", our Explorer is complete.
 | Decide | Sean must decide |
 
 Our ribbon has one tab, open by default. View items come first, then the
-useful Home items. Share items go into the context menu.
+useful Home items. Share items go into the context menu. The commands work
+from the keyboard and the menus now. The ribbon itself is not there yet.
 
 Sources: **S** = seen on a real Windows 10 for this list. **M** = from memory,
 and to be checked before we call the list complete.
@@ -21,17 +22,17 @@ and to be checked before we call the list complete.
 
 | Item | Status | Note |
 |---|---|---|
-| Folder icon (window menu, double-click closes) | Planned | |
-| Properties | Planned | |
-| New folder | Planned | |
-| Customise menu | Decide | |
+| Folder icon (window menu, double-click closes) | Planned | It works, but no test covers it |
+| Properties | Done | |
+| New folder | Done | |
+| Customise menu | Done | It lists each command of the app |
 | Minimise ribbon, Help | Planned / Dropped | Ctrl+F1 minimises. There is no help site |
 
 ## File menu (M)
 
 | Item | Status | Note |
 |---|---|---|
-| Open new window | Planned | Ctrl+N |
+| Open new window | Planned | Ctrl+N. It works, but no test covers it |
 | Open Windows PowerShell | Moved | "Open in terminal" in the context menu |
 | Change folder and search options | Planned | A small options window |
 | Help, About Windows | Dropped | |
@@ -43,20 +44,20 @@ and to be checked before we call the list complete.
 | Group | Item | Status | Note |
 |---|---|---|---|
 | Clipboard | Pin to Quick access | Planned | |
-| Clipboard | Copy, Paste, Cut | Planned | |
-| Clipboard | Copy path | Planned | |
+| Clipboard | Copy, Paste, Cut | Done | |
+| Clipboard | Copy path | Done | |
 | Clipboard | Paste shortcut | Planned | Makes a symbolic link |
 | Organise | Move to, Copy to | Planned | |
 | Organise | Delete (menu: recycle, delete permanently, show confirmation) | Planned | |
-| Organise | Rename | Planned | F2 |
-| New | New folder | Planned | Ctrl+Shift+N |
+| Organise | Rename | Done | F2 |
+| New | New folder | Done | Ctrl+Shift+N |
 | New | New item | Planned | |
 | New | Easy access | Dropped | Windows features only |
-| Open | Properties | Planned | Alt+Enter |
+| Open | Properties | Done | Alt+Enter |
 | Open | Open (menu: Open with) | Planned | |
-| Open | Edit | Decide | |
+| Open | Edit | Planned | |
 | Open | History | Dropped | Needs a file history service |
-| Select | Select all, Select none, Invert selection | Planned | |
+| Select | Select all, Select none, Invert selection | Done | |
 
 ## Share tab (S)
 
@@ -65,7 +66,7 @@ and to be checked before we call the list complete.
 | Send | Share, Email | Moved | Context menu |
 | Send | Zip | Moved | Context menu, "Compress" |
 | Send | Burn to disc, Print, Fax | Dropped | |
-| Share with | Specific people, Remove access | Decide | Needs Samba |
+| Share with | Specific people, Remove access | Planned | Needs Samba |
 | | Advanced security | Moved | Permissions page in Properties |
 
 ## View tab (S)
@@ -79,23 +80,23 @@ and to be checked before we call the list complete.
 | Current view | Sort by | Planned | |
 | Current view | Group by | Planned | |
 | Current view | Add columns, Size all columns to fit | Planned | |
-| Show/hide | Item check boxes | Decide | |
-| Show/hide | File name extensions | Planned | Linux uses the extension too |
-| Show/hide | Hidden items | Planned | |
-| Show/hide | Hide selected items | Decide | Linux hides by name (`.name`) |
+| Show/hide | Item check boxes | Planned | |
+| Show/hide | File name extensions | Done | Linux uses the extension too |
+| Show/hide | Hidden items | Done | |
+| Show/hide | Hide selected items | Planned | Linux hides by name (`.name`) |
 | | Options | Planned | |
 
 ## Tabs that appear for some folders (M)
 
 | Tab | Status | Note |
 |---|---|---|
-| Computer (in This PC): open settings, map network drive, uninstall | Decide | |
-| Search Tools: kind, size, date, recent searches, save search | Decide | |
-| Drive Tools: eject, format, clean up, optimise | Decide | Eject is necessary |
+| Computer (in This PC): open settings, map network drive, uninstall | Planned | |
+| Search Tools: kind, size, date, recent searches, save search | Planned | |
+| Drive Tools: eject, format, clean up, optimise | Planned | Eject is necessary |
 | Recycle Bin Tools: empty, restore | Planned | |
 | Compressed Folder Tools: extract all | Moved | Context menu |
-| Picture Tools: rotate, slide show, set as background | Decide | |
-| Music, Video, Application, Shortcut Tools | Decide | |
+| Picture Tools: rotate, slide show, set as background | Planned | |
+| Music, Video, Application, Shortcut Tools | Planned | |
 
 ## Address row (S)
 
@@ -117,3 +118,16 @@ and to be checked before we call the list complete.
 | File | Open, Open with, Send to, Cut, Copy, Create shortcut, Delete, Rename, Properties | Planned |
 | Folder background | View, Sort by, Group by, Refresh, Paste, Undo, New, Properties | Planned |
 | Column header | Choose columns, size to fit | Planned |
+
+## File list, navigation pane, status bar
+
+| Item | Status |
+|---|---|
+| Details view: sort, select, rename, sizes in KB | Done |
+| Drag and drop | Planned |
+| Navigation pane: Quick access, This PC, Network, open and close folders | Done |
+| Navigation pane: pin, unpin, change the order | Planned |
+| This PC: folders | Done |
+| This PC: drives with a free space bar | Planned |
+| Status bar: number of items, selection, size | Done |
+| Status bar: the two layout buttons | Planned |

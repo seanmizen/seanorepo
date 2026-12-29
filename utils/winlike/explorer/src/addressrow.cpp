@@ -5,7 +5,6 @@
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
-#include <QShortcut>
 
 // Measured on Windows 10 at 100% (docs/spec.md). The spec counts from the
 // window border, so the x values here are 1 less.
@@ -26,18 +25,6 @@ AddressRow::AddressRow(QWidget *parent)
     connect(m_bar, &AddressBar::navigate, this, &AddressRow::navigate);
     connect(m_search, &QLineEdit::textChanged, this, &AddressRow::searchChanged);
 
-    auto key = [this](std::initializer_list<QKeySequence> keys, auto fn) {
-        for (const QKeySequence &k : keys)
-            connect(new QShortcut(k, this), &QShortcut::activated, this, fn);
-    };
-    // Tested on Windows 10: Ctrl+L and Alt+D select all the text. F4 opens the
-    // history. Ctrl+E, Ctrl+F and F3 go to the search box.
-    key({Qt::CTRL | Qt::Key_L, Qt::ALT | Qt::Key_D}, [this] { m_bar->edit(); });
-    key({Qt::Key_F4}, [this] { m_bar->openHistory(); });
-    key({Qt::CTRL | Qt::Key_E, Qt::CTRL | Qt::Key_F, Qt::Key_F3}, [this] { m_search->setFocus(); m_search->selectAll(); });
-    key({Qt::ALT | Qt::Key_Left}, [this] { back(); });
-    key({Qt::ALT | Qt::Key_Right}, [this] { forward(); });
-    key({Qt::ALT | Qt::Key_Up}, [this] { up(); });
     setPalette10(m_pal);
 }
 
@@ -50,31 +37,17 @@ void AddressRow::setPalette10(const Palette &p)
     update();
 }
 
-void AddressRow::setUrl(const QUrl &input)
+void AddressRow::setState(const QUrl &url, const QList<QUrl> &steps, int at)
 {
-    const QUrl url = Location::normal(input);
-    if (m_steps.value(m_at) != url) {
-        m_steps = m_steps.mid(0, m_at + 1);
-        m_steps.append(url);
-        m_at = int(m_steps.size()) - 1;
+    const bool other = Location::normal(url) != m_bar->url();
+    m_steps = steps;
+    m_at = at;
+    if (other) {
+        m_bar->setUrl(url);
+        m_search->clear();
+        m_search->setPlaceholderText(QStringLiteral("Search %1").arg(m_bar->crumbs().last().name));
     }
-    m_bar->setUrl(url);
-    m_search->clear();
-    m_search->setPlaceholderText(QStringLiteral("Search %1").arg(m_bar->crumbs().last().name));
     update();
-}
-void AddressRow::go(int step)
-{
-    if (step < 0 || step >= m_steps.size())
-        return;
-    m_at = step; // setUrl() then sees the same folder and adds no step.
-    Q_EMIT navigate(m_steps[step]);
-}
-void AddressRow::up()
-{
-    const auto &c = m_bar->crumbs();
-    if (c.size() > 1)
-        Q_EMIT navigate(c[c.size() - 2].url);
 }
 
 QRect AddressRow::searchRect() const { return {width() - RightEdge - m_searchWidth, BarY, m_searchWidth, AddressBar::Height}; }
@@ -131,15 +104,15 @@ void AddressRow::mousePressEvent(QMouseEvent *e)
 {
     const QPoint p = e->position().toPoint();
     if (e->button() == Qt::BackButton)
-        back();
+        Q_EMIT step(m_at - 1);
     else if (e->button() == Qt::ForwardButton)
-        forward();
+        Q_EMIT step(m_at + 1);
     else if (e->button() == Qt::LeftButton && dividerRect().contains(p))
         m_drag = true;
     else if (e->button() == Qt::LeftButton && buttonAt(p) == 2 && enabled(2)) {
         QMenu m(this);
         for (int i = int(m_steps.size()) - 1; i >= 0; --i) {
-            QAction *a = m.addAction(Location::crumbs(m_steps[i]).last().name, this, [this, i] { go(i); });
+            QAction *a = m.addAction(Location::crumbs(m_steps[i]).last().name, this, [this, i] { Q_EMIT step(i); });
             a->setCheckable(true);
             a->setChecked(i == m_at);
         }
@@ -152,12 +125,13 @@ void AddressRow::mouseReleaseEvent(QMouseEvent *e)
         m_drag = false;
         return;
     }
-    switch (buttonAt(e->position().toPoint())) {
-    case 0: back(); break;
-    case 1: forward(); break;
-    case 3: up(); break;
-    default: break;
-    }
+    const int b = buttonAt(e->position().toPoint());
+    if (!enabled(b))
+        return;
+    if (b == 0 || b == 1)
+        Q_EMIT step(b == 0 ? m_at - 1 : m_at + 1);
+    else if (b == 3)
+        Q_EMIT up();
 }
 void AddressRow::leaveEvent(QEvent *)
 {

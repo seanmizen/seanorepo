@@ -5,6 +5,7 @@
 #include <QPointF>
 #include <QRect>
 class QPainter;
+class QString;
 
 namespace Glyphs {
 void chevronRight(QPainter &p, QPointF c, const QColor &col);
@@ -17,5 +18,9 @@ void refresh(QPainter &p, QPointF c, const QColor &col);
 // 16 x 16 at r. Icon themes draw this size in one dark colour, which a dark
 // bar hides. Thus we draw our own.
 void folder(QPainter &p, const QRect &r);
+// 0 Quick access, 1 This PC, 2 Network. 16 x 16 at r.
+void place(QPainter &p, const QRect &r, int which);
+// The symbol of a command (commands.h). 16 x 16 at r.
+void command(QPainter &p, const QRect &r, const QString &id, const QColor &col);
 void magnifier(QPainter &p, QPointF c, const QColor &col);
 }

@@ -1,4 +1,5 @@
 #include "location.h"
+#include <QCollator>
 #include <QDir>
 #include <QSet>
 #include <QStandardPaths>
@@ -125,4 +126,17 @@ QUrl Location::fromText(const QString &raw, const QUrl &current)
     QUrl u = current;
     u.setPath(current.path() + QLatin1Char('/') + t);
     return normal(u);
+}
+
+int Location::compareNames(const QString &a, const QString &b)
+{
+    static const QCollator order = [] {
+        // The C locale ignores the numeric mode, so it gets English.
+        QCollator c(QLocale() == QLocale::c() || QLocale::system().name() == QLatin1String("C") ? QLocale(QLocale::English) : QLocale());
+        c.setNumericMode(true);
+        c.setCaseSensitivity(Qt::CaseInsensitive);
+        return c;
+    }();
+    const int r = order.compare(a, b);
+    return r ? r : a.compare(b); // "a" and "A" are two files on Linux
 }

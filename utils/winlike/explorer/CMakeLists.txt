@@ -15,17 +15,22 @@ add_compile_options(-Wall -Wextra -Wpedantic)
 # Dolphin libraries, because they do not promise a stable interface.
 find_package(Qt6 6.8 REQUIRED COMPONENTS Widgets Test)
 find_package(KF6KIO 6.13 REQUIRED)
+find_package(KF6WindowSystem 6.13 REQUIRED)
 
-add_library(addressbar STATIC
-  src/addressbar.cpp src/addressrow.cpp src/crumbmenu.cpp src/glyphs.cpp src/location.cpp)
-target_include_directories(addressbar PUBLIC src)
-target_link_libraries(addressbar PUBLIC Qt6::Widgets KF6::KIOCore KF6::KIOWidgets)
+add_library(explorer STATIC
+  src/addressbar.cpp src/addressrow.cpp src/crumbmenu.cpp src/filelist.cpp src/folderview.cpp
+  src/glyphs.cpp src/location.cpp src/mainwindow.cpp src/navpane.cpp src/titlebar.cpp
+  src/commands.h)
+target_include_directories(explorer PUBLIC src)
+target_link_libraries(explorer PUBLIC Qt6::Widgets KF6::KIOCore KF6::KIOGui KF6::KIOWidgets KF6::KIOFileWidgets KF6::WindowSystem)
 
-add_executable(addressbar-demo src/demo.cpp)
-target_link_libraries(addressbar-demo PRIVATE addressbar)
+add_executable(winlike-explorer src/main.cpp)
+target_link_libraries(winlike-explorer PRIVATE explorer)
 
 enable_testing()
-add_executable(test-addressbar tests/test-addressbar.cpp)
-target_link_libraries(test-addressbar PRIVATE addressbar Qt6::Test)
-add_test(NAME addressbar COMMAND test-addressbar)
-set_tests_properties(addressbar PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+foreach(t addressbar window)
+  add_executable(test-${t} tests/test-${t}.cpp)
+  target_link_libraries(test-${t} PRIVATE explorer Qt6::Test)
+  add_test(NAME ${t} COMMAND test-${t})
+  set_tests_properties(${t} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endforeach()
