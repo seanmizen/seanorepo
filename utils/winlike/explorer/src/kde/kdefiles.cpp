@@ -31,6 +31,7 @@
 #include <QMimeData>
 #include <QMimeDatabase>
 #include <QTimeZone>
+#include <functional>
 #include <sys/stat.h>
 
 FileInfo infoOf(const KFileItem &item)
@@ -108,6 +109,10 @@ KdeFiles::KdeFiles(QObject *parent)
     connect(m_places, &Places::changed, this, &Files::placesChanged);
     connect(QApplication::clipboard(), &QClipboard::dataChanged, this, &Files::clipboardChanged);
     connect(KIO::FileUndoManager::self(), &KIO::FileUndoManager::undoAvailable, this, &Files::undoChanged);
+    connect(KIO::FileUndoManager::self(), &KIO::FileUndoManager::undoJobFinished, this, [this] {
+        if (std::exchange(m_undoing, false) && canUndo())
+            undo();
+    }, Qt::QueuedConnection);
 }
 Suggestions *KdeFiles::suggestions(QObject *owner) { return new KdeSuggestions(owner); }
 
@@ -322,6 +327,58 @@ Task *KdeFiles::rename(const FileInfo &file, const QString &name, QWidget *owner
         return infoOf(item);
     });
 }
+namespace {
+class RenameAllTask : public Task
+{
+public:
+    // `step` renames the file with this number. `good` runs after each good one.
+    RenameAllTask(qsizetype count, std::function<Task *(qsizetype)> step, std::function<void(qsizetype)> good, QWidget *owner)
+        : Task(owner), m_count(count), m_step(std::move(step)), m_good(std::move(good))
+    {
+        QMetaObject::invokeMethod(this, [this] { next(); }, Qt::QueuedConnection);
+    }
+
+protected:
+    void stop() override { m_count = 0; }
+
+private:
+    void next()
+    {
+        if (m_at >= m_count)
+            return end(End::Good, {});
+        Task *task = m_step(m_at);
+        connect(task, &Task::found, this, [this](const QList<FileInfo> &now) { m_done.append(now); });
+        connect(task, &Task::done, this, [this](End how, const QString &error) {
+            if (how != End::Good)
+                return end(how, error);
+            m_good(m_at++);
+            next();
+        });
+    }
+    void end(End how, const QString &error)
+    {
+        const QPointer<RenameAllTask> here(this); // a slot can delete this
+        if (!m_done.isEmpty())
+            Q_EMIT found(m_done);
+        if (here)
+            finish(how, error);
+    }
+    qsizetype m_count, m_at = 0;
+    std::function<Task *(qsizetype)> m_step;
+    std::function<void(qsizetype)> m_good;
+    QList<FileInfo> m_done;
+};
+}
+Task *KdeFiles::renameAll(const QList<FileInfo> &files, const QStringList &names, QWidget *owner)
+{
+    if (const QString why = ::problemOf(files); !why.isEmpty())
+        return refuse(why, owner);
+    return new RenameAllTask(qMin(files.size(), names.size()), [this, files, names, owner](qsizetype i) { return rename(files[i], names[i], owner); },
+                             [this](qsizetype i) {
+                                 if (i > 0)
+                                     m_joined.insert(KIO::FileUndoManager::self()->currentCommandSerialNumber());
+                             }, owner);
+}
 Task *KdeFiles::askRename(const QList<FileInfo> &files, QWidget *owner)
 {
     if (const QString why = ::problemOf(files); !why.isEmpty())
@@ -380,4 +437,9 @@ Task *KdeFiles::paste(const QUrl &folder, QWidget *owner)
     return new JobTask(job, JobTask::Change, owner);
 }
 bool KdeFiles::canUndo() const { return KIO::FileUndoManager::self()->isUndoAvailable(); }
-void KdeFiles::undo() { KIO::FileUndoManager::self()->undo(); }
+void KdeFiles::undo()
+{
+    auto *all = KIO::FileUndoManager::self();
+    m_undoing = m_joined.remove(all->currentCommandSerialNumber());
+    all->undo();
+}

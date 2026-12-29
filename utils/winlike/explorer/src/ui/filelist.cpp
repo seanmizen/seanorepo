@@ -739,6 +739,14 @@ void FileList::scrollTo(const QModelIndex &index, ScrollHint hint)
     else
         scroll(verticalScrollBar(), r.y(), r.height(), viewport()->height());
 }
+void FileList::closeEditor(QWidget *editor, QAbstractItemDelegate::EndEditHint hint)
+{
+    const int step = hint == QAbstractItemDelegate::EditNextItem ? 1 : hint == QAbstractItemDelegate::EditPreviousItem ? -1 : 0;
+    // Qt goes to the next column, and stops at the last file.
+    QTreeView::closeEditor(editor, step ? QAbstractItemDelegate::NoHint : hint);
+    if (step)
+        Q_EMIT editNext(step);
+}
 QModelIndex FileList::moveCursor(CursorAction action, Qt::KeyboardModifiers modifiers)
 {
     if (isPlain())

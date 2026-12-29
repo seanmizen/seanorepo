@@ -112,12 +112,14 @@ public:
     QModelIndex dropRow() const { return m_drop; }
 
 Q_SIGNALS:
+    void editNext(int step); // Tab in the editor: 1, and Shift+Tab: -1. The editor gave its name before
     void dragWanted(bool rightButton); // of the selected files
     void columnsChanged(); // by the user
     void sorted();         // by the user, with a click
     void zoomed(int steps); // Ctrl and the wheel. More than 0: larger. The answer is setLook()
 
 protected:
+    void closeEditor(QWidget *editor, QAbstractItemDelegate::EndEditHint hint) override;
     void paintEvent(QPaintEvent *e) override;
     void drawRow(QPainter *p, const QStyleOptionViewItem &o, const QModelIndex &i) const override;
     void mouseMoveEvent(QMouseEvent *e) override;

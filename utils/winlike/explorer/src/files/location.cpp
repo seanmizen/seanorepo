@@ -1,5 +1,8 @@
 #include "location.h"
 #include <QCollator>
+#include <QHash>
+#include <QRegularExpression>
+#include <QSet>
 #include <algorithm>
 
 QUrl Location::quickAccess() { return QUrl(QStringLiteral("winlike:/quick-access")); }
@@ -69,3 +72,40 @@ static QString marked(const QString &text, bool lines)
 QString Location::shownName(const QString &name) { return marked(name, false); }
 QString Location::shownText(const QString &text) { return marked(text, true); }
 QCollatorSortKey Location::nameKey(const QString &name) { return nameOrder().sortKey(name); }
+
+// The part after the last dot. A folder has none, and ".profile" is all name.
+static QString extension(const QString &name, bool folder)
+{
+    const qsizetype dot = folder ? -1 : name.lastIndexOf(QLatin1Char('.'));
+    return dot > 0 ? name.mid(dot) : QString();
+}
+QStringList Location::numberedNames(const QString &typed, const QList<NamedFile> &files, const QStringList &used)
+{
+    if (files.isEmpty())
+        return {};
+    QString base = typed.chopped(extension(typed, files.first().folder).size());
+    int first = 1;
+    static const QRegularExpression number(QStringLiteral("^(.+) \\((\\d{1,8})\\)$"));
+    if (const auto m = number.match(base); m.hasMatch()) {
+        base = m.captured(1);
+        first = m.captured(2).toInt();
+    }
+    QSet<QString> taken; // "A" and "a" are two files here, but one in Windows
+    for (const QString &name : used)
+        taken.insert(name.toLower());
+    QHash<QString, int> next;
+    QStringList out;
+    for (const NamedFile &f : files) {
+        const QString end = extension(f.name, f.folder);
+        if (!next.contains(end.toLower()))
+            next.insert(end.toLower(), first);
+        int &n = next[end.toLower()];
+        QString name;
+        do
+            name = QStringLiteral("%1 (%2)%3").arg(base, QString::number(n++), end);
+        while (taken.contains(name.toLower()));
+        taken.insert(name.toLower());
+        out.append(name);
+    }
+    return out;
+}

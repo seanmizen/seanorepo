@@ -243,7 +243,7 @@ private Q_SLOTS:
         QTRY_COMPARE(w->view()->count(), 4);
         QVERIFY(run(w.get(), "selectAll"));
         QCOMPARE(w->view()->selectedItems().size(), 4);
-        QVERIFY(!w->commands()->isEnabled("rename")); // one file at a time
+        QVERIFY(w->commands()->isEnabled("rename"));
         QVERIFY(run(w.get(), "selectNone"));
         QCOMPARE(w->view()->selectedItems().size(), 0);
         w->view()->selectName("a.tar");

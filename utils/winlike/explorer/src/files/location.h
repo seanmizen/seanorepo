@@ -24,6 +24,12 @@ QUrl normal(const QUrl &url);
 // The order of names everywhere in the app: "File 2" before "File 10", in each
 // language. Less than 0 if a is first.
 int compareNames(const QString &a, const QString &b);
+// One typed name for many files, as Windows does it: "x (1).txt", "x (2).txt",
+// "x (1).jpg". Each file keeps its extension, and each extension has its own
+// numbers. "x (7)" starts at 7. No name in `used` comes back. The first file is
+// the one that has the editor, so its extension leaves the typed text.
+struct NamedFile { QString name; bool folder = false; };
+QStringList numberedNames(const QString &typed, const QList<NamedFile> &files, const QStringList &used);
 // The same order, for many names: make each key one time, then compare the keys.
 // Two different names can have equal keys.
 QCollatorSortKey nameKey(const QString &name);

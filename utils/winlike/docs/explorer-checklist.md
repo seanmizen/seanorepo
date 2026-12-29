@@ -51,7 +51,7 @@ and to be checked before we call the list complete.
 | Clipboard | Paste shortcut | Planned | Makes a symbolic link |
 | Organise | Move to, Copy to | Planned | |
 | Organise | Delete (menu: recycle, delete permanently, show confirmation) | Planned | |
-| Organise | Rename | Done | F2 |
+| Organise | Rename | Done | F2, for many files too. Tab goes to the next file |
 | New | New folder | Done | Ctrl+Shift+N |
 | New | New item | Planned | |
 | New | Easy access | Dropped | Windows features only |

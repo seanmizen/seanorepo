@@ -252,7 +252,7 @@ void MainWindow::addCommands()
         [this] { return m_files->canUndo(); });
     add("delete", "Delete", {Qt::Key_Delete, Qt::CTRL | Qt::Key_D}, [this] { view()->remove(false); }, free);
     add("deletePermanently", "Permanently delete", {Qt::SHIFT | Qt::Key_Delete}, [this] { view()->remove(true); }, free);
-    add("rename", "Rename", {Qt::Key_F2}, [this] { view()->rename(); }, [one, free] { return one() && free(); });
+    add("rename", "Rename", {Qt::Key_F2}, [this] { view()->rename(); }, free);
     add("newFolder", "New folder", {Qt::CTRL | Qt::SHIFT | Qt::Key_N}, [this] { view()->newFolder(); }, [this, real] { return real() && !view()->isSearch(); });
     add("properties", "Properties", {Qt::ALT | Qt::Key_Return}, [this] { view()->properties(); }, [real, there] { return real() || there(); });
     add("eject", "Eject", {}, [this] { view()->eject(); }, [this, one] { return one() && view()->selectedItems().first().ejects; });
