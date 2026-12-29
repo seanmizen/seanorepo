@@ -8,6 +8,10 @@
 #include <QPointer>
 #include <QProcess>
 #include <QStandardPaths>
+#include <QThread>
+#include <sys/resource.h>
+#include <sys/syscall.h>
+#include <unistd.h>
 
 QString Ripgrep::program() { return QStandardPaths::findExecutable(QStringLiteral("rg")); }
 const QStringList &Ripgrep::systemFolders()
@@ -27,6 +31,9 @@ Ripgrep::Ripgrep(const TextQuery &query, QObject *owner)
     QStringList args{QStringLiteral("--no-config"), QStringLiteral("--json"), QStringLiteral("--fixed-strings"), QStringLiteral("--smart-case"),
                      QStringLiteral("--no-messages"), QStringLiteral("--no-ignore"), QStringLiteral("--max-filesize=%1").arg(query.fileSize),
                      QStringLiteral("--max-count=%1").arg(query.linesPerFile)};
+    // A search of a whole disk takes minutes. It must leave the computer usable, so
+    // it gets half of the processors, and the lowest priority for them and the disk.
+    args << QStringLiteral("--threads=%1").arg(qMax(1, QThread::idealThreadCount() / 2));
     if (query.hidden)
         args << QStringLiteral("--hidden");
     if (query.folder.path() == QLatin1String("/"))
@@ -48,6 +55,10 @@ Ripgrep::Ripgrep(const TextQuery &query, QObject *owner)
             finish(End::Failed, m_rg->errorString());
     }, Qt::QueuedConnection);
     m_rg->setWorkingDirectory(QStringLiteral("/"));
+    m_rg->setChildProcessModifier([] {
+        setpriority(PRIO_PROCESS, 0, 19);
+        syscall(SYS_ioprio_set, 1, 0, (2 << 13) | 7); // this process, best effort, the last level
+    });
     m_rg->start(program(), args, QIODevice::ReadOnly);
 }
 Ripgrep::~Ripgrep() { stop(); }

@@ -5,6 +5,7 @@
 #pragma once
 #include "files.h"
 #include "palette.h"
+#include <QPersistentModelIndex>
 #include <QPointer>
 #include <QWidget>
 
@@ -13,7 +14,6 @@ class FileTable;
 class QSplitter;
 class QTimer;
 class Search;
-class SortedFiles;
 class TextPane;
 class QListWidget;
 class QModelIndex;
@@ -111,7 +111,7 @@ private:
     void activate(const QModelIndex &index);
     void openItem(const FileInfo &file);
     void openFile(const FileInfo &file);
-    const SortedFiles *shown() const { return isSearch() ? m_namesProxy : m_proxy; }
+    const FileTable *shown() const { return isSearch() ? m_names : m_table; }
     Files *m_files;
     QPointer<Watch> m_watch; // null in This PC and in Network
     QPointer<Task> m_look;
@@ -125,7 +125,8 @@ private:
     QString m_pendingName;
     bool m_pendingEdit = false;
     FileTable *m_table;
-    SortedFiles *m_proxy;
+    QPersistentModelIndex m_top; // while files arrive
+    int m_topAt = 0;
     QStackedWidget *m_stack;
     FileList *m_list;
     QListWidget *m_places; // This PC
@@ -133,7 +134,6 @@ private:
     QTimer *m_delay;
     Search *m_search;
     FileTable *m_names;
-    SortedFiles *m_namesProxy;
     FileList *m_found;
     TextPane *m_text;
     bool m_textActive = false; // the user works in the text pane

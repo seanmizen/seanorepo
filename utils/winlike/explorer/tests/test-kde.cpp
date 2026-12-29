@@ -7,6 +7,7 @@
 #include <QPixmap>
 #include <QTimer>
 #include <QDir>
+#include <QMimeDatabase>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QDialog>
@@ -176,6 +177,26 @@ private Q_SLOTS:
             QVERIFY(!f.owner.isEmpty());
             QCOMPARE(f.attributes, f.link ? QString("DL") : QString());
         }
+        // The end of the name gives the type. Only without one, KDE reads the file.
+        auto type = [&](const char *name, const QByteArray &data) {
+            QFile f(top + QLatin1Char('/') + QLatin1String(name));
+            if (!f.open(QIODevice::WriteOnly) || f.write(data) < 0)
+                return QStringLiteral("no file");
+            f.close();
+            f.setPermissions(QFileDevice::ReadOwner);
+            QSignalSpy look(m_files->look(u(f.fileName()), &owner), &Task::found);
+            if (!look.wait())
+                return QStringLiteral("no answer");
+            FileInfo i = look[0][0].value<QList<FileInfo>>().first();
+            const QString fast = m_files->typeFromName(i);
+            m_files->describe(i);
+            return fast + QLatin1Char('|') + i.type + QLatin1Char('|') + i.attributes;
+        };
+        const QString png = QMimeDatabase().mimeTypeForName("image/png").comment(), zip = QMimeDatabase().mimeTypeForName("application/x-compressed-tar").comment();
+        const QByteArray image("\x89PNG\r\n\x1a\n\0\0\0\rIHDR", 16);
+        QCOMPARE(type("a.b.png", "text"), png + "|" + png + "|R");
+        QCOMPARE(type("a.tar.gz", "text"), zip + "|" + zip + "|R");
+        QCOMPARE(type("picture", image), "|" + png + "|R");
         // To open the link to a place gives the place, and starts no program.
         FileInfo link;
         link.url = u(quick);

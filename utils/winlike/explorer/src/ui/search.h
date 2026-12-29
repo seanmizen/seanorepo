@@ -6,6 +6,8 @@
 #pragma once
 #include "files.h"
 #include <QPointer>
+#include <QBasicTimer>
+#include <QElapsedTimer>
 #include <QQueue>
 
 class Search : public QObject
@@ -13,6 +15,7 @@ class Search : public QObject
     Q_OBJECT
 public:
     static constexpr int MaxNames = 10000, MaxMatches = 2000, MaxText = 300;
+    static constexpr int Together = 100; // ms. Lines come at most this often, all together
 
     explicit Search(Files *files, QObject *parent = nullptr);
     ~Search() override;
@@ -33,7 +36,11 @@ Q_SIGNALS:
     void failed(const QString &message);
     void stateChanged(); // running or not
 
+protected:
+    void timerEvent(QTimerEvent *e) override;
+
 private:
+    void giveLines();
     void listMore();
     void endText();
     Files *m_files;
@@ -44,4 +51,7 @@ private:
     QQueue<QUrl> m_todo;
     QList<Task *> m_lists;
     QPointer<Task> m_textTask;
+    QList<TextMatch> m_lines; // not given yet
+    QBasicTimer m_timer;
+    QElapsedTimer m_given;
 };

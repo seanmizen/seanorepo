@@ -15,7 +15,9 @@ struct FileInfo {
     bool folder = false, hidden = false, link = false;
     QUrl target; // where a link or a shortcut goes. Else it is the url
     quint64 size = 0;
-    QDateTime modified, created, accessed; // invalid if the system does not know
+    // In UTC, because the local time costs time for each file. Invalid if the
+    // system does not know.
+    QDateTime modified, created, accessed;
     // Empty until Files::describe() fills them, because that can read the file.
     QString type; // "PNG image"
     QIcon icon;

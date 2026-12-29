@@ -49,6 +49,7 @@ public:
     Task *list(const QUrl &folder, bool hidden, QObject *owner) override;
     Watch *watch(const QUrl &folder, QWidget *owner) override;
     void describe(FileInfo &file) const override;
+    QString typeFromName(const FileInfo &file) const override { return file.name.section(u'.', -1).toUpper() + QStringLiteral(" File"); }
     bool isRemote(const QUrl &url) const override;
     bool canSearchIn(const FileInfo &) const override { return true; }
     bool canSearchText(const QUrl &folder) const override { return textSearch && !isRemote(folder); }

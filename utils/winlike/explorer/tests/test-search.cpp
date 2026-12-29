@@ -56,11 +56,16 @@ class TestSearch : public QObject
     {
         QStringList out;
         const auto *m = v->textPane()->results();
-        for (int r = 0; r < m->rowCount(); ++r) {
-            const QModelIndex i = m->index(r);
-            const int n = i.data(TextResults::LineRole).toInt();
-            out << (n ? QStringLiteral("%1:%2").arg(n).arg(i.data().toString()) : i.data().toString());
-        }
+        auto walk = [&](auto &self, const QModelIndex &p) -> void {
+            for (int r = 0; r < m->rowCount(p); ++r) {
+                const QModelIndex i = m->index(r, 0, p);
+                const int n = i.data(TextResults::LineRole).toInt();
+                if (i.data(TextResults::KindRole).toInt() != TextResults::Folder)
+                    out << (n ? QStringLiteral("%1:%2").arg(n).arg(i.data().toString()) : i.data().toString());
+                self(self, i);
+            }
+        };
+        walk(walk, {});
         return out;
     }
     static void type(MainWindow *w, const QString &t)
