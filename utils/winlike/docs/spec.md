@@ -30,7 +30,9 @@ behind the window. The dark value is one sample.
 
 | Part | Value |
 |---|---|
-| Caption buttons (width x height) | 46 or 47 x 30 |
+| Caption buttons (width x height) | minimise 47 x 30, maximise 46 x 30, close 47 x 30 with the window border |
+| Hover fill of maximise and close | 45 x 29. The left column and the bottom row stay clear |
+| Symbols | 10 x 10, lines of 1 px, 9 px from the top of the title bar |
 | Maximise button, hover | dark `#1a1a1a`, light `#e5e5e5` |
 | Close button, hover | `#e81123` |
 | Folder icon | x 11, 16 x 16 |
@@ -40,6 +42,36 @@ behind the window. The dark value is one sample.
 
 Explorer draws the separators, not the window manager. Thus our Explorer must
 draw its own title bar.
+
+### Title bars of other programs
+
+KWin draws these with our theme in `decoration/`. A comparison of the area of
+the three buttons (140 x 30 px) with the captures gave this result:
+
+| State | Dark | Light |
+|---|---|---|
+| Rest, maximise hover | largest difference 5 of 255 | only the soft edges of the close symbol differ, by 50 at most |
+| Close hover | no capture (the file shows the rest state) | largest difference 5 of 255 |
+
+These values are our choice, because no capture shows them:
+
+| Part | Dark | Light |
+|---|---|---|
+| Inactive text and symbols | `#aaaaaa` | `#999999` |
+| Pressed minimise and maximise | `#333333` | `#cccccc` |
+| Pressed close | `#f1707a` | `#f1707a` |
+| Window border | `#333739` (one sample) | `#aaaaaa` |
+| Restore symbol | two outlines of 8 x 8 | the same |
+| Minimise hover fill | 46 x 29 | the same |
+| Icon and title | x 11, then 7 px of space | the same |
+| Shadow | 16 px, 30% black at the window | the same |
+
+Limits of the theme engine (Aurorae):
+
+- The border is one solid colour. The border of Windows is partly transparent.
+- The colours of a theme are fixed. A theme cannot follow the colour scheme, so there are
+  two themes, and `setup.sh` selects one.
+- The shadow is the same for active and inactive windows.
 
 ## Address row
 
@@ -196,8 +228,8 @@ value or our choice:
 
 Other parts:
 
-
-Ribbon buttons (captured, not measured), the maximised window, the inactive window, row hover in light
+Ribbon buttons (captured, not measured), the maximised window, the inactive window, pressed caption
+buttons, minimise hover, close hover in dark mode, the window shadow, row hover in light
 mode (we use `#e5f3ff`, the hover colour of the address bar), scroll bar states, and other scaling values.
 
 ## How close the address row is
