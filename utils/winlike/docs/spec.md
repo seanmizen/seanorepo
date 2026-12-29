@@ -406,6 +406,17 @@ user. A new file starts with the name of its template. Links, folders and hidden
 files in that folder do not show. Shortcut asks for a location, and makes the link
 only if something is there.
 
+## Recycle Bin
+
+Windows gives the columns Name, Original Location, Date Deleted, Size, Item type
+and Date modified, in this order. The widths are ours.
+
+- A deleted file does not open. Open shows its properties.
+- Delete is for ever. Delete and Empty Recycle Bin ask first.
+- Restore puts a file back. If its folder is gone, the folder comes back too. If a
+  different file has the name now, the system asks. Without an answer, it replaces nothing.
+- Restore all items and Empty Recycle Bin are in the menu of the empty part.
+
 ## Names and special files
 
 A disk or an archive can come from a different person. These rules are ours, not

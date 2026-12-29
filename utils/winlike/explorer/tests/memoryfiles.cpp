@@ -52,6 +52,7 @@ void MemoryFiles::told(std::function<void(MemoryWatch *)> tell)
             tell(w);
 }
 
+static const QString BinPath = QStringLiteral("R:\\");
 class MemoryWatch : public Watch
 {
 public:
@@ -126,6 +127,8 @@ FileInfo MemoryFiles::info(const Node &n) const
         f.link = true;
         f.target = n.target;
     }
+    if (const auto it = m_deleted.constFind(f.url); it != m_deleted.constEnd())
+        std::tie(f.original, f.deleted) = *it;
     return f;
 }
 void MemoryFiles::putFolder(const QString &path)
@@ -366,7 +369,8 @@ Task *MemoryFiles::list(const QUrl &folder, bool hidden, QObject *owner)
 }
 Watch *MemoryFiles::watch(const QUrl &folder, QWidget *owner)
 {
-    auto *w = new MemoryWatch(this, folder, owner);
+    putFolder(BinPath);
+    auto *w = new MemoryWatch(this, folder == Location::recycleBin() ? u(BinPath) : folder, owner);
     m_watches.append(w);
     return w;
 }
@@ -518,10 +522,35 @@ Task *MemoryFiles::remove(const QList<FileInfo> &files, bool permanently, QWidge
         for (const FileInfo &f : files) {
             const Node n = m_nodes.value(pathOf(f.url).toLower());
             take(n.path);
-            if (!permanently)
-                m_undo.append([this, n] { n.folder ? putFolder(n.path) : put(n.path, n.text, n.hidden); });
+            if (permanently)
+                continue;
+            const QString there = BinPath + f.name;
+            m_deleted.insert(u(there), {f.url, QDateTime(QDate(2026, 5, 6), QTime(7, 8))});
+            n.folder ? putFolder(there) : put(there, n.text, n.hidden);
+            m_undo.append([this, n, there] {
+                take(there);
+                n.folder ? putFolder(n.path) : put(n.path, n.text, n.hidden);
+            });
         }
         Q_EMIT undoChanged();
+        return QList<FileInfo>();
+    });
+}
+Task *MemoryFiles::restore(const QList<FileInfo> &files, QWidget *owner)
+{
+    calls << QStringLiteral("restore ") + pathsOf(files);
+    return change(owner, [this, files] {
+        for (const FileInfo &f : files)
+            move(pathOf(f.url), pathOf(f.original));
+        return QList<FileInfo>();
+    });
+}
+Task *MemoryFiles::emptyBin(QWidget *owner)
+{
+    calls << QStringLiteral("emptyBin");
+    return change(owner, [this] {
+        for (const FileInfo &f : children(u(BinPath)))
+            take(pathOf(f.url));
         return QList<FileInfo>();
     });
 }

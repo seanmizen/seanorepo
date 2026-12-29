@@ -29,6 +29,7 @@ NavPane::NavPane(Files *files, QWidget *parent)
     setChildren(m_pc, m_files->places());
     m_pc->expanded = m_pc->loaded = true;
     addChild(&m_root, m_files->toText(Location::network()), Location::network())->leaf = true;
+    addChild(&m_root, m_files->toText(Location::recycleBin()), Location::recycleBin())->leaf = true;
     setFrameShape(QFrame::NoFrame);
     setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     setMouseTracking(true);

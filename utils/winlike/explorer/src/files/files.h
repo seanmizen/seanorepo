@@ -127,6 +127,11 @@ public:
     virtual Task *renameAll(const QList<FileInfo> &files, const QStringList &names, QWidget *owner) = 0;
     virtual Task *askRename(const QList<FileInfo> &files, QWidget *owner) = 0; // in a dialog of the system
     virtual Task *remove(const QList<FileInfo> &files, bool permanently, QWidget *owner) = 0;
+    // The Recycle Bin. watch(Location::recycleBin()) gives its files, and remove()
+    // deletes them for ever. The system asks before it empties the bin, and before
+    // a file replaces a different one.
+    virtual Task *restore(const QList<FileInfo> &files, QWidget *owner) = 0; // a folder that is gone comes back too
+    virtual Task *emptyBin(QWidget *owner) = 0;
     virtual void putInClipboard(const QList<FileInfo> &files, bool cut) = 0;
     virtual bool clipboardHasFiles() const = 0;
     virtual Task *paste(const QUrl &folder, QWidget *owner) = 0;

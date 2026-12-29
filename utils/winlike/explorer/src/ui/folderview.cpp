@@ -33,9 +33,9 @@ FolderView::FolderView(Files *files, QWidget *parent)
     m_list->setModel(m_table);
     m_names->setShowsHidden(true); // the search leaves them out
     m_found->setModel(m_names);
-    m_tables = {m_table, m_names, new FileTable(files, false, this), new FileTable(files, false, this)};
-    m_lists = {m_list, m_found, new FileList(this), new FileList(this)};
-    for (Kind k : {Kind::ThisPc, Kind::QuickAccess})
+    m_tables = {m_table, m_names, new FileTable(files, false, this), new FileTable(files, false, this), new FileTable(files, false, this)};
+    m_lists = {m_list, m_found, new FileList(this), new FileList(this), new FileList(this)};
+    for (Kind k : {Kind::ThisPc, Kind::QuickAccess, Kind::Bin})
         list(k)->setModel(m_tables[size_t(k)]);
     auto *box = new QVBoxLayout(this);
     box->setContentsMargins(0, 0, 0, 0);
@@ -57,6 +57,8 @@ FolderView::FolderView(Files *files, QWidget *parent)
     list(Kind::ThisPc)->setLook(Looks::Tiles);
     list(Kind::ThisPc)->setColumns(Columns::standard(Columns::Set::ThisPc));
     list(Kind::QuickAccess)->setLook(Looks::Tiles);
+    list(Kind::Bin)->setColumns(Columns::standard(Columns::Set::Bin));
+    m_tables[size_t(Kind::Bin)]->setShowsHidden(true); // the user must see all that is there
     auto check = [this] {
         if (!m_pendingName.isEmpty())
             selectName(m_pendingName);
@@ -69,7 +71,7 @@ FolderView::FolderView(Files *files, QWidget *parent)
     }
 
     connect(m_files, &Files::placesChanged, this, [this] {
-        if (Location::isVirtual(m_url))
+        if (Location::isVirtual(m_url) && !m_watch)
             showPlaces();
     });
     m_delay->setSingleShot(true);
@@ -301,7 +303,7 @@ bool FolderView::dragEvent(FileList *list, QEvent *e)
     const QModelIndex i = list->indexAt(p);
     const auto file = i.isValid() && list->rowRect(i).contains(p) ? i.data(FileTable::FileRole).value<FileInfo>() : FileInfo();
     // The results of a search are no folder.
-    const QUrl target = file.folder ? file.target : isSearch() || Location::isVirtual(m_url) ? QUrl() : m_url;
+    const QUrl target = kind() == Kind::Bin ? QUrl() : file.folder ? file.target : isSearch() || Location::isVirtual(m_url) ? QUrl() : m_url;
     const bool dropped = e->type() == QEvent::Drop;
     if (const DraggedFiles files = m_files->draggedFiles(*drop); !files.isEmpty()) {
         const DropAction action = Dropping::take(m_files, files, target, drop);
@@ -427,24 +429,26 @@ void FolderView::show(const QUrl &url)
     m_pendingEdit = false;
     delete m_watch;
     m_table->clear();
+    m_tables[size_t(Kind::Bin)]->clear();
     showList();
     list()->selectNothing(); // a place that opens again starts with no current row
-    if (Location::isVirtual(url)) {
-        m_list->setMessage({});
+    list()->setMessage({});
+    if (Location::isVirtual(url) && kind() != Kind::Bin) {
         if (kind() == Kind::ThisPc)
             m_files->refreshComputer();
         showPlaces();
     } else {
         m_watch = m_files->watch(url, this);
+        FileTable *t = shown();
+        FileList *l = list();
         // Before the first files, an empty list does not mean an empty folder.
-        m_list->setMessage({});
-        connect(m_watch, &Watch::reset, this, [this] { m_list->setMessage({}); });
-        connect(m_watch, &Watch::done, m_table, &FileTable::flush);
-        connect(m_watch, &Watch::done, this, [this] { m_list->setMessage(QStringLiteral("This folder is empty.")); });
-        connect(m_watch, &Watch::reset, m_table, &FileTable::clear);
-        connect(m_watch, &Watch::added, m_table, &FileTable::add);
-        connect(m_watch, &Watch::changed, m_table, &FileTable::change);
-        connect(m_watch, &Watch::removed, m_table, &FileTable::remove);
+        connect(m_watch, &Watch::reset, l, [l] { l->setMessage({}); });
+        connect(m_watch, &Watch::done, t, &FileTable::flush);
+        connect(m_watch, &Watch::done, l, [l] { l->setMessage(QStringLiteral("This folder is empty.")); });
+        connect(m_watch, &Watch::reset, t, &FileTable::clear);
+        connect(m_watch, &Watch::added, t, &FileTable::add);
+        connect(m_watch, &Watch::changed, t, &FileTable::change);
+        connect(m_watch, &Watch::removed, t, &FileTable::remove);
         connect(m_watch, &Watch::failed, this, &FolderView::failed);
     }
     list()->scrollToTop();
@@ -460,7 +464,7 @@ void FolderView::setPinned(const QList<QUrl> &urls)
 }
 FolderView::Kind FolderView::kind() const
 {
-    return isSearch() ? Kind::Results : m_url == Location::thisPc() ? Kind::ThisPc : m_url == Location::quickAccess() ? Kind::QuickAccess : Kind::Folder;
+    return isSearch() ? Kind::Results : m_url == Location::thisPc() ? Kind::ThisPc : m_url == Location::quickAccess() ? Kind::QuickAccess : m_url == Location::recycleBin() ? Kind::Bin : Kind::Folder;
 }
 void FolderView::showList()
 {
@@ -553,6 +557,10 @@ void FolderView::openItem(const FileInfo &file)
 {
     if (file.isNull())
         return;
+    if (kind() == Kind::Bin) { // as in Windows: a deleted file does not open
+        m_files->showProperties({file}, this);
+        return;
+    }
     if (file.folder && !file.target.isEmpty())
         open(file.target);
     else
@@ -570,12 +578,18 @@ void FolderView::openFile(const FileInfo &file)
 void FolderView::openSelected()
 {
     const QList<FileInfo> items = selectedItems();
+    if (kind() == Kind::Bin) {
+        properties();
+        return;
+    }
     for (const FileInfo &i : items) // Two folders would need tabs or windows.
         if (items.size() == 1 || !i.folder)
             openItem(i);
 }
 void FolderView::rename()
 {
+    if (kind() == Kind::Bin)
+        return;
     if (isSearch() && m_textActive) { // A line of text is no place to type a name.
         const QList<FileInfo> items = selectedItems();
         if (items.isEmpty())
@@ -690,7 +704,7 @@ void FolderView::remove(bool permanently)
     const QList<FileInfo> items = selectedItems();
     if (items.isEmpty() || items.first().place)
         return;
-    Task *task = m_files->remove(items, permanently, this);
+    Task *task = m_files->remove(items, permanently || kind() == Kind::Bin, this);
     if (!isSearch())
         return; // the watch tells us
     QList<QUrl> urls;
@@ -700,6 +714,24 @@ void FolderView::remove(bool permanently)
         if (end == Task::End::Good)
             removeResults(urls);
     });
+}
+void FolderView::restore()
+{
+    if (kind() != Kind::Bin)
+        return;
+    QList<FileInfo> items = selectedItems();
+    if (items.isEmpty())
+        for (int r = 0; r < shown()->rowCount(); ++r)
+            items.append(shown()->at(r));
+    connect(m_files->restore(items, this), &Task::done, this, [this](Task::End end, const QString &error) {
+        if (end == Task::End::Failed)
+            Q_EMIT failed(error);
+    });
+}
+void FolderView::emptyBin()
+{
+    if (kind() == Kind::Bin)
+        m_files->emptyBin(this);
 }
 void FolderView::eject()
 {

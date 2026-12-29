@@ -25,6 +25,8 @@ const Known All[] = {
     {FileTable::Owner, "owner", "Owner", 120},
     {FileTable::TotalSize, "totalSize", "Total Size", 128},
     {FileTable::FreeSpace, "freeSpace", "Free Space", 128},
+    {FileTable::Original, "original", "Original Location", 240},
+    {FileTable::Deleted, "deleted", "Date Deleted", 144},
 };
 constexpr int ResultsNameWidth = 161, MinWidth = 30, MaxWidth = 9999;
 const Known &known(int column)
@@ -43,7 +45,7 @@ int Columns::fromId(const QString &id)
             return k.column;
     return -1;
 }
-bool Columns::startsWithLargest(int c) { return c == FileTable::Modified || c == FileTable::Size || c == FileTable::Created || c == FileTable::Accessed || c == FileTable::TotalSize || c == FileTable::FreeSpace; }
+bool Columns::startsWithLargest(int c) { return c == FileTable::Modified || c == FileTable::Size || c == FileTable::Created || c == FileTable::Accessed || c == FileTable::TotalSize || c == FileTable::FreeSpace || c == FileTable::Deleted; }
 static ColumnList shownFirst(ColumnList c)
 {
     std::stable_partition(c.begin(), c.end(), [](const ColumnState &s) { return s.shown; });
@@ -53,10 +55,12 @@ ColumnList Columns::standard(Set set)
 {
     if (set == Set::ThisPc) // the only place with disks
         return {{FileTable::Name, 160, true}, {FileTable::Type, 200, true}, {FileTable::TotalSize, 128, true}, {FileTable::FreeSpace, 128, true}};
+    if (set == Set::Bin) // the standard order of Windows. The widths are ours
+        return {{FileTable::Name, 200, true}, {FileTable::Original, 200, true}, {FileTable::Deleted, 144, true}, {FileTable::Size, 80, true}, {FileTable::Type, 120, true}, {FileTable::Modified, 144, true}};
     const bool results = set == Set::Results;
     ColumnList out;
     for (const Known &k : All) {
-        if (k.column == FileTable::TotalSize || k.column == FileTable::FreeSpace)
+        if (k.column >= FileTable::TotalSize) // only in This PC and in the bin
             continue;
         const bool usual = k.column <= FileTable::Type; // Name, Size, Modified, Type
         out.append({k.column, results && k.column == FileTable::Name ? ResultsNameWidth : k.width, usual || (results && k.column == FileTable::Folder)});

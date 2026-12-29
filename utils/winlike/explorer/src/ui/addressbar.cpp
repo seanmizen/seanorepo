@@ -510,7 +510,7 @@ void AddressBar::list(const QUrl &folder, const QUrl &current)
     if (m_listTask)
         m_listTask->cancel();
     if (folder.isEmpty()) {
-        m_menu->setItems({m_files->crumbs(Location::thisPc()).first(), m_files->crumbs(Location::network()).first()}, current);
+        m_menu->setItems({m_files->crumbs(Location::thisPc()).first(), m_files->crumbs(Location::network()).first(), m_files->crumbs(Location::recycleBin()).first()}, current);
         return;
     }
     if (Location::isVirtual(folder)) {

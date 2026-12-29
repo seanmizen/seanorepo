@@ -234,7 +234,10 @@ void Glyphs::largeIcons(QPainter &p, QPoint at)
 }
 void Glyphs::ofPlace(QPainter &p, const QRect &r, const QUrl &url)
 {
-    if (!Location::isVirtual(url))
+    static const QString Bin = QStringLiteral("user-trash");
+    if (url == Location::recycleBin() && QIcon::hasThemeIcon(Bin))
+        QIcon::fromTheme(Bin).paint(&p, r);
+    else if (!Location::isVirtual(url))
         folder(p, r);
     else
         place(p, r, url == Location::quickAccess() ? 0 : url == Location::thisPc() ? 1 : 2);

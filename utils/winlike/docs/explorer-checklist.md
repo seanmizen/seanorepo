@@ -94,7 +94,7 @@ and to be checked before we call the list complete.
 | Computer (in This PC): open settings, map network drive, uninstall | Planned | |
 | Search Tools: kind, size, date, recent searches, save search | Planned | |
 | Drive Tools: eject, format, clean up, optimise | Planned | Eject is necessary |
-| Recycle Bin Tools: empty, restore | Planned | |
+| Recycle Bin Tools: empty, restore | Done | In the menus. No ribbon tab yet |
 | Compressed Folder Tools: extract all | Done | Context menu, "Extract", from Ark |
 | Picture Tools: rotate, slide show, set as background | Planned | |
 | Music, Video, Application, Shortcut Tools | Planned | |

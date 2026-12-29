@@ -50,6 +50,8 @@ public:
     Task *renameAll(const QList<FileInfo> &files, const QStringList &names, QWidget *owner) override;
     Task *askRename(const QList<FileInfo> &files, QWidget *owner) override;
     Task *remove(const QList<FileInfo> &files, bool permanently, QWidget *owner) override;
+    Task *restore(const QList<FileInfo> &files, QWidget *owner) override;
+    Task *emptyBin(QWidget *owner) override;
     void putInClipboard(const QList<FileInfo> &files, bool cut) override;
     bool clipboardHasFiles() const override;
     Task *paste(const QUrl &folder, QWidget *owner) override;

@@ -8,6 +8,7 @@
 QUrl Location::quickAccess() { return QUrl(QStringLiteral("winlike:/quick-access")); }
 QUrl Location::thisPc() { return QUrl(QStringLiteral("winlike:/this-pc")); }
 QUrl Location::network() { return QUrl(QStringLiteral("winlike:/network")); }
+QUrl Location::recycleBin() { return QUrl(QStringLiteral("winlike:/recycle-bin")); }
 bool Location::isVirtual(const QUrl &url) { return url.scheme() == QLatin1String("winlike"); }
 
 QUrl Location::normal(const QUrl &url)

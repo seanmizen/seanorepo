@@ -331,7 +331,7 @@ private Q_SLOTS:
         QTRY_COMPARE(w->view()->count(), 4);
         NavPane *n = w->navPane();
         n->setPinned({u(Docs)});
-        QCOMPARE(n->shownNames(), QStringList({"Quick access", "Documents", "This PC", "Desktop", "Documents", "Local Disk (C:)", "Data (D:)", "Network"}));
+        QCOMPARE(n->shownNames(), QStringList({"Quick access", "Documents", "This PC", "Desktop", "Documents", "Local Disk (C:)", "Data (D:)", "Network", "Recycle Bin"}));
         QTest::mouseClick(n->viewport(), Qt::LeftButton, {}, n->arrowRect(1).center());
         QTRY_COMPARE(n->shownNames().mid(1, 3), QStringList({"Documents", "Sub 2", "Sub 10"}));
         QTest::mouseClick(n->viewport(), Qt::LeftButton, {}, n->rowRect(3).center());
@@ -374,6 +374,74 @@ private Q_SLOTS:
         QCOMPARE(go("v1.2", {"a/", "b/"}), QString("v1.2 (1)|v1.2 (2)"));
         QCOMPARE(go("x", {"README", ".profile", "A.TXT", "b.txt"}, {"X (1).txt"}), QString("x (1)|x (2)|x (2).TXT|x (3).txt"));
         QCOMPARE(go("%1 %3.txt", {"a.txt"}), QString("%1 %3 (1).txt"));
+    }
+    void recycleBin()
+    {
+        const QString dir = "C:\\del";
+        m->putFolder(dir + "\\sub");
+        for (const char *n : {"a.txt", "b.txt", "c.txt"})
+            m->put(dir + "\\" + n, "text");
+        auto w = open(dir);
+        FolderView *v = w->view();
+        QTRY_COMPARE(v->count(), 4);
+        for (const char *id : {"restore", "restoreAll", "emptyBin"})
+            QVERIFY2(!w->commands()->isEnabled(id), id);
+        QVERIFY(run(w.get(), "selectAll"));
+        QVERIFY(run(w.get(), "delete"));
+        QTRY_COMPARE(v->count(), 0);
+
+        v->open(Location::recycleBin());
+        QTRY_COMPARE(v->count(), 4);
+        QCOMPARE(v->title(), QString("Recycle Bin"));
+        FileList *l = v->list();
+        QStringList heads;
+        for (const ColumnState &c : l->columns())
+            if (c.shown)
+                heads << Columns::name(c.column);
+        QCOMPARE(heads, QStringList({"Name", "Original Location", "Date Deleted", "Size", "Type", "Date modified"}));
+        QCOMPARE(l->model()->index(1, FileTable::Original).data().toString(), dir);
+        QVERIFY(l->model()->index(1, FileTable::Deleted).data().toString().startsWith("06/05/2026"));
+        shot(w.get(), "bin");
+        // Nothing here opens, changes its name or takes a new file.
+        v->selectName("sub");
+        l->setCurrentIndex(l->model()->index(0, 0));
+        for (const char *id : {"rename", "copy", "newFolder", "paste", "pin", "openInNewWindow", "terminal"})
+            QVERIFY2(!w->commands()->isEnabled(id), id);
+        m->calls.clear();
+        QTest::keyClick(l, Qt::Key_Return);
+        QCOMPARE(v->url(), Location::recycleBin());
+        QVERIFY(m->calls.value(0).startsWith("properties "));
+        QMenu one, none;
+        w->fillMenu(&one, true, false);
+        QCOMPARE(texts(one), QString("Restore|-|Cut|-|Delete|-|Properties"));
+        w->fillMenu(&none, false, false);
+        QVERIFY2(texts(none).contains("|-|Empty Recycle Bin|Restore all items|-|"), qPrintable(texts(none)));
+        // Other places can change now, and the bin stays.
+        Q_EMIT m->placesChanged();
+        QCOMPARE(v->count(), 4);
+
+        l->setCurrentIndex(l->model()->index(1, 0));
+        QVERIFY(run(w.get(), "restore"));
+        QTRY_COMPARE(v->count(), 3);
+        QVERIFY(m->has(dir + "\\a.txt"));
+        l->setCurrentIndex(l->model()->index(1, 0));
+        m->calls.clear();
+        QVERIFY(run(w.get(), "delete")); // for ever, because it is in the bin
+        QTRY_COMPARE(v->count(), 2);
+        QVERIFY(m->calls.value(0).startsWith("delete "));
+        QVERIFY(run(w.get(), "restoreAll"));
+        QTRY_COMPARE(v->count(), 0);
+        QVERIFY(m->has(dir + "\\c.txt") && m->has(dir + "\\sub") && !m->has(dir + "\\b.txt"));
+        QVERIFY(!w->commands()->isEnabled("emptyBin"));
+        v->open(u(dir));
+        QTRY_COMPARE(v->count(), 3);
+        v->selectName("c.txt");
+        QVERIFY(run(w.get(), "delete"));
+        QTRY_COMPARE(v->count(), 2);
+        v->open(Location::recycleBin());
+        QTRY_COMPARE(v->count(), 1);
+        QVERIFY(run(w.get(), "emptyBin"));
+        QTRY_COMPARE(v->count(), 0);
     }
     void newMenu()
     {

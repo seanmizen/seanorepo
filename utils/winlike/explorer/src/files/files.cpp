@@ -24,7 +24,8 @@ static const QList<Crumb> &virtualPlaces()
 {
     static const QList<Crumb> all{{QStringLiteral("Quick access"), Location::quickAccess()},
                                   {QStringLiteral("This PC"), Location::thisPc()},
-                                  {QStringLiteral("Network"), Location::network()}};
+                                  {QStringLiteral("Network"), Location::network()},
+                                  {QStringLiteral("Recycle Bin"), Location::recycleBin()}};
     return all;
 }
 
