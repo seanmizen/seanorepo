@@ -75,6 +75,8 @@ MainWindow::MainWindow(Files *files, Theme theme)
     connect(m_nav, &NavPane::openInNewWindow, this, &MainWindow::openWindow);
     connect(m_nav, &NavPane::pinsChanged, this, &MainWindow::changePins);
     connect(m_nav, &NavPane::linksWanted, this, &MainWindow::makeLinks);
+    connect(m_nav, &NavPane::filesDropped, this, &MainWindow::dropFiles);
+    connect(m_row->bar(), &AddressBar::filesDropped, this, &MainWindow::dropFiles);
     connect(m_status->details(), &QAbstractButton::clicked, this, [this] { m_commands->run(QStringLiteral("viewDetails")); });
     connect(m_status->largeIcons(), &QAbstractButton::clicked, this, [this] { m_commands->run(QStringLiteral("viewLargeIcons")); });
     connect(m_row, &AddressRow::navigate, this, [this](const QUrl &u) { view()->open(u); view()->setFocus(); });
@@ -134,6 +136,7 @@ int MainWindow::addView(const QUrl &url)
             m_nav->stay();
     });
     connect(v, &FolderView::linksWanted, this, &MainWindow::makeLinks);
+    connect(v, &FolderView::filesDropped, this, &MainWindow::dropFiles);
     v->setPinned(m_pins);
     const QStringList sort = settings().value(SortKey).toString().split(QLatin1Char(':'));
     for (FileList *l : {v->folderList(), v->resultsList()}) {
@@ -334,6 +337,40 @@ void MainWindow::makeLinks(const QList<QUrl> &places, const QUrl &folder)
         if (end == Task::End::Failed)
             showError(error);
     });
+}
+void MainWindow::transfer(const QList<QUrl> &files, const QUrl &folder, DropAction action)
+{
+    connect(m_files->transfer(files, folder, action, this), &Task::done, this, [this](Task::End end, const QString &error) {
+        if (end == Task::End::Failed && !error.isEmpty())
+            showError(error);
+    });
+}
+void MainWindow::dropFiles(const DraggedFiles &files, const QUrl &folder, DropAction action, QPoint global)
+{
+    if (!files.rightButton) {
+        transfer(files.urls, folder, action);
+        return;
+    }
+    // The system waits for the end of the drop, so the menu comes after it.
+    QMetaObject::invokeMethod(this, [this, files, folder, action, global] {
+        QMenu m(this);
+        m.setObjectName(QStringLiteral("dropMenu"));
+        auto put = [&](const QString &text, DropAction a, Qt::KeyboardModifiers keys) {
+            // A move to the same folder is there as in Windows, and does nothing.
+            QAction *entry = m.addAction(text, this, [this, files, folder, a, keys] {
+                if (m_files->dropAction(files, folder, keys) == a)
+                    transfer(files.urls, folder, a);
+            });
+            if (a == (action == DropAction::None ? DropAction::Move : action))
+                m.setDefaultAction(entry);
+        };
+        put(QStringLiteral("Copy here"), DropAction::Copy, Qt::ControlModifier);
+        put(QStringLiteral("Move here"), DropAction::Move, Qt::ShiftModifier);
+        put(QStringLiteral("Create shortcuts here"), DropAction::Link, Qt::AltModifier);
+        m.addSeparator();
+        m.addAction(QStringLiteral("Cancel"));
+        m.exec(global);
+    }, Qt::QueuedConnection);
 }
 void MainWindow::setPins(const QList<QUrl> &urls)
 {

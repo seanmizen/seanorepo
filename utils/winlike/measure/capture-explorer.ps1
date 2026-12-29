@@ -26,15 +26,15 @@
 # 40,000 files. -Part quick captures the menu of the quick access toolbar, and the
 # current row of the navigation pane. -Part thispc captures This PC.
 # -Part layouts captures a folder in each view. -Part history follows the history
-# list of the address bar.
+# list of the address bar. -Part drag captures the drags of files.
 #
 # Do not use the mouse or the keyboard while it runs. Before each key or click,
 # the script checks that its own Explorer window has the focus, and that a click
 # is on that window. If not, it stops.
 param([string]$Out = 'D:\winlike-ref\out', [string]$Tree = 'D:\winlike-ref\tree',
-      [ValidateSet('window', 'menus', 'search', 'keys', 'feel', 'parity', 'views', 'fade', 'large', 'quick', 'thispc', 'layouts', 'history')][string]$Part = 'window')
+      [ValidateSet('window', 'menus', 'search', 'keys', 'feel', 'parity', 'views', 'fade', 'large', 'quick', 'thispc', 'layouts', 'history', 'drag')][string]$Part = 'window')
 $ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes, WindowsBase
 Add-Type @'
 using System; using System.Runtime.InteropServices;
 public static class W {
@@ -47,6 +47,9 @@ public static class W {
   [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(P p);
   [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint f);
   public static IntPtr RootAt(int x, int y) { P p; p.X = x; p.Y = y; return GetAncestor(WindowFromPoint(p), 2); }
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out R r);
+  public static string NameAt(int x, int y) { IntPtr h = RootAt(x, y); var s = new System.Text.StringBuilder(200); GetClassName(h, s, 200); R r; GetWindowRect(h, out r); return s + " " + r.L + "," + r.T + " " + (r.Rt - r.L) + "x" + (r.B - r.T); }
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern bool GetCursorPos(out P p);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, IntPtr e);
@@ -86,7 +89,9 @@ function Guard { if ([W]::GetForegroundWindow() -ne $script:h) { throw 'The test
 function Keys($k) { Guard; [System.Windows.Forms.SendKeys]::SendWait($k); Start-Sleep -Milliseconds 500 }
 function Point($x, $y) { [void][W]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 450 }
 # A click must be on the test window. The focus alone is not sufficient.
-function Click($x, $y) { Guard; Point $x $y; if ([W]::RootAt($x, $y) -ne $script:h) { throw "The point $x,$y is not on the test window. Stopped." } [W]::mouse_event(2,0,0,0,[IntPtr]::Zero); [W]::mouse_event(4,0,0,0,[IntPtr]::Zero); Start-Sleep -Milliseconds 700 }
+function Other($x, $y) { $q = (Get-Process -Id ([System.Windows.Automation.AutomationElement]::FromPoint((New-Object System.Windows.Point $x, $y)).Current.ProcessId)).ProcessName
+  "The point $x,$y is not on the test window, but on one of $q [$([W]::NameAt($x, $y))]. Stopped." }
+function Click($x, $y) { Guard; Point $x $y; if ([W]::RootAt($x, $y) -ne $script:h) { throw (Other $x $y) } [W]::mouse_event(2,0,0,0,[IntPtr]::Zero); [W]::mouse_event(4,0,0,0,[IntPtr]::Zero); Start-Sleep -Milliseconds 700 }
 function Bounds { $r = New-Object W+R; [void][W]::DwmGetWindowAttribute($script:h, 9, [ref]$r, 16); $r }
 function Shot($name) {
   $r = Bounds; $w = $r.Rt - $r.L; $t = $r.B - $r.T
@@ -465,6 +470,71 @@ function ViewsPart {
   Find 'results-7-again'; EndFind; Shot 'results-8-folder'
 }
 
+# Drags of files. Most end with Esc. The few real drops stay in the test tree,
+# and Ctrl+Z puts each one back. Run it with an own tree: -Tree D:\winlike-ref\dragtree
+function DragPart {
+  if ($Tree -notmatch 'dragtree$') { throw 'Use an own tree for this part: -Tree D:\winlike-ref\dragtree' }
+  Add-Type @'
+using System; using System.Runtime.InteropServices;
+public static class D {
+  public struct C { public int Size, Flags; public IntPtr Cursor; public int X, Y; }
+  [DllImport("user32.dll")] static extern bool GetCursorInfo(ref C c);
+  [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i);
+  public static C Now() { C c = new C(); c.Size = Marshal.SizeOf(typeof(C)); GetCursorInfo(ref c); return c; }
+}
+'@
+  Note "drag starts after $([D]::GetSystemMetrics(68)) x $([D]::GetSystemMetrics(69)) px"
+  SetTheme 0; Focus; $o = Bounds
+  $E = [System.Windows.Automation.AutomationElement]; $down = @{}; $script:up = 0
+  function Key($k, [bool]$on) { if ($on) { [W]::keybd_event($k, 0, 0, [IntPtr]::Zero); $down[$k] = 1 } else { [W]::keybd_event($k, 0, 2, [IntPtr]::Zero); $down.Remove($k) }; Start-Sleep -Milliseconds 120 }
+  function Middle($name, $type) {
+    $c = New-Object System.Windows.Automation.AndCondition (New-Object System.Windows.Automation.PropertyCondition ($E::NameProperty), $name), (New-Object System.Windows.Automation.PropertyCondition ($E::ControlTypeProperty), ([System.Windows.Automation.ControlType]::$type))
+    $f = @((Root).FindAll('Descendants', $c)) | Where-Object { -not $_.Current.IsOffscreen } | Select-Object -First 1
+    if (-not $f) { throw "There is no $type '$name'." }
+    $q = $f.Current.BoundingRectangle
+    # The icon and the name start a drag. The empty part of a row starts a box.
+    @([int]($q.X + $(if ($type -eq 'ListItem') { 30 } else { 60 })), [int]($q.Y + $q.Height / 2)) }
+  function Row($name) { Middle $name 'ListItem' }
+  # The pointer is not a part of a screen copy, so draw it.
+  function Snap($name, $w = 420, $t = 200) {
+    $c = [D]::Now(); $x = $c.X - 160; $y = $c.Y - 110
+    $b = New-Object System.Drawing.Bitmap $w, $t; $g = [System.Drawing.Graphics]::FromImage($b); $g.CopyFromScreen($x, $y, 0, 0, $b.Size)
+    if ($c.Cursor -ne [IntPtr]::Zero) { $k = New-Object System.Windows.Forms.Cursor $c.Cursor; $k.Draw($g, (New-Object System.Drawing.Rectangle (160 - $k.HotSpot.X), (110 - $k.HotSpot.Y), $k.Size.Width, $k.Size.Height)) }
+    $g.Dispose(); $b.Save("$Out\drag-$name.png"); $b.Dispose(); Note "$name`: pointer $($c.Cursor)" }
+  function Take($at, [bool]$right) { Guard; Point $at[0] $at[1]; if ([W]::RootAt($at[0], $at[1]) -ne $script:h) { throw 'Not on the test window.' }
+    $script:up = $(if ($right) { 16 } else { 4 }); [W]::mouse_event($script:up / 2, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 150
+    foreach ($i in 1..6) { [void][W]::SetCursorPos($at[0] + 3 * $i, $at[1] + 2 * $i); Start-Sleep -Milliseconds 30 } }
+  function To($at) { if ([W]::RootAt($at[0], $at[1]) -ne $script:h) { throw 'Not on the test window.' }
+    [void][W]::SetCursorPos($at[0] - 3, $at[1]); Start-Sleep -Milliseconds 60; [void][W]::SetCursorPos($at[0], $at[1]); Start-Sleep -Milliseconds 450 }
+  # Release only the button that is down: a release of the right one opens a menu.
+  function Release { if ($script:up) { [W]::mouse_event($script:up, 0, 0, 0, [IntPtr]::Zero); $script:up = 0 }; Start-Sleep -Milliseconds 900 }
+  function Cancel { Esc; Release; Start-Sleep -Milliseconds 300
+    # The picture of a drag stays for a moment, and a row shows a tip that covers the next one.
+    [void][W]::SetCursorPos($o.L + 800, $o.B - 90); Start-Sleep -Milliseconds 500
+    for ($i = 0; $i -lt 15 -and [W]::RootAt([D]::Now().X, [D]::Now().Y) -ne $script:h; $i++) { Start-Sleep -Milliseconds 200 } }
+  function Has($t) { Note "$t`: $((Get-ChildItem "$Tree\Alpha" -Recurse -File | ForEach-Object { $_.FullName.Substring("$Tree\Alpha\".Length) } | Sort-Object) -join ', ')" }
+  try {
+    Point ($o.L + 110) ($o.T + 400); Guard; [W]::mouse_event(0x800, 0, 0, 6000, [IntPtr]::Zero); Start-Sleep -Milliseconds 600
+    $file = Row 'notes.txt'; $folder = Row 'Beta'; $empty = @(($o.L + 800), ($o.B - 90))
+    Take $file; To $folder; Snap 'folder'
+    foreach ($m in @(@('ctrl', 0x11), @('shift', 0x10), @('alt', 0x12))) { Key $m[1] $true; To $folder; Snap "folder-$($m[0])"; Key $m[1] $false }
+    Key 0x11 $true; Key 0x10 $true; To $folder; Snap 'folder-ctrl-shift'; Key 0x10 $false; Key 0x11 $false
+    To $empty; Snap 'empty'; Key 0x11 $true; To $empty; Snap 'empty-ctrl'; Key 0x11 $false
+    To (Row 'data.csv'); Snap 'on-file'; To $file; Snap 'on-itself'
+    # Explorer gives no names for the rows of the navigation pane. The first is 118 px down, and each has 24 px.
+    foreach ($i in 0..15) { To @(($o.L + 80), ($o.T + 118 + 24 * $i)); Snap ('nav-{0:00}' -f $i) }
+    To @(($o.L + 500), ($o.T + 72)); Snap 'address'; To @(($o.L + 900), ($o.T + 72)); Snap 'search-box'
+    Cancel; Has 'after Esc'
+    Focus; Take $folder; To (Row 'Gamma'); Snap 'a-folder'; To $folder; Snap 'folder-on-itself'; Cancel
+    Focus; Click (Row 'Delta')[0] (Row 'Delta')[1]; Keys '^a'; Take $file; To $empty; Snap 'all'; Cancel
+    Focus; Click $empty[0] $empty[1]; Take $file $true; To $folder; Snap 'right'; Release; SaveMenu 'drag-menu-folder'; Esc; Esc
+    Focus; Take $file $true; To $empty; Release; SaveMenu 'drag-menu-same'; Esc; Esc; Has 'after the menus'
+    Focus; Take $file; To $empty; Release; Has 'drop on the same folder'
+    Focus; Take $file; To $folder; Release; Has 'drop on Beta'; Shot 'drag-after-move'; Focus; Keys '^z'; Start-Sleep -Milliseconds 700; Has 'after Ctrl+Z'
+    Focus; $file = Row 'notes.txt'; Take $file; Key 0x11 $true; To $empty; Release; Key 0x11 $false; Has 'Ctrl drop on the same folder'; Shot 'drag-after-copy'
+  } finally { foreach ($k in @($down.Keys)) { [W]::keybd_event($k, 0, 2, [IntPtr]::Zero) }; Cancel }
+}
+
 try {
   if ($Part -eq 'search') {
     foreach ($f in 'needle one.txt', 'Beta\needle two.txt', 'Gamma\Needle three.csv') { if (-not (Test-Path "$Tree\Alpha\$f")) { Set-Content "$Tree\Alpha\$f" 'a line with the word winlike in it' } }
@@ -480,7 +550,7 @@ try {
   [void][W]::SetWindowPos($script:h, [IntPtr](-1), 200, 120, 1100, 640, 0x40)
   Start-Sleep -Milliseconds 700
 
-  if ($Part -eq 'menus') { RibbonPart } elseif ($Part -eq 'search') { SearchPart } elseif ($Part -eq 'keys') { KeysPart } elseif ($Part -eq 'feel') { FeelPart } elseif ($Part -eq 'parity') { ParityPart } elseif ($Part -eq 'views') { ViewsPart } elseif ($Part -eq 'fade') { FadePart } elseif ($Part -eq 'large') { LargePart } elseif ($Part -eq 'quick') { QuickPart } elseif ($Part -eq 'thispc') { ThisPcPart } elseif ($Part -eq 'layouts') { LayoutsPart } elseif ($Part -eq 'history') { HistoryPart }
+  if ($Part -eq 'menus') { RibbonPart } elseif ($Part -eq 'search') { SearchPart } elseif ($Part -eq 'keys') { KeysPart } elseif ($Part -eq 'feel') { FeelPart } elseif ($Part -eq 'parity') { ParityPart } elseif ($Part -eq 'views') { ViewsPart } elseif ($Part -eq 'fade') { FadePart } elseif ($Part -eq 'large') { LargePart } elseif ($Part -eq 'quick') { QuickPart } elseif ($Part -eq 'thispc') { ThisPcPart } elseif ($Part -eq 'layouts') { LayoutsPart } elseif ($Part -eq 'history') { HistoryPart } elseif ($Part -eq 'drag') { DragPart }
   else { foreach ($t in @(@('dark', 0), @('light', 1))) {
     $n = $t[0]; SetTheme $t[1]; Focus; Guard
     $o = Bounds

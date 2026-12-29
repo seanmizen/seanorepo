@@ -99,6 +99,7 @@ public:
     QModelIndex dropRow() const { return m_drop; }
 
 Q_SIGNALS:
+    void dragWanted(bool rightButton); // of the selected files
     void columnsChanged(); // by the user
     void sorted();         // by the user, with a click
     void zoomed(int steps); // Ctrl and the wheel. More than 0: larger. The answer is setLook()
@@ -138,9 +139,12 @@ private:
     bool isBright(const QModelIndex &i) const; // selected, or the target of a drop
     // The selection box. A drag from a name is for the file, and all others draw
     // a box. m_from counts from the top of the list.
-    enum class Press { None, Name, Box };
+    enum class Press { None, Name, Box, Dragged };
     void moveBox();
     Press m_press = Press::None;
+    Qt::MouseButton m_button = Qt::NoButton; // of this press
+    QPoint m_downAt;
+    QItemSelection m_pressed; // the selection at the press, if the file was in it
     bool m_boxOn = false;
     QPoint m_from, m_pointer;
     QItemSelection m_before; // with Ctrl or Shift: what was selected

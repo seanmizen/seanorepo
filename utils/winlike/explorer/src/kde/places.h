@@ -34,6 +34,8 @@ public:
     // its path go. Until then we use the path as it is.
     bool isOnNetwork(const QString &folder);
     void learn(const QString &folder);
+    // Where the drive of this folder is mounted, from the list of the kernel.
+    QString mountOf(const QString &folder);
 
 Q_SIGNALS:
     void changed();

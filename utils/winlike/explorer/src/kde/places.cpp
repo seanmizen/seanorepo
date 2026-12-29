@@ -206,10 +206,12 @@ bool Places::isOnNetwork(const QString &folder)
 {
     start();
     static const QSet<QByteArray> network{"nfs", "nfs4", "cifs", "smb3", "smbfs"};
-    for (QString p = m_goesTo.value(folder, QDir::cleanPath(folder));; p = p.left(qMax(qsizetype(1), p.lastIndexOf(QLatin1Char('/'))))) {
-        if (const auto type = m_types.constFind(p); type != m_types.cend())
-            return network.contains(*type);
-        if (p.size() <= 1)
-            return false;
-    }
+    return network.contains(m_types.value(mountOf(folder)));
+}
+QString Places::mountOf(const QString &folder)
+{
+    start();
+    for (QString p = m_goesTo.value(folder, QDir::cleanPath(folder));; p = p.left(qMax(qsizetype(1), p.lastIndexOf(QLatin1Char('/')))))
+        if (p.size() <= 1 || m_types.contains(p))
+            return p;
 }

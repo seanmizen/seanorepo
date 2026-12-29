@@ -5,6 +5,7 @@
 #include <QLinearGradient>
 #include <QPainter>
 #include <QPixmap>
+#include <functional>
 
 // Measured on Windows 10 at 100% (docs/spec.md). The pointer is at HotSpot in
 // the box, and the label is at LabelAt from the pointer.
@@ -24,7 +25,7 @@ static QPixmap iconOf(const QUrl &place)
     Glyphs::ofPlace(p, QRect(0, 0, 16, 16), place);
     return own;
 }
-static QPixmap pictureOf(const QUrl &place)
+static QPixmap pictureOf(const std::function<void(QPainter &)> &paint)
 {
     QPixmap out(Box + Shadow, Box + Shadow);
     out.fill(Qt::transparent);
@@ -48,8 +49,30 @@ static QPixmap pictureOf(const QUrl &place)
     p.fillRect(QRect(2, 2, Box - 4, Box - 4), g);
     p.setCompositionMode(QPainter::CompositionMode_SourceOver);
     p.setOpacity(IconOpacity);
-    p.drawPixmap((Box - IconSize) / 2, (Box - IconSize) / 2, iconOf(place));
+    p.translate((Box - IconSize) / 2, (Box - IconSize) / 2);
+    paint(p);
     return out;
+}
+// The first files, one behind the other, and how many files there are.
+static void paintFiles(QPainter &p, const QList<FileInfo> &files)
+{
+    constexpr int Most = 3, Step = 4;
+    const int shown = int(qMin(qsizetype(Most), files.size()));
+    for (int i = shown - 1; i >= 0; --i) {
+        const FileInfo &f = files[i];
+        const QPixmap icon = f.folder || f.icon.isNull() ? iconOf(f.url) : f.icon.pixmap(QSize(IconSize, IconSize), 1.0);
+        p.drawPixmap(QRect(QPoint((IconSize - icon.width()) / 2 - Step * i, (IconSize - icon.height()) / 2 - Step * i), icon.size()), icon);
+    }
+    if (files.size() < 2)
+        return;
+    p.setOpacity(1);
+    const QString count = QString::number(files.size());
+    QRect box(0, 0, qMax(15, p.fontMetrics().horizontalAdvance(count) + 8), 15);
+    box.moveCenter(QPoint(IconSize / 2 - 1, IconSize / 2 - 1));
+    p.fillRect(box.adjusted(-1, -1, 1, 1), Qt::white);
+    p.fillRect(box, QColor(0x0074cc));
+    p.setPen(Qt::white);
+    p.drawText(box, Qt::AlignCenter, count);
 }
 
 DragLabel::DragLabel(QWidget *window)
@@ -61,9 +84,35 @@ DragLabel::DragLabel(QWidget *window)
 DragLabel *DragLabel::of(const QWidget *any) { return any->window()->findChild<DragLabel *>(Qt::FindDirectChildrenOnly); }
 void DragLabel::drag(Files *files, const QUrl &place, QWidget *source)
 {
-    files->drag({place}, pictureOf(place), HotSpot, source);
+    files->drag({place}, pictureOf([&](QPainter &p) { p.drawPixmap(0, 0, iconOf(place)); }), HotSpot, source);
 }
-void DragLabel::put(QWidget *over, QPoint at, const QString &verb, const QString &name)
+void DragLabel::dragFiles(Files *files, const QList<FileInfo> &what, bool rightButton, QWidget *source)
+{
+    QList<QUrl> urls;
+    QSet<QUrl> from;
+    for (const FileInfo &f : what) {
+        urls.append(f.url);
+        from.insert(Location::normal(files->parentOf(f.url)));
+    }
+    DraggedFiles all(urls, from);
+    all.oneFolder = what.size() == 1 && what.first().folder;
+    all.rightButton = rightButton;
+    QList<FileInfo> first = what.mid(0, 3);
+    for (FileInfo &f : first)
+        if (!f.folder && f.icon.isNull())
+            files->describe(f);
+    files->dragFiles(all, pictureOf([&](QPainter &p) { paintFiles(p, first + what.mid(first.size())); }), HotSpot, source);
+}
+void DragLabel::put(QWidget *over, QPoint at, DropAction action, const QString &folder)
+{
+    switch (action) {
+    case DropAction::None: end(over); return;
+    case DropAction::Move: put(over, at, QStringLiteral("Move to "), folder, Move); return;
+    case DropAction::Copy: put(over, at, QStringLiteral("Copy to "), folder, Copy); return;
+    case DropAction::Link: put(over, at, QStringLiteral("Create link in "), folder, Link); return;
+    }
+}
+void DragLabel::put(QWidget *over, QPoint at, const QString &verb, const QString &name, Sign sign)
 {
     QWidget *window = over->window();
     DragLabel *l = of(over);
@@ -71,6 +120,7 @@ void DragLabel::put(QWidget *over, QPoint at, const QString &verb, const QString
         l = new DragLabel(window);
     l->m_verb = verb;
     l->m_name = name;
+    l->m_sign = sign;
     const QSize size(TextX + l->fontMetrics().horizontalAdvance(l->text()) + TextEnd, LabelHeight);
     const QPoint to = over->mapTo(window, at) + LabelAt;
     // It is a part of the window, so it stays in it.
@@ -89,9 +139,14 @@ void DragLabel::paintEvent(QPaintEvent *)
     QPainter p(this);
     p.fillRect(rect(), QColor(0x767676));
     p.fillRect(rect().adjusted(1, 1, -1, -1), Qt::white);
-    Glyphs::linkArrow(p, {5, 5});
+    switch (m_sign) {
+    case Link: Glyphs::linkArrow(p, {5, 5}); break;
+    case Move: Glyphs::moveArrow(p); break;
+    case Copy: Glyphs::plus(p); break;
+    case Forbidden: Glyphs::forbidden(p); break;
+    }
     const QRect text(TextX, 0, width(), height() - 1);
-    p.setPen(QColor(0x0033cc));
+    p.setPen(QColor(m_sign == Forbidden ? 0xcc0000 : 0x0033cc));
     p.drawText(text, Qt::AlignVCenter | Qt::TextSingleLine, m_verb);
     p.setPen(QColor(0x000066));
     p.drawText(text.translated(fontMetrics().horizontalAdvance(m_verb), 0), Qt::AlignVCenter | Qt::TextSingleLine, m_name);

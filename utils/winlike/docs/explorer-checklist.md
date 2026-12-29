@@ -139,7 +139,7 @@ and to be checked before we call the list complete.
 | Details view: add, remove, move and resize columns, remembered | Done |
 | Columns that need an indexer: Authors, Tags, Title and others | Planned |
 | Drag of a place: makes a link or a pin | Done |
-| Drag and drop of files | Planned |
+| Drag and drop of files | Done |
 | Navigation pane: Quick access, This PC, Network, open and close folders | Done |
 | Navigation pane: pin, unpin, change the order | Done |
 | Navigation pane: options | Planned |

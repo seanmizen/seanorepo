@@ -2,6 +2,7 @@
 // can drag Quick access and the folders in it, and drop a place on a folder (a
 // link) or in Quick access (a pin).
 #pragma once
+#include "drop.h"
 #include "files.h"
 #include "palette.h"
 #include <QAbstractScrollArea>
@@ -47,6 +48,7 @@ Q_SIGNALS:
     void openInNewWindow(const QUrl &url);
     void pinsChanged(const QList<QUrl> &urls); // by the user
     void linksWanted(const QList<QUrl> &places, const QUrl &folder);
+    void filesDropped(const DraggedFiles &files, const QUrl &folder, DropAction action, QPoint global);
 
 protected:
     void paintEvent(QPaintEvent *) override;
@@ -71,7 +73,7 @@ private:
         int pinAt = -1;   // a pin before this one
         int insertY = -1; // the line that shows it
         int row = -1;     // the highlight
-        QUrl folder;      // a link in this folder
+        QUrl folder;      // a link in this folder, or the files
     };
     void setChildren(NavNode *parent, const QList<Crumb> &places);
     void showPlaces();
@@ -81,7 +83,8 @@ private:
     void layoutRows();
     void go(int row);
     void endDrop();
-    Drop dropAt(QPoint p, const QList<QUrl> &places) const;
+    Drop dropAt(QPoint p, bool canPin) const;
+    void filesOver(QDropEvent *e, const DraggedFiles &files);
     bool isPin(const NavNode *n) const { return n->parent == m_quick; }
     int rowAt(QPoint p) const;
     Files *m_files;

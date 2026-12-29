@@ -31,6 +31,10 @@ void pin(QPainter &p, QPoint at);
 void results(QPainter &p, const QRect &r);
 // The arrow of a link, in the label of a drag. 8 x 11 at the point.
 void linkArrow(QPainter &p, QPoint at);
+// The other signs of that label, at its corner: a move, a copy, and a drop that is not possible.
+void moveArrow(QPainter &p);
+void plus(QPainter &p);
+void forbidden(QPainter &p);
 // The Details button of the status bar. 16 x 13, from this point.
 void details(QPainter &p, QPoint at);
 // The Large icons button of the status bar. 14 x 11, from this point.

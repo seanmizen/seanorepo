@@ -888,12 +888,27 @@ void FileList::mouseMoveEvent(QMouseEvent *e)
         m_hot = i;
         viewport()->update();
     }
-    if (!(e->buttons() & Qt::LeftButton) || m_press == Press::None) {
+    // After the start of a drag, Qt would select each file below the pointer.
+    if (m_press == Press::Dragged && (e->buttons() & m_button))
+        return;
+    if (m_press == Press::None || m_press == Press::Dragged || !(e->buttons() & m_button)) {
         QTreeView::mouseMoveEvent(e);
         return;
     }
-    if (m_press == Press::Name) // the drag of a file, which we do not have yet
+    if (m_press == Press::Name) {
+        // A click with a small move is a click.
+        if ((p - m_downAt).manhattanLength() < QApplication::startDragDistance() || state() == EditingState || (m_pressed.isEmpty() && !selectionModel()->hasSelection()))
+            return;
+        // A press with Ctrl takes the file out of the selection. A drag has it.
+        if (!m_pressed.isEmpty())
+            selectionModel()->select(m_pressed, QItemSelectionModel::ClearAndSelect);
+        // The system takes the mouse now. If a release still comes, it is no click.
+        m_press = Press::Dragged;
+        setState(NoState);
+        m_hot = QModelIndex();
+        Q_EMIT dragWanted(m_button == Qt::RightButton); // can take long. This can be deleted
         return;
+    }
     m_pointer = p;
     const QPoint from = m_from - QPoint(horizontalOffset(), verticalOffset());
     if (!m_boxOn && (p - from).manhattanLength() < QApplication::startDragDistance())
@@ -906,8 +921,9 @@ void FileList::mouseMoveEvent(QMouseEvent *e)
 }
 void FileList::mouseReleaseEvent(QMouseEvent *e)
 {
-    m_press = Press::None;
     m_boxTimer.stop();
+    if (std::exchange(m_press, Press::None) == Press::Dragged)
+        return;
     if (e->button() != Qt::LeftButton || !std::exchange(m_boxOn, false)) {
         QTreeView::mouseReleaseEvent(e);
         return;
@@ -937,12 +953,17 @@ void FileList::mousePressEvent(QMouseEvent *e)
     m_boxTimer.stop();
     const QPoint p = e->position().toPoint();
     const Qt::KeyboardModifiers keys = e->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier);
-    m_press = e->button() != Qt::LeftButton ? Press::None : isOnName(p) ? Press::Name : Press::Box;
+    m_button = e->button();
+    m_downAt = p;
+    const bool left = m_button == Qt::LeftButton;
+    m_press = !left && m_button != Qt::RightButton ? Press::None : isOnName(p) ? Press::Name : left ? Press::Box : Press::None;
     if (m_press == Press::Box) {
         m_from = p + QPoint(horizontalOffset(), verticalOffset());
         m_boxKeys = keys;
         m_before = keys ? selectionModel()->selection() : QItemSelection();
     }
+    const QModelIndex on = indexAt(p);
+    m_pressed = m_press == Press::Name && selectionModel()->isRowSelected(on.row(), on.parent()) ? selectionModel()->selection() : QItemSelection();
     if (!isOnFile(p) && !keys)
         clearSelection();
     QTreeView::mousePressEvent(e);

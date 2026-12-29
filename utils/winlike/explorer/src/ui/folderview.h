@@ -3,6 +3,7 @@
 // This class knows nothing about the window. The window holds a list of folder
 // views and shows one of them. A tab, when we add tabs, is one FolderView.
 #pragma once
+#include "drop.h"
 #include "filelist.h"
 #include "files.h"
 #include "palette.h"
@@ -95,6 +96,7 @@ Q_SIGNALS:
     void failed(const QString &message);
     void menuRequested(QPoint global, bool onFile);
     void linksWanted(const QList<QUrl> &places, const QUrl &folder);
+    void filesDropped(const DraggedFiles &files, const QUrl &folder, DropAction action, QPoint global);
 
 protected:
     bool eventFilter(QObject *o, QEvent *e) override;

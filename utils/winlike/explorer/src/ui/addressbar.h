@@ -7,6 +7,7 @@
 // The bar does not change folder by itself. It emits navigate(), and the owner
 // calls setUrl() when the new folder is open.
 #pragma once
+#include "drop.h"
 #include "files.h"
 #include "palette.h"
 #include <QBasicTimer>
@@ -68,6 +69,7 @@ public:
     QSize minimumSizeHint() const override { return {120, Height}; }
 
 Q_SIGNALS:
+    void filesDropped(const DraggedFiles &files, const QUrl &folder, DropAction action, QPoint global); // on the name of a folder
     void navigate(const QUrl &url);
     void refresh();
     void stop();
@@ -80,6 +82,10 @@ protected:
     void mousePressEvent(QMouseEvent *) override;
     void mouseReleaseEvent(QMouseEvent *) override;
     void contextMenuEvent(QContextMenuEvent *) override;
+    void dragEnterEvent(QDragEnterEvent *e) override;
+    void dragMoveEvent(QDragMoveEvent *e) override;
+    void dragLeaveEvent(QDragLeaveEvent *e) override;
+    void dropEvent(QDropEvent *e) override;
     void leaveEvent(QEvent *) override;
     void changeEvent(QEvent *) override;
     void timerEvent(QTimerEvent *) override;

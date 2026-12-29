@@ -77,6 +77,12 @@ public:
     Task *makeLinks(const QList<QUrl> &places, const QUrl &folder, QWidget *owner) override;
     void drag(const QList<QUrl> &places, const QPixmap &picture, const QPoint &hotSpot, QWidget *source) override;
     QList<QUrl> draggedPlaces(const QDropEvent &event) const override;
+    bool sameDrive(const QUrl &a, const QUrl &b) const override { return pathOf(a).left(2).compare(pathOf(b).left(2), Qt::CaseInsensitive) == 0; }
+    Task *transfer(const QList<QUrl> &files, const QUrl &folder, DropAction action, QWidget *owner) override;
+    void dragFiles(const DraggedFiles &files, const QPixmap &picture, const QPoint &hotSpot, QWidget *source) override;
+    DraggedFiles draggedFiles(const QDropEvent &event) const override;
+    static QMimeData *filesData(const QList<QUrl> &files, const QByteArray &more = {});
+    DraggedFiles lastDrag;
     void addShadow(QWidget *) override { calls << QStringLiteral("shadow"); }
 
     QList<FileInfo> children(const QUrl &folder) const;

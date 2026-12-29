@@ -8,6 +8,7 @@
 // `owner` is the widget that asks. The task is its child (see task.h), and the
 // dialogs of the system open above its window.
 #pragma once
+#include "drop.h"
 #include "fileinfo.h"
 #include "location.h"
 #include "task.h"
@@ -119,8 +120,18 @@ public:
     virtual bool canUndo() const = 0;
     virtual void undo() = 0;
 
-    // Links, and drags of places. A place is a folder or one of location.h. The
-    // drag of files is a different thing, and is not here yet.
+    // Drags of files. dropAction() is the rule of Windows: a move on the same
+    // drive and else a copy. Ctrl copies, Shift moves, and Alt or both make a
+    // link. None: the drop does nothing, because the files are there already, or
+    // because a folder cannot go into itself. It never waits for a disk.
+    DropAction dropAction(const DraggedFiles &files, const QUrl &folder, Qt::KeyboardModifiers keys) const;
+    virtual bool sameDrive(const QUrl &a, const QUrl &b) const = 0; // never waits for a disk
+    // A copy into its own folder gets a free name, "notes - Copy.txt".
+    virtual Task *transfer(const QList<QUrl> &files, const QUrl &folder, DropAction action, QWidget *owner) = 0;
+    virtual void dragFiles(const DraggedFiles &files, const QPixmap &picture, const QPoint &hotSpot, QWidget *source) = 0; // as drag()
+    virtual DraggedFiles draggedFiles(const QDropEvent &event) const = 0; // of each program. Empty: this drag holds none
+
+    // Links, and drags of places. A place is a folder or one of location.h.
     // The system chooses the kind of link and a free name, "Downloads - Shortcut".
     virtual Task *makeLinks(const QList<QUrl> &places, const QUrl &folder, QWidget *owner) = 0;
     // Runs until the user drops the places or presses Esc. The source can be

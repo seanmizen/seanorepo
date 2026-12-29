@@ -76,7 +76,7 @@ static QString problemOf(const QList<FileInfo> &files)
     return {};
 }
 // For the work whose errors the system shows (files.h).
-static void tell(const QString &why, QWidget *window)
+void tell(const QString &why, QWidget *window)
 {
     auto *b = new QMessageBox(QMessageBox::Warning, QStringLiteral("sean's explorer"), why, QMessageBox::Ok, window);
     b->setTextFormat(Qt::PlainText);

@@ -523,6 +523,59 @@ QList<QUrl> MemoryFiles::draggedPlaces(const QDropEvent &event) const
 {
     return QUrl::fromStringList(QString::fromUtf8(event.mimeData()->data(QStringLiteral("test/places"))).split(u'\n', Qt::SkipEmptyParts));
 }
+Task *MemoryFiles::transfer(const QList<QUrl> &files, const QUrl &folder, DropAction action, QWidget *owner)
+{
+    static const char *const names[] = {"none ", "move ", "copy ", "link "};
+    QStringList paths;
+    for (const QUrl &u : files)
+        paths << toText(u);
+    calls << QLatin1String(names[int(action)]) + paths.join(u'|') + QStringLiteral(" > ") + toText(folder);
+    if (action == DropAction::Link)
+        return makeLinks(files, folder, owner);
+    return change(owner, [this, paths, folder, action] {
+        for (const QString &p : paths) {
+            const Node n = m_nodes.value(p.toLower());
+            const QString to = pathOf(u(pathOf(folder) + Slash + u(p).fileName()));
+            if (action == DropAction::Move) {
+                move(p, to);
+                m_undo.append([this, p, to] { move(to, p); });
+            } else {
+                put(to, n.text, n.hidden);
+                m_undo.append([this, to] { take(to); });
+            }
+        }
+        Q_EMIT undoChanged();
+        return QList<FileInfo>();
+    });
+}
+void MemoryFiles::dragFiles(const DraggedFiles &files, const QPixmap &picture, const QPoint &hotSpot, QWidget *)
+{
+    QStringList names;
+    for (const QUrl &u : files.urls)
+        names << toText(u);
+    calls << (files.rightButton ? QStringLiteral("drag files with the right button ") : QStringLiteral("drag files ")) + names.join(u'|');
+    lastDrag = files;
+    dragPicture = picture;
+    dragHotSpot = hotSpot;
+}
+QMimeData *MemoryFiles::filesData(const QList<QUrl> &files, const QByteArray &more)
+{
+    auto *data = new QMimeData;
+    data->setData(QStringLiteral("test/files"), QUrl::toStringList(files).join(u'\n').toUtf8());
+    data->setData(QStringLiteral("test/more"), more);
+    return data;
+}
+DraggedFiles MemoryFiles::draggedFiles(const QDropEvent &event) const
+{
+    const QList<QUrl> urls = QUrl::fromStringList(QString::fromUtf8(event.mimeData()->data(QStringLiteral("test/files"))).split(u'\n', Qt::SkipEmptyParts));
+    QSet<QUrl> parents;
+    for (const QUrl &u : urls)
+        parents.insert(Location::normal(parentOf(u)));
+    DraggedFiles out(urls, parents);
+    out.oneFolder = event.mimeData()->data(QStringLiteral("test/more")).contains("folder");
+    out.rightButton = event.mimeData()->data(QStringLiteral("test/more")).contains("right");
+    return out;
+}
 void MemoryFiles::undo()
 {
     m_undo.takeLast()();

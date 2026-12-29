@@ -4,6 +4,7 @@
 #include <QDropEvent>
 #include <QKeyEvent>
 #include <QMimeData>
+#include <QMessageBox>
 #include <QPixmap>
 #include <QTimer>
 #include <QDir>
@@ -210,6 +211,110 @@ private Q_SLOTS:
         QVERIFY(bad.wait());
         QCOMPARE(bad[0][0].value<Task::End>(), Task::End::Failed);
         QVERIFY(!bad[0][1].toString().isEmpty());
+    }
+    // Each file has its own text, so the test sees which file is where.
+    void transfersAndUndo()
+    {
+        const QString top = m_home.path() + "/transfer", to = top + "/to";
+        QVERIFY(QDir().mkpath(to) && QDir().mkpath(top + "/my.folder/sub"));
+        auto write = [&](const QString &name) {
+            QFile f(top + u'/' + name);
+            QVERIFY(f.open(QIODevice::WriteOnly) && f.write(name.toUtf8()) > 0);
+        };
+        auto text = [&](const QString &name) {
+            QFile f(top + u'/' + name);
+            return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString("none");
+        };
+        const QString turned = QString("t") + QChar(0x202e) + ".txt";
+        for (const QString &n : {QString("a.txt"), QString("b.tar.gz"), QString("my.folder/in.txt"), QString(".hid"), turned})
+            write(n);
+        QWidget owner;
+        auto go = [&](const QStringList &names, const QString &folder, DropAction action) {
+            QList<QUrl> urls;
+            for (const QString &n : names)
+                urls << u(top + u'/' + n);
+            QSignalSpy spy(m_files->transfer(urls, u(folder), action, &owner), &Task::done);
+            return spy.wait() ? spy[0][0].value<Task::End>() : Task::End::Failed;
+        };
+        QCOMPARE(go({"a.txt", "my.folder"}, to, DropAction::Move), Task::End::Good);
+        QCOMPARE(text("to/a.txt"), QString("a.txt"));
+        QCOMPARE(text("to/my.folder/in.txt"), QString("my.folder/in.txt"));
+        QVERIFY(!QFileInfo::exists(top + "/a.txt") && !QFileInfo::exists(top + "/my.folder"));
+        QTRY_VERIFY(m_files->canUndo());
+        m_files->undo();
+        QTRY_COMPARE(text("a.txt"), QString("a.txt"));
+        QTRY_COMPARE(text("my.folder/in.txt"), QString("my.folder/in.txt"));
+        QTRY_VERIFY(!QFileInfo::exists(to + "/a.txt") && !QFileInfo::exists(to + "/my.folder"));
+
+        QCOMPARE(go({"a.txt"}, to, DropAction::Copy), Task::End::Good);
+        QCOMPARE(text("a.txt") + text("to/a.txt"), QString("a.txta.txt"));
+        // In its own folder: the names of Windows.
+        for (int i = 0; i < 2; ++i)
+            QCOMPARE(go({"a.txt", "b.tar.gz", "my.folder", ".hid"}, top, DropAction::Copy), Task::End::Good);
+        QCOMPARE(text("a - Copy.txt") + text("a - Copy (2).txt"), QString("a.txta.txt"));
+        QCOMPARE(text("b - Copy (2).tar.gz"), QString("b.tar.gz"));
+        QCOMPARE(text("my.folder - Copy (2)/in.txt"), QString("my.folder/in.txt"));
+        QCOMPARE(text(".hid - Copy"), QString(".hid"));
+        // The name of a link is the real name, without a mark for the screen.
+        QCOMPARE(go({turned}, to, DropAction::Link), Task::End::Good);
+        QCOMPARE(QFileInfo(to + u'/' + turned + " - Shortcut").symLinkTarget(), top + u'/' + turned);
+        QCOMPARE(go({"a.txt"}, to, DropAction::None), Task::End::Failed);
+        QCOMPARE(text("a.txt"), QString("a.txt"));
+    }
+    // The rule cannot see through a link, so the work itself must keep the files.
+    void aFolderNeverGoesIntoItself()
+    {
+        const QString top = m_home.path() + "/self";
+        QVERIFY(QDir().mkpath(top + "/A/sub"));
+        QFile f(top + "/A/keep.txt");
+        QVERIFY(f.open(QIODevice::WriteOnly) && f.write("keep") == 4);
+        f.close();
+        QVERIFY(QFile::link(top + "/A/sub", top + "/link"));
+        const DraggedFiles a({u(top + "/A")}, {u(top)});
+        QCOMPARE(m_files->dropAction(a, u(top + "/A"), {}), DropAction::None);
+        QCOMPARE(m_files->dropAction(a, u(top + "/A/sub"), Qt::ControlModifier), DropAction::None);
+        QWidget owner;
+        QTimer no; // KDE can show the error in a window
+        connect(&no, &QTimer::timeout, this, [] {
+            for (QWidget *w : QApplication::topLevelWidgets())
+                if (auto *d = qobject_cast<QDialog *>(w); d && d->isVisible())
+                    d->reject();
+        });
+        no.start(50);
+        QSignalSpy spy(m_files->transfer({u(top + "/A")}, u(top + "/link"), DropAction::Move, &owner), &Task::done);
+        QVERIFY(spy.wait(10000));
+        QVERIFY(spy[0][0].value<Task::End>() != Task::End::Good);
+        QVERIFY(QFileInfo::exists(top + "/A/keep.txt"));
+    }
+    void dragHasTheFiles()
+    {
+        const QUrl one = u(m_home.path() + "/a b\n%41"), two = u(m_home.path() + "/c");
+        auto read = [&](const QMimeData *d) { return m_files->draggedFiles(QDropEvent({}, Qt::CopyAction, d, Qt::LeftButton, {})); };
+        DraggedFiles f({one, two}, {u(m_home.path())});
+        f.rightButton = true;
+        const std::unique_ptr<QMimeData> data(KdeFiles::filesData(f));
+        DraggedFiles got = read(data.get());
+        QCOMPARE(got.urls, f.urls);
+        QCOMPARE(got.from, f.from);
+        QVERIFY(got.rightButton && !got.oneFolder);
+        QCOMPARE(m_files->draggedPlaces(QDropEvent({}, Qt::CopyAction, data.get(), Qt::LeftButton, {})), QList<QUrl>());
+        QMimeData other; // of another program
+        other.setUrls({one});
+        got = read(&other);
+        QCOMPARE(got.urls, QList<QUrl>{one});
+        QVERIFY(!got.rightButton && !got.oneFolder);
+        for (const char *bad : {"https://example.com/a.zip", "a/b.txt", "data:text/plain,x", "winlike:/this-pc"}) {
+            QMimeData d;
+            d.setUrls({one, QUrl(bad)});
+            QVERIFY2(read(&d).isEmpty(), bad);
+        }
+        const std::unique_ptr<QMimeData> place(KdeFiles::dragData({one})); // a place is no file
+        QVERIFY(read(place.get()).isEmpty());
+        // One bad name: no drag starts, and the user sees why.
+        QWidget w;
+        m_files->dragFiles(DraggedFiles({one, u(m_home.path() + "/x" + QChar(0xfffd))}, {}), QPixmap(4, 4), {}, &w);
+        const auto *b = w.findChild<QMessageBox *>();
+        QVERIFY(b && b->text().contains("not valid text"));
     }
     void linkOutlivesItsOwner()
     {

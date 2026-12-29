@@ -5,6 +5,7 @@
 // setCurrentView and closeView. The commands and the panes always use view(),
 // so they need no change.
 #pragma once
+#include "drop.h"
 #include "commands.h"
 #include "palette.h"
 #include <QUrl>
@@ -57,6 +58,8 @@ private:
     void syncView(); // the current view, or its location, is different
     void applyTheme();
     void openWindow(const QUrl &url);
+    void dropFiles(const DraggedFiles &files, const QUrl &folder, DropAction action, QPoint global);
+    void transfer(const QList<QUrl> &files, const QUrl &folder, DropAction action);
     void makeLinks(const QList<QUrl> &places, const QUrl &folder);
     // Quick access is one list for all windows. These two change it for all.
     void changePins(const QList<QUrl> &urls);
