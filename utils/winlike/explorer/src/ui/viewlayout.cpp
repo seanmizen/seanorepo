@@ -1,5 +1,6 @@
 #include "viewlayout.h"
 #include <algorithm>
+#include <limits>
 
 // docs/spec.md says which numbers are measured.
 const std::array<NamedLook, 8> NamedLooks{{
@@ -125,7 +126,7 @@ Cells::Cells(const ViewLayout &l, int files, QSize all, int bar, bool marked, co
         space = all - (l.down ? QSize(0, taken) : QSize(taken, 0));
         if (l.down) {
             perLine = qMax(1, (space.height() - l.top) / l.step.height());
-            m_starts = {ViewLayout::Left};
+            m_starts = {l.left};
             // A name that is longer than the list ends with three dots.
             const int most = qMax(80, space.width() - 2 * ViewLayout::Left);
             for (int r = 0; r < count; r += perLine)
@@ -136,7 +137,7 @@ Cells::Cells(const ViewLayout &l, int files, QSize all, int bar, bool marked, co
             continue;
         }
         const int wide = l.step.width();
-        perLine = wide ? qMax(1, (space.width() - ViewLayout::Left + wide - l.item.width()) / wide) : 1;
+        perLine = wide ? qMax(1, (space.width() - l.left + wide - l.item.width()) / wide) : 1;
         size = {space.width(), l.top + lines() * l.step.height()};
         if (l.nameLines > 1) {
             const int fits = l.nameWidth(l.item.width(), marked);
@@ -149,19 +150,77 @@ Cells::Cells(const ViewLayout &l, int files, QSize all, int bar, bool marked, co
             break;
     }
 }
+// Measured in all eight views: the header, 1 px, the files, and 3 px. In List
+// the sections are beside each other, and at least as wide as their title.
+static constexpr int SectionLeft = 14, AfterHeader = 1, AfterFiles = 3, AroundTitle = 26;
+Cells::Cells(const ViewLayout &l, const QList<Part> &parts, QSize all, int bar, bool marked, const Widths &widthOfNames)
+    : layout(l)
+    , count(0)
+{
+    layout.left = SectionLeft;
+    if (l.look.view == View::Details)
+        layout.item.setHeight(22); // each highlight covers the first line of the next row
+    ViewLayout inner = layout;
+    inner.top = (l.down ? l.top : 0) + HeaderHeight + AfterHeader;
+    inner.left = l.down ? 0 : SectionLeft;
+    for (int taken : {0, bar}) {
+        space = all - (l.down ? QSize(0, taken) : QSize(taken, 0));
+        blocks.clear();
+        count = 0;
+        int at = l.down ? SectionLeft : l.top;
+        for (const Part &p : parts) {
+            const Widths widths = [&, first = count](int a, int b) { return widthOfNames(first + a, first + b); };
+            // Down, a section has the height of the list. Else it has no end.
+            const QSize room = l.down ? space : QSize(space.width(), std::numeric_limits<int>::max() / 2);
+            Block b{count, p.count, p.open, {}, l.down ? QPoint(at, 0) : QPoint(0, at), Cells(inner, p.open ? p.count : 0, room, 0, marked, widths)};
+            const int title = p.titleWidth + AroundTitle;
+            const int size = l.down ? (p.open ? qMax(title, b.cells.size.width() - 1) : title)
+                                    : p.open ? b.cells.size.height() - b.cells.gap() + AfterFiles : HeaderHeight + AfterFiles;
+            b.header = l.down ? QRect(at, l.top, size, HeaderHeight) : QRect(0, at, space.width(), HeaderHeight);
+            at += size + (l.down ? 1 : 0);
+            count += p.count;
+            blocks.push_back(std::move(b));
+        }
+        size = l.down ? QSize(at, space.height()) : QSize(space.width(), at);
+        if (l.down ? size.width() <= space.width() : size.height() <= space.height())
+            break;
+    }
+}
+int Cells::blockOf(int row) const
+{
+    const auto it = std::upper_bound(blocks.begin(), blocks.end(), row, [](int r, const Block &b) { return r < b.first; });
+    return int(it - blocks.begin()) - 1;
+}
+int Cells::blockAt(QPoint p) const
+{
+    const auto it = std::find_if(blocks.begin(), blocks.end(), [p](const Block &b) { return b.header.contains(p); });
+    return it == blocks.end() ? -1 : int(it - blocks.begin());
+}
 int Cells::gap() const { return layout.down ? ColumnGap : layout.step.height() - layout.item.height(); }
 QRect Cells::item(int row) const
 {
+    if (!blocks.empty()) {
+        const Block &b = blocks[blockOf(row)];
+        return b.open ? b.cells.item(row - b.first).translated(b.at) : QRect();
+    }
     const int line = row / perLine, place = row % perLine;
     if (layout.down)
         return {m_starts.at(line), layout.top + place * layout.step.height(), m_starts.at(line + 1) - m_starts.at(line) - gap(), layout.item.height()};
-    const int width = layout.item.width() ? layout.item.width() : space.width() - ViewLayout::Left;
-    return {ViewLayout::Left + place * layout.step.width(), m_starts.isEmpty() ? layout.top + line * layout.step.height() : m_starts.at(line), width, layout.item.height()};
+    const int width = layout.item.width() ? layout.item.width() : space.width() - layout.left;
+    return {layout.left + place * layout.step.width(), m_starts.isEmpty() ? layout.top + line * layout.step.height() : m_starts.at(line), width, layout.item.height()};
 }
 QList<std::pair<int, int>> Cells::touched(const QRect &r) const
 {
     if (!count || r.isEmpty())
         return {};
+    if (!blocks.empty()) {
+        QList<std::pair<int, int>> all;
+        for (const Block &b : blocks)
+            if (b.open)
+                for (const auto &[from, to] : b.cells.touched(r.translated(-b.at)))
+                    all.append({b.first + from, b.first + to});
+        return all;
+    }
     // The first and the last of `n` equal parts that touch from..to.
     auto equal = [](int from, int to, int first, int step, int size, int n) {
         const int a = from - first - size + 1, b = to - first;
@@ -179,7 +238,7 @@ QList<std::pair<int, int>> Cells::touched(const QRect &r) const
     const auto [top, bottom] = layout.down ? line(r.left(), r.right()) : line(r.top(), r.bottom());
     const int wide = item(0).width();
     const auto [a, b] = layout.down ? equal(r.top(), r.bottom(), layout.top, layout.step.height(), layout.item.height(), perLine)
-                                    : equal(r.left(), r.right(), ViewLayout::Left, qMax(wide, layout.step.width()), wide, perLine);
+                                    : equal(r.left(), r.right(), layout.left, qMax(wide, layout.step.width()), wide, perLine);
     if (top > bottom || a > b)
         return {};
     if (a == 0 && b == perLine - 1) // one part, because each part costs time

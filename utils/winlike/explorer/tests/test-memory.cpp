@@ -561,6 +561,101 @@ private Q_SLOTS:
         QTRY_COMPARE(w->view()->url(), Location::quickAccess());
         QVERIFY(n->hasFocus());
     }
+    // This PC is a list as each folder, but its items belong to the system.
+    void thisPcIsAFolder()
+    {
+        m->space.insert(u("C:\\"), {1000ull << 30, 50ull << 30});
+        m->space.insert(u("D:\\"), {2000ull << 30, 703ull << 30});
+        auto w = open(Docs);
+        QTRY_COMPARE(w->view()->count(), 4);
+        w->view()->open(Location::thisPc());
+        QCOMPARE(w->view()->kind(), FolderView::Kind::ThisPc);
+        QVERIFY(m->calls.contains("refresh the disks"));
+        FileList *l = w->view()->list();
+        QCOMPARE(l->look(), Looks::Tiles);
+        QCOMPARE(w->view()->count(), 4);
+        w->resize(1086, 633);
+        shot(w.get(), "this-pc-tiles");
+        // None of these can touch Documents or a disk, by a command or by its function.
+        for (int row = 0; row < 4; ++row) {
+            l->setCurrentIndex(l->model()->index(row, 0));
+            QCOMPARE(w->view()->selectedItems().size(), 1);
+            for (const char *id : {"cut", "delete", "deletePermanently", "rename", "newFolder", "paste"})
+                QVERIFY2(!w->commands()->isEnabled(id), id);
+            for (const char *id : {"open", "copy", "properties", "selectAll", "invertSelection", "refresh", "pin"})
+                QVERIFY2(w->commands()->isEnabled(id) || (QLatin1String(id) == "pin" && w->commands()->isEnabled("unpin")), id);
+        }
+        l->selectAll();
+        m->calls.clear();
+        w->view()->remove(true);
+        w->view()->remove(false);
+        w->view()->copy(true);
+        w->view()->rename();
+        QVERIFY2(m->calls.isEmpty(), qPrintable(m->calls.join(u'\n')));
+        QVERIFY(!l->findChild<QLineEdit *>());
+        // Its menus.
+        auto texts = [&](bool onFile) {
+            QMenu menu;
+            w->fillMenu(&menu, onFile, false);
+            QStringList out;
+            for (const QAction *a : menu.actions())
+                out << (a->isSeparator() ? QString("-") : a->text());
+            return out;
+        };
+        l->setCurrentIndex(l->model()->index(3, 0));
+        const QStringList disk = texts(true);
+        for (const char *no : {"Cut", "Delete", "Rename"})
+            QVERIFY2(!disk.contains(QLatin1String(no)), no);
+        QVERIFY(disk.contains("Open") && disk.contains("Copy") && disk.contains("Properties"));
+        // The order: by its own columns.
+        QVERIFY(w->commands()->isEnabled("sortFree") && !w->commands()->isEnabled("sortDate"));
+        QVERIFY(run(w.get(), "sortFree"));
+        QVERIFY(run(w.get(), "sortDown"));
+        QCOMPARE(l->model()->index(2, 0).data().toString(), QString("Data (D:)"));
+        // The view is remembered for This PC alone.
+        QVERIFY(run(w.get(), "viewDetails"));
+        shot(w.get(), "this-pc-details");
+        w->view()->open(u(Docs));
+        QTRY_COMPARE(w->view()->url(), u(Docs));
+        QVERIFY(run(w.get(), "viewLargeIcons"));
+        auto later = open(Docs);
+        QTRY_COMPARE(later->view()->url(), u(Docs));
+        QCOMPARE(later->view()->look(), Looks::LargeIcons);
+        QVERIFY(!later->commands()->isEnabled("sortFree"));
+        later->view()->open(Location::thisPc());
+        QCOMPARE(later->view()->look(), Looks::Details);
+        QCOMPARE(later->view()->look(FolderView::Kind::QuickAccess), Looks::Tiles);
+        // Enter opens a disk, and Back comes here again with no current row.
+        l = later->view()->list();
+        l->setCurrentIndex(l->model()->index(2, 0));
+        const QUrl to = later->view()->selectedItems().first().target;
+        Q_EMIT l->activated(l->currentIndex());
+        QTRY_COMPARE(later->view()->url(), to);
+        QVERIFY(run(later.get(), "back"));
+        QTRY_COMPARE(later->view()->url(), Location::thisPc());
+        QVERIFY(later->view()->selectedItems().isEmpty());
+    }
+    void dragsFromThisPcMakeLinks()
+    {
+        auto w = open(Docs);
+        QTRY_COMPARE(w->view()->count(), 4);
+        w->view()->open(Location::thisPc());
+        FileList *l = w->view()->list();
+        l->grab();
+        const QPoint at = l->visualRect(l->model()->index(1, 0)).topLeft() + QPoint(20, 20);
+        m->calls.clear();
+        QTest::mousePress(l->viewport(), Qt::LeftButton, {}, at);
+        for (int i = 1; i < 5; ++i) {
+            QMouseEvent e(QEvent::MouseMove, at + QPoint(i * 8, 0), l->viewport()->mapToGlobal(at + QPoint(i * 8, 0)), Qt::NoButton, Qt::LeftButton, {});
+            QApplication::sendEvent(l->viewport(), &e);
+        }
+        QTest::mouseRelease(l->viewport(), Qt::LeftButton, {}, at + QPoint(32, 0));
+        QCOMPARE(m->calls.filter("drag files").size(), 0);
+        QCOMPARE(m->calls.filter("drag ").size(), 1);
+        // A drop on the empty part does nothing, and on an item it goes there.
+        QVERIFY(!sendFiles(l->viewport(), QEvent::DragMove, {l->viewport()->width() - 20, l->viewport()->height() - 20}, {u(Docs + "\\a.tar")}));
+        QVERIFY(sendFiles(l->viewport(), QEvent::DragEnter, l->visualRect(l->model()->index(0, 0)).center(), {u(Docs + "\\a.tar")}));
+    }
     void quickAccessIsAPlace()
     {
         auto w = open(Docs);
@@ -1001,7 +1096,7 @@ private Q_SLOTS:
         QCOMPARE(shown(later->view()->list()), now);
         QCOMPARE(later->view()->list()->columnWidth(FileTable::Created), 177);
         // The results of a search have their own.
-        QCOMPARE(later->view()->resultsList()->columns(), Columns::standard(true));
+        QCOMPARE(later->view()->resultsList()->columns(), Columns::standard(Columns::Set::Results));
     }
     void sortByEachColumn()
     {
@@ -1013,8 +1108,8 @@ private Q_SLOTS:
         for (ColumnState &c : all)
             c.shown = true;
         l->setColumns(all);
-        for (int n = 1; n <= FileTable::ColumnCount; ++n) {
-            const int c = n % FileTable::ColumnCount; // Name is the first order, so it comes last here
+        for (int n = 1; n <= int(all.size()); ++n) {
+            const int c = n % int(all.size()); // Name is the first order, so it comes last here
             QHeaderView *h = l->header();
             QSignalSpy spy(l, &FileList::sorted);
             QTest::mouseClick(h->viewport(), Qt::LeftButton, {}, {h->sectionViewportPosition(c) + 12, 10});
@@ -1084,9 +1179,9 @@ private Q_SLOTS:
     }
     void columnsFromBadSettings()
     {
-        QCOMPARE(Columns::fromText({}, false), Columns::standard(false));
-        const ColumnList c = Columns::fromText({"size:5:1", "none:3:1", "", "size:80:0", "name:200:0", "owner"}, false);
-        QCOMPARE(c.size(), int(FileTable::ColumnCount)); // each one time
+        QCOMPARE(Columns::fromText({}, Columns::Set::Folder), Columns::standard(Columns::Set::Folder));
+        const ColumnList c = Columns::fromText({"size:5:1", "none:3:1", "", "size:80:0", "name:200:0", "owner"}, Columns::Set::Folder);
+        QCOMPARE(c.size(), Columns::standard(Columns::Set::Folder).size()); // each one time
         QCOMPARE(c[0], (ColumnState{FileTable::Size, 30, true}));
         QCOMPARE(c[1], (ColumnState{FileTable::Name, 200, true})); // always
         QVERIFY(!c[2].shown);

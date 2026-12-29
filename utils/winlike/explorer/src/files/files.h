@@ -66,7 +66,11 @@ public:
     using QObject::QObject;
 
     // Places and paths.
-    virtual QList<Crumb> places() const = 0; // the contents of This PC that are known now. It never waits for a disk
+    // The contents of This PC that are known now, each with its section, its type
+    // and its icon. No icon: a folder. It never waits for a disk.
+    virtual QList<FileInfo> computer() const = 0;
+    virtual void refreshComputer() {} // asks the disks for their space again. placesChanged() tells the answer
+    QList<Crumb> places() const; // those of them that the user can open now
     virtual QList<QUrl> defaultPins() const = 0; // Quick access, before the user changes it
     QList<Crumb> crumbs(const QUrl &url) const; // from This PC or Network, down to the place. Never empty
     QString toText(const QUrl &url) const; // the path, as the user writes it

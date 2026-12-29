@@ -27,7 +27,17 @@ public:
     // - A personal folder that did not answer is there, because we know its name.
     // - A drive that did not answer is not there.
     static constexpr int FirstWait = 15; // ms
+    enum class Kind { Folder, Disk, NetworkDisk };
+    struct Item {
+        QString path;
+        Crumb crumb;
+        Kind kind;
+        quint64 total = 0, free = 0; // 0: not known yet
+        bool operator==(const Item &) const = default;
+    };
+    QList<Item> items();
     QList<Crumb> all();
+    void askSpace(); // again, of each disk. A disk that still owes an answer gets no second question
     void readMounts(); // the computer tells us about each change, so only the tests need it
 
     // Does this folder come from a network disk? learn() finds where the links in
@@ -46,20 +56,24 @@ private:
         QString path, name;
         QByteArray mount; // its line in the list of mounts. Empty: a personal folder
         State state = State::Asked;
+        bool asking = false;
+        quint64 total = 0, free = 0;
+        bool isDisk() const { return !mount.isEmpty() || path == QLatin1String("/"); }
     };
     struct Answer {
         QString path, name;
         QByteArray mount;
         bool yes = false;
+        quint64 total = 0, free = 0;
         bool link = false; // the answer for learn()
         QString goesTo;
     };
     struct Link; // what the threads and this object share
     void start();
-    void ask(const Place &p);
+    void ask(Place &p);
     void take(); // the answers that are here
     void use(const QList<Answer> &answers);
-    QList<Crumb> known() const;
+    QList<Item> known() const;
     void tellIfChanged();
 
     QString m_mounts;
@@ -67,7 +81,7 @@ private:
     QHash<QString, QByteArray> m_types; // of the file system, by mount point
     QHash<QString, QString> m_goesTo;
     QSet<QString> m_learning; // one thread for each folder at most
-    QList<Crumb> m_told;
+    QList<Item> m_told;
     bool m_started = false;
     std::shared_ptr<Link> m_link;
 };

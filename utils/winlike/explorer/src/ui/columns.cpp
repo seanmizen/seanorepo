@@ -23,6 +23,8 @@ const Known All[] = {
     {FileTable::FolderPath, "folderPath", "Folder path", 240},
     {FileTable::LinkTarget, "linkTarget", "Link target", 240},
     {FileTable::Owner, "owner", "Owner", 120},
+    {FileTable::TotalSize, "totalSize", "Total Size", 128},
+    {FileTable::FreeSpace, "freeSpace", "Free Space", 128},
 };
 constexpr int ResultsNameWidth = 161, MinWidth = 30, MaxWidth = 9999;
 const Known &known(int column)
@@ -41,16 +43,21 @@ int Columns::fromId(const QString &id)
             return k.column;
     return -1;
 }
-bool Columns::startsWithLargest(int c) { return c == FileTable::Modified || c == FileTable::Size || c == FileTable::Created || c == FileTable::Accessed; }
+bool Columns::startsWithLargest(int c) { return c == FileTable::Modified || c == FileTable::Size || c == FileTable::Created || c == FileTable::Accessed || c == FileTable::TotalSize || c == FileTable::FreeSpace; }
 static ColumnList shownFirst(ColumnList c)
 {
     std::stable_partition(c.begin(), c.end(), [](const ColumnState &s) { return s.shown; });
     return c;
 }
-ColumnList Columns::standard(bool results)
+ColumnList Columns::standard(Set set)
 {
+    if (set == Set::ThisPc) // the only place with disks
+        return {{FileTable::Name, 160, true}, {FileTable::Type, 200, true}, {FileTable::TotalSize, 128, true}, {FileTable::FreeSpace, 128, true}};
+    const bool results = set == Set::Results;
     ColumnList out;
     for (const Known &k : All) {
+        if (k.column == FileTable::TotalSize || k.column == FileTable::FreeSpace)
+            continue;
         const bool usual = k.column <= FileTable::Type; // Name, Size, Modified, Type
         out.append({k.column, results && k.column == FileTable::Name ? ResultsNameWidth : k.width, usual || (results && k.column == FileTable::Folder)});
     }
@@ -63,9 +70,9 @@ QStringList Columns::toText(const ColumnList &columns)
         out.append(QStringLiteral("%1:%2:%3").arg(id(c.column)).arg(c.width).arg(c.shown ? 1 : 0));
     return out;
 }
-ColumnList Columns::fromText(const QStringList &text, bool results)
+ColumnList Columns::fromText(const QStringList &text, Set set)
 {
-    ColumnList rest = standard(results), out;
+    ColumnList rest = standard(set), out;
     if (text.isEmpty())
         return rest;
     for (const QString &t : text) {

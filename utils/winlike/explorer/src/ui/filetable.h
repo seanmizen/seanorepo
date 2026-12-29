@@ -21,7 +21,7 @@ class FileTable : public QAbstractTableModel
     Q_OBJECT
 public:
     // The first four are the standard ones. columns.h has the names and the order.
-    enum Column { Name, Size, Modified, Type, Folder, FolderPath, Created, Accessed, Attributes, Extension, LinkTarget, Owner, ColumnCount };
+    enum Column { Name, Size, Modified, Type, Folder, FolderPath, Created, Accessed, Attributes, Extension, LinkTarget, Owner, TotalSize, FreeSpace, ColumnCount };
     enum Role { FileRole = Qt::UserRole + 100 }; // a FileInfo, without the type and the icon
     static constexpr int Together = 100; // ms. New files show at most this often, all together
     // The results of a search can hold a folder and the files in it.
@@ -38,9 +38,13 @@ public:
     bool isSearch() const { return m_isSearch; }
     bool showsHidden() const { return m_hidden; }
     void setShowsHidden(bool on);
+    // The sections that have a file to show, from the top. Empty in a normal folder.
+    struct Part { std::shared_ptr<const Section> section; int first, count; };
+    QList<Part> sections() const;
     QStringList names(); // of all files, the hidden ones too
 
     void clear();
+    void set(const QList<FileInfo> &files); // all of them. A row that stays keeps its selection
     void add(const QList<FileInfo> &files); // the first ones now, more of them soon
     void flush(); // shows all that add() keeps
     void remove(const QList<QUrl> &urls); // and, in the results, all that is in them

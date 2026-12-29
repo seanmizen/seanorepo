@@ -14,7 +14,34 @@
 using Location::normal;
 static QUrl local(const QString &path) { return QUrl::fromLocalFile(path); }
 
-QList<Crumb> KdeFiles::places() const { return m_places->all(); }
+// The sections of This PC, in one table.
+QList<FileInfo> KdeFiles::computer() const
+{
+    struct Look { std::shared_ptr<const Section> section; QString type, icon; };
+    auto make = [](const char *id, const char *title, int order) { return std::make_shared<const Section>(Section{QString::fromLatin1(id), QString::fromLatin1(title), order}); };
+    static const QHash<Places::Kind, Look> looks{
+        {Places::Kind::Folder, {make("folders", "Folders", 1), QStringLiteral("System Folder"), {}}},
+        {Places::Kind::Disk, {make("disks", "Devices and drives", 2), QStringLiteral("Local Disk"), QStringLiteral("drive-harddisk")}},
+        {Places::Kind::NetworkDisk, {make("network", "Network locations", 3), QStringLiteral("Network Drive"), QStringLiteral("folder-remote")}},
+    };
+    QList<FileInfo> out;
+    for (const Places::Item &i : m_places->items()) {
+        const Look &look = *looks.constFind(i.kind);
+        FileInfo f;
+        f.url = f.target = i.crumb.url;
+        f.name = i.crumb.name;
+        f.label = Location::shownName(f.name);
+        f.folder = f.place = true;
+        f.section = look.section;
+        f.type = look.type;
+        f.icon = look.icon.isEmpty() ? QIcon() : QIcon::fromTheme(look.icon);
+        f.total = i.total;
+        f.free = i.free;
+        out.append(f);
+    }
+    return out;
+}
+void KdeFiles::refreshComputer() { m_places->askSpace(); }
 QList<QUrl> KdeFiles::defaultPins() const
 {
     QList<QUrl> pins;

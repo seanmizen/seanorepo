@@ -44,7 +44,9 @@ public:
     QPixmap dragPicture; // of the last drag
     QPoint dragHotSpot;
 
-    QList<Crumb> places() const override;
+    QList<FileInfo> computer() const override;
+    void refreshComputer() override { calls << QStringLiteral("refresh the disks"); }
+    QHash<QUrl, std::pair<quint64, quint64>> space; // of a disk: all, and free
     QList<QUrl> defaultPins() const override;
     QString shownPath(const QUrl &url) const override { return Location::shownName(toText(url)); }
     QUrl parentOf(const QUrl &url) const override;

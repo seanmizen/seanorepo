@@ -3,14 +3,14 @@
 // the space, and all places in it count from the start of the list, before it
 // scrolls.
 //
-// Section headers come here later: they move the first file of each section, and
-// all other code asks this file for the places.
+// A list can have sections. Each one is a small Cells of its own at its place.
 #pragma once
 #include <QList>
 #include <QRect>
 #include <QString>
 #include <array>
 #include <functional>
+#include <vector>
 
 enum class View { Content, Tiles, Details, List, SmallIcons, Icons };
 
@@ -52,6 +52,7 @@ struct ViewLayout {
     bool centred = false; // the name is below the picture
     int markedAt = -1;    // where a name with a match starts. -1: in the centre
     int top = 6;          // of the first highlight
+    int left = Left;
 
     static constexpr int Left = 15, NameLine = 15;
     static ViewLayout of(Look look);
@@ -68,12 +69,20 @@ struct Cells {
     // have a match.
     using Widths = std::function<int(int first, int end)>;
     Cells(const ViewLayout &layout, int count, QSize all, int bar, bool marked = false, const Widths &widthOfNames = {});
+    // The same with sections, which have all files together.
+    struct Part { int count; bool open; int titleWidth; };
+    Cells(const ViewLayout &layout, const QList<Part> &parts, QSize all, int bar, bool marked = false, const Widths &widthOfNames = {});
+    static constexpr int HeaderHeight = 27;
+    struct Block; // a section
+    std::vector<Block> blocks; // empty: no sections
+    int blockOf(int row) const;
+    int blockAt(QPoint p) const; // whose header is here. -1: none
     ViewLayout layout;
     int count;
     int perLine = 1; // a line is a row, or a column if the files go down
     QSize size;      // of all files
     QSize space;     // without the scroll bars that show
-    QRect item(int row) const; // for a name of one line
+    QRect item(int row) const; // for a name of one line. Empty in a closed section
     // The files that a rectangle touches, from the first to the last one of each
     // group of rows that follow each other.
     QList<std::pair<int, int>> touched(const QRect &r) const;
@@ -84,4 +93,11 @@ private:
     // Where each line starts, and the end of the last one. Empty: all lines have
     // the same size.
     QList<int> m_starts;
+};
+struct Cells::Block {
+    int first, count;
+    bool open;
+    QRect header;
+    QPoint at; // of its cells
+    Cells cells;
 };

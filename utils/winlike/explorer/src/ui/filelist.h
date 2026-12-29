@@ -5,9 +5,11 @@
 #pragma once
 #include "columns.h"
 #include "palette.h"
+#include "filetable.h"
 #include "viewlayout.h"
 #include <QHeaderView>
 #include <QStyledItemDelegate>
+#include <QSet>
 #include <QTreeView>
 #include <QBasicTimer>
 #include <QElapsedTimer>
@@ -88,6 +90,17 @@ public:
     QModelIndex firstVisible() const;
     void scrollSoThat(const QModelIndex &i, QPoint isAt);
     bool isOnFile(QPoint p) const;
+    // The headers of the sections. A chosen one has all its files selected, and
+    // the keys work on it. -1: none.
+    int sectionAt(QPoint p) const;
+    QRect sectionRect(int section) const;
+    int chosenSection() const;
+    void chooseSection(int section);
+    bool isOpen(int section) const;
+    void setOpen(int section, bool open);
+    void selectNothing(); // and no current row
+    void invertSelection();
+    void selectAll() override; // not the files in a closed section, because the user cannot see them
     QRect selectionBox() const; // in the viewport. Empty: the user draws none
 
     void setModel(QAbstractItemModel *model) override;
@@ -122,6 +135,7 @@ protected:
     void keyPressEvent(QKeyEvent *e) override;
     void leaveEvent(QEvent *e) override;
     void timerEvent(QTimerEvent *e) override;
+    void selectionChanged(const QItemSelection &on, const QItemSelection &off) override;
     void rowsInserted(const QModelIndex &parent, int first, int last) override;
 
 private:
@@ -130,6 +144,18 @@ private:
     FileDelegate *m_delegate;
     void applyColumns();
     bool isTable() const { return look().view == View::Details; }
+    const QList<FileTable::Part> &sections() const;
+    bool isPlain() const { return isTable() && sections().isEmpty(); } // QTreeView knows the places. Else Cells does
+    void paintSection(QPainter *p, int section) const;
+    void paintCells(QPainter *p, const QModelIndex &i, int y) const;
+    bool keyInSections(QKeyEvent *e);
+    int moveInSections(CursorAction action) const;
+    QItemSelection visible(int first, int last) const; // these files, without the closed sections
+    mutable std::optional<QList<FileTable::Part>> m_sections;
+    QSet<QString> m_closed; // the ids
+    QString m_chosen;
+    bool m_choosing = false;
+    int m_hotSection = -1;
     Cells cells() const;
     void forgetPlaces();
     int widthOfNames(int first, int end) const;

@@ -8,7 +8,6 @@
 #include "memoryfiles.h"
 #include "navpane.h"
 #include "statusbar.h"
-#include <QListWidget>
 #include <QMenu>
 #include <QScrollBar>
 #include <QSettings>
@@ -162,21 +161,24 @@ private Q_SLOTS:
         w.show();
         FolderView *v = w.view();
         QCOMPARE(v->count(), 2);
-        auto *list = qobject_cast<QListWidget *>(v->focusProxy());
-        QVERIFY(list);
-        list->setCurrentRow(1);
+        FileList *list = v->list();
+        QCOMPARE(v->focusProxy(), list);
+        list->setCurrentIndex(list->model()->index(0, 0)); // Data (D:) is after Desktop, in its own section
+        list->setCurrentIndex(list->model()->index(1, 0));
+        QCOMPARE(v->selectedItems().first().name, QString("Data (D:)"));
         const QString status = w.statusText();
         QVERIFY(status.contains('2'));
         m.setPlaces(all);
         QCOMPARE(v->count(), 4);
-        QCOMPARE(list->currentRow(), 3);
-        QVERIFY(list->item(3)->isSelected());
+        QCOMPARE(v->selectedItems().size(), 1);
+        QCOMPARE(v->selectedItems().first().name, QString("Data (D:)"));
+        QCOMPARE(list->currentIndex().row(), 2);
         QVERIFY(w.statusText().contains('4'));
         // A place that the user did not select stays so.
         list->clearSelection();
         m.setPlaces({all[0], all[3]});
-        QCOMPARE(list->currentRow(), 1);
-        QVERIFY(list->selectedItems().isEmpty());
+        QCOMPARE(list->currentIndex().row(), 1);
+        QVERIFY(v->selectedItems().isEmpty());
         // The address of an open folder uses the new place.
         v->open(u("D:\\x"));
         QTRY_COMPARE(v->url(), u("D:\\x"));

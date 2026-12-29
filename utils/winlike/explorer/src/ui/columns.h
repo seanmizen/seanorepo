@@ -21,10 +21,11 @@ using ColumnList = QList<ColumnState>; // each column one time, in the order on 
 namespace Columns {
 QString name(int column);
 bool startsWithLargest(int column); // the first click sorts from high to low
-ColumnList standard(bool results);
+enum class Set { Folder, Results, ThisPc };
+ColumnList standard(Set set);
 // For the settings: "name:273:1". Text that is not valid has no effect.
 QStringList toText(const ColumnList &columns);
-ColumnList fromText(const QStringList &text, bool results);
+ColumnList fromText(const QStringList &text, Set set);
 QString id(int column); // it goes in settings files, so it never changes
 int fromId(const QString &id); // -1: there is none
 }

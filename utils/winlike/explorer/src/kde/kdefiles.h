@@ -12,7 +12,8 @@ class KdeFiles : public Files
 public:
     explicit KdeFiles(QObject *parent = nullptr);
 
-    QList<Crumb> places() const override;
+    QList<FileInfo> computer() const override;
+    void refreshComputer() override;
     QList<QUrl> defaultPins() const override;
     QString shownPath(const QUrl &url) const override;
     QUrl parentOf(const QUrl &url) const override;

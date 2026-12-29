@@ -28,8 +28,19 @@
 #include <QWindow>
 
 static const QString PinsKey = QStringLiteral("pinned"), SortKey = QStringLiteral("sort"), TitleBarKey = QStringLiteral("titleBar");
-static QString columnsKey(bool results) { return results ? QStringLiteral("resultsColumns") : QStringLiteral("columns"); }
-static const std::pair<FolderView::Kind, QString> LookKeys[] = {{FolderView::Kind::Folder, QStringLiteral("view")}, {FolderView::Kind::Results, QStringLiteral("resultsView")}};
+// What we remember for each kind of place.
+using Kind = FolderView::Kind;
+struct KindKeys { QString look, columns; Columns::Set set; };
+static KindKeys keysOf(Kind kind)
+{
+    switch (kind) {
+    case Kind::Results: return {QStringLiteral("resultsView"), QStringLiteral("resultsColumns"), Columns::Set::Results};
+    case Kind::ThisPc: return {QStringLiteral("thisPcView"), QStringLiteral("thisPcColumns"), Columns::Set::ThisPc};
+    case Kind::QuickAccess: return {QStringLiteral("quickAccessView"), QStringLiteral("quickAccessColumns"), Columns::Set::Folder};
+    case Kind::Folder: break;
+    }
+    return {QStringLiteral("view"), QStringLiteral("columns"), Columns::Set::Folder};
+}
 static QSettings settings() { return QSettings(QStringLiteral("sexplorer"), QStringLiteral("sexplorer")); }
 
 MainWindow::MainWindow(Files *files, Theme theme)
@@ -139,22 +150,22 @@ int MainWindow::addView(const QUrl &url)
     connect(v, &FolderView::filesDropped, this, &MainWindow::dropFiles);
     v->setPinned(m_pins);
     const QStringList sort = settings().value(SortKey).toString().split(QLatin1Char(':'));
-    for (FileList *l : {v->folderList(), v->resultsList()}) {
-        const bool results = l == v->resultsList();
-        l->setColumns(Columns::fromText(settings().value(columnsKey(results)).toStringList(), results));
-        connect(l, &FileList::columnsChanged, this, [this, l, results] {
-            settings().setValue(columnsKey(results), Columns::toText(l->columns()));
+    for (Kind kind : FolderView::Kinds) {
+        FileList *l = v->list(kind);
+        const KindKeys keys = keysOf(kind);
+        v->setLook(kind, Look::fromText(settings().value(keys.look).toString(), v->look(kind)));
+        l->setColumns(Columns::fromText(settings().value(keys.columns).toStringList(), keys.set));
+        connect(l, &FileList::columnsChanged, this, [this, l, kind, key = keys.columns] {
+            settings().setValue(key, Columns::toText(l->columns()));
             for (FolderView *other : m_views)
-                if (FileList *o = results ? other->resultsList() : other->folderList(); o != l)
+                if (FileList *o = other->list(kind); o != l)
                     o->setColumns(l->columns());
         });
         connect(l, &FileList::sorted, this, &MainWindow::saveSort);
         connect(l, &FileList::zoomed, this, [this, l](int steps) { chooseLook(l->look().zoomed(steps)); });
     }
     if (const int c = Columns::fromId(sort.first()); c >= 0)
-        v->folderList()->sortByColumn(c, sort.last() == QLatin1String("down") ? Qt::DescendingOrder : Qt::AscendingOrder);
-    for (const auto &[kind, key] : LookKeys)
-        v->setLook(kind, Look::fromText(settings().value(key).toString(), v->look(kind)));
+        v->list(Kind::Folder)->sortByColumn(c, sort.last() == QLatin1String("down") ? Qt::DescendingOrder : Qt::AscendingOrder);
     connect(v, &FolderView::menuRequested, this, &MainWindow::showMenu);
     v->setShowsHidden(settings().value(QStringLiteral("hidden"), false).toBool());
     v->setShowsExtensions(settings().value(QStringLiteral("extensions"), true).toBool());
@@ -205,6 +216,13 @@ void MainWindow::addCommands()
     auto some = [this] { return view() && !view()->selectedItems().isEmpty(); };
     auto one = [this] { return view() && view()->selectedItems().size() == 1; };
     auto real = [this] { return view() && !view()->url().isEmpty() && !Location::isVirtual(view()->url()); };
+    // This PC and Quick access show their items as a folder does, but the items stay.
+    auto listed = [this] { return view() && !view()->url().isEmpty() && view()->url() != Location::network(); };
+    auto free = [this, some] { return some() && !view()->selectedItems().first().place; };
+    auto has = [this, listed](int column) {
+        const ColumnList all = listed() ? view()->list()->columns() : ColumnList();
+        return std::any_of(all.begin(), all.end(), [column](const ColumnState &c) { return c.column == column; });
+    };
     auto add = [this](const char *id, const char *text, QList<QKeySequence> keys, std::function<void()> run,
                       std::function<bool()> enabled = [] { return true; }, std::function<bool()> checked = {}, const char *group = "") {
         m_commands->add({QString::fromLatin1(id), QString::fromUtf8(text), keys, run, enabled, checked, QString::fromLatin1(group)});
@@ -216,9 +234,9 @@ void MainWindow::addCommands()
     add("forward", "Forward", {Qt::ALT | Qt::Key_Right}, [this] { view()->goToStep(view()->stepIndex() + 1); },
         [this] { return view() && view()->stepIndex() + 1 < view()->steps().size(); });
     add("up", "Up", {Qt::ALT | Qt::Key_Up}, [this] { view()->up(); }, [this] { return view() && view()->canGoUp(); });
-    add("refresh", "Refresh", {Qt::Key_F5, Qt::CTRL | Qt::Key_R}, [this] { view()->reload(); }, real);
+    add("refresh", "Refresh", {Qt::Key_F5, Qt::CTRL | Qt::Key_R}, [this] { view()->reload(); }, listed);
     add("open", "Open", {}, [this] { view()->openSelected(); }, some);
-    add("cut", "Cut", {Qt::CTRL | Qt::Key_X}, [this] { view()->copy(true); }, some);
+    add("cut", "Cut", {Qt::CTRL | Qt::Key_X}, [this] { view()->copy(true); }, free);
     add("copy", "Copy", {Qt::CTRL | Qt::Key_C}, [this] { view()->copy(false); }, some);
     add("copyPath", "Copy path", {Qt::CTRL | Qt::SHIFT | Qt::Key_C},
         [this] {
@@ -231,14 +249,14 @@ void MainWindow::addCommands()
     add("paste", "Paste", {Qt::CTRL | Qt::Key_V}, [this] { view()->paste(); }, [this, real] { return real() && !view()->isSearch() && m_files->clipboardHasFiles(); });
     add("undo", "Undo", {Qt::CTRL | Qt::Key_Z}, [this] { m_files->undo(); },
         [this] { return m_files->canUndo(); });
-    add("delete", "Delete", {Qt::Key_Delete, Qt::CTRL | Qt::Key_D}, [this] { view()->remove(false); }, some);
-    add("deletePermanently", "Permanently delete", {Qt::SHIFT | Qt::Key_Delete}, [this] { view()->remove(true); }, some);
-    add("rename", "Rename", {Qt::Key_F2}, [this] { view()->rename(); }, one);
+    add("delete", "Delete", {Qt::Key_Delete, Qt::CTRL | Qt::Key_D}, [this] { view()->remove(false); }, free);
+    add("deletePermanently", "Permanently delete", {Qt::SHIFT | Qt::Key_Delete}, [this] { view()->remove(true); }, free);
+    add("rename", "Rename", {Qt::Key_F2}, [this] { view()->rename(); }, [one, free] { return one() && free(); });
     add("newFolder", "New folder", {Qt::CTRL | Qt::SHIFT | Qt::Key_N}, [this] { view()->newFolder(); }, [this, real] { return real() && !view()->isSearch(); });
-    add("properties", "Properties", {Qt::ALT | Qt::Key_Return}, [this] { view()->properties(); }, real);
-    add("selectAll", "Select all", {Qt::CTRL | Qt::Key_A}, [this] { view()->selectAll(); }, real);
+    add("properties", "Properties", {Qt::ALT | Qt::Key_Return}, [this] { view()->properties(); }, [real, some] { return real() || some(); });
+    add("selectAll", "Select all", {Qt::CTRL | Qt::Key_A}, [this] { view()->selectAll(); }, listed);
     add("selectNone", "Select none", {}, [this] { view()->selectNone(); }, some);
-    add("invertSelection", "Invert selection", {}, [this] { view()->invertSelection(); }, real);
+    add("invertSelection", "Invert selection", {}, [this] { view()->invertSelection(); }, listed);
     add("extensions", "File name extensions", {},
         [this] {
             const bool on = !view()->showsExtensions();
@@ -258,16 +276,17 @@ void MainWindow::addCommands()
         },
         [] { return true; }, [this] { return view()->showsHidden(); });
     for (auto [id, text, column] : {std::tuple{"sortName", "Name", int(FileTable::Name)}, {"sortDate", "Date modified", int(FileTable::Modified)},
-                                    {"sortType", "Type", int(FileTable::Type)}, {"sortSize", "Size", int(FileTable::Size)}})
-        add(id, text, {}, [this, column = column] { sortBy(column, view()->list()->header()->sortIndicatorOrder()); }, real,
+                                    {"sortType", "Type", int(FileTable::Type)}, {"sortSize", "Size", int(FileTable::Size)},
+                                    {"sortTotal", "Total size", int(FileTable::TotalSize)}, {"sortFree", "Free space", int(FileTable::FreeSpace)}})
+        add(id, text, {}, [this, column = column] { sortBy(column, view()->list()->header()->sortIndicatorOrder()); }, [has, column = column] { return has(column); },
             [this, column = column] { return view()->list()->header()->sortIndicatorSection() == column; }, "Sort by");
     for (auto [id, text, order] : {std::tuple{"sortUp", "Ascending", Qt::AscendingOrder}, {"sortDown", "Descending", Qt::DescendingOrder}})
-        add(id, text, {}, [this, order = order] { sortBy(view()->list()->header()->sortIndicatorSection(), order); }, real,
+        add(id, text, {}, [this, order = order] { sortBy(view()->list()->header()->sortIndicatorSection(), order); }, listed,
             [this, order = order] { return view()->list()->header()->sortIndicatorOrder() == order; }, "Sort by");
     for (int key = Qt::Key_1; const NamedLook &n : NamedLooks)
-        add(qPrintable(n.command()), n.title, {Qt::CTRL | Qt::SHIFT | Qt::Key(key++)}, [this, l = n.look] { chooseLook(l); }, real,
+        add(qPrintable(n.command()), n.title, {Qt::CTRL | Qt::SHIFT | Qt::Key(key++)}, [this, l = n.look] { chooseLook(l); }, listed,
             [this, l = n.look] { return view()->look() == l; }, "View");
-    auto details = [this, real] { return real() && view()->look() == Looks::Details; };
+    auto details = [this, listed] { return listed() && view()->look() == Looks::Details; };
     add("fitColumns", "Size all columns to fit", {}, [this] { view()->list()->fitAllColumns(); }, details);
     add("chooseColumns", "Choose columns...", {}, [this] { view()->list()->chooseColumns(); }, details);
     auto folder = [this, one] { return one() && view()->selectedItems().first().folder; };
@@ -408,17 +427,15 @@ void MainWindow::showOptions()
 // Of this kind of place, now and later.
 void MainWindow::chooseLook(Look look)
 {
-    const FolderView::Kind kind = view()->kind();
-    for (const auto &[k, key] : LookKeys)
-        if (k == kind)
-            settings().setValue(key, look.toText());
+    const Kind kind = view()->kind();
+    settings().setValue(keysOf(kind).look, look.toText());
     for (FolderView *v : m_views)
         v->setLook(kind, look);
     Q_EMIT m_commands->changed();
 }
 void MainWindow::saveSort()
 {
-    if (view()->isSearch()) // the results have their own order
+    if (view()->kind() != Kind::Folder) // the others start with their own order
         return;
     const QHeaderView *h = view()->list()->header();
     settings().setValue(SortKey, QStringLiteral("%1:%2").arg(Columns::id(h->sortIndicatorSection()), h->sortIndicatorOrder() == Qt::DescendingOrder ? QStringLiteral("down") : QStringLiteral("up")));
@@ -462,17 +479,22 @@ void MainWindow::fillMenu(QMenu *menu, bool onFile, bool more)
         }
         if (view()->isSearch())
             put("openFileLocation");
+        const bool place = !items.isEmpty() && items.first().place;
         if (!items.isEmpty() && !items.first().folder)
             menu->addActions(m_files->openWithEntries(items, this, menu));
-        menu->addActions(m_files->otherEntries(items, this, menu)); // Compress, Extract, ...
+        if (!place)
+            menu->addActions(m_files->otherEntries(items, this, menu)); // Compress, Extract, ...
         menu->addSeparator();
-        put("cut");
+        if (!place)
+            put("cut");
         put("copy");
         if (more) // Windows shows it with Shift only
             put("copyPath");
         menu->addSeparator();
-        put("delete");
-        put("rename");
+        if (!place) {
+            put("delete");
+            put("rename");
+        }
     } else {
         QMenu *show = menu->addMenu(QStringLiteral("View"));
         // One of a group is on, so they have the round mark.
@@ -489,7 +511,11 @@ void MainWindow::fillMenu(QMenu *menu, bool onFile, bool more)
         putIn(show, QStringLiteral("extensions"));
         putIn(show, QStringLiteral("hidden"));
         QMenu *sort = menu->addMenu(QStringLiteral("Sort by"));
-        choice(sort, {QStringLiteral("sortName"), QStringLiteral("sortDate"), QStringLiteral("sortType"), QStringLiteral("sortSize")});
+        QStringList orders;
+        for (const char *id : {"sortName", "sortDate", "sortType", "sortSize", "sortTotal", "sortFree"})
+            if (m_commands->isEnabled(QString::fromLatin1(id)))
+                orders.append(QString::fromLatin1(id));
+        choice(sort, orders);
         sort->addSeparator();
         choice(sort, {QStringLiteral("sortUp"), QStringLiteral("sortDown")});
         put("refresh");
