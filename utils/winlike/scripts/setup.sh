@@ -148,6 +148,12 @@ for kind in text/plain text/markdown text/csv text/css text/x-log text/x-python 
     text/x-go text/rust application/json application/xml application/yaml application/toml application/javascript application/x-shellscript; do
     setting mimeapps.list "Default Applications" "$kind" featherpad.desktop
 done
+# Konqueror can open web pages too, and KDE takes one of the two if nobody says
+# which. Only for a user without a choice: a later choice stays.
+for kind in x-scheme-handler/http x-scheme-handler/https text/html application/xhtml+xml; do
+    [ -n "$(kreadconfig6 --file mimeapps.list --group "Default Applications" --key "$kind")" ] ||
+        setting mimeapps.list "Default Applications" "$kind" firefox-esr.desktop
+done
 # "Open in Terminal" uses this. Its own process, so that it opens in the folder.
 setting kdeglobals General TerminalApplication "ghostty --gtk-single-instance=false"
 setting kdeglobals General TerminalService com.mitchellh.ghostty.desktop
