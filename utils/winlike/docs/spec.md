@@ -1,0 +1,133 @@
+# Measured spec: Windows 10 Explorer
+
+These numbers come from a real Windows 10 (22H2, 100% scaling), measured with
+[`measure/capture-explorer.ps1`](../measure/capture-explorer.ps1). The captures
+are not in this repository, because they contain Microsoft artwork.
+
+**The rule:** geometry and colours match exactly. Text does not: Segoe UI is
+not free, and Linux draws letters differently.
+
+All sizes are in pixels. `x` and `y` start at the top left of the window.
+
+## Window (1086 x 633)
+
+| Part | y | Height | Dark | Light |
+|---|---|---|---|---|
+| Window border (all edges) | 0 | 1 | `#333739` | not visible on white |
+| Title bar | 1 | 30 | `#000000` | `#ffffff` |
+| Ribbon tabs | 31 | 23 | `#000000` | `#ffffff` |
+| Line | 54 | 1 | `#2b2b2b` | `#dadbdc` |
+| Ribbon | 55 | 91 | `#202020` | `#f5f6f7` |
+| Line | 146 | 1 | `#2b2b2b` | `#dadbdc` |
+| Address row | 147 | 35 | `#191919` | `#ffffff` |
+| File list | 182 | 427 | `#202020` | `#ffffff` |
+| Status bar | 609 | 23 | `#333333` | `#ffffff` |
+
+The window border is partly transparent, so its colour depends on what is
+behind the window. The dark value is one sample.
+
+## Title bar
+
+| Part | Value |
+|---|---|
+| Caption buttons (width x height) | 46 or 47 x 30 |
+| Maximise button, hover | dark `#1a1a1a`, light `#e5e5e5` |
+| Close button, hover | `#e81123` |
+| Folder icon | x 11, 16 x 16 |
+| Quick access separator | dark: `#4f4f4f` `#181818` `#4f4f4f` (3 px), light: `#a5a5a5` (1 px) |
+| Separators at x | 31 and 101 |
+| Title text | x 110 |
+
+Explorer draws the separators, not the window manager. Thus our Explorer must
+draw its own title bar.
+
+## Address row
+
+| Part | x | y | Size |
+|---|---|---|---|
+| Back, Forward, Recent | 5 | 149 | 77 x 30 |
+| Up | 82 | 152 | 24 x 29 |
+| Address bar, with border | 107 | 153 | 688 x 22 |
+| Search box, with border | 807 | 153 | 266 x 22 |
+| Space between them (drag to resize) | 795 | | 12 |
+
+### Address bar: sizes
+
+`x` starts at the left border of the bar.
+
+| Part | Value |
+|---|---|
+| Folder icon | x 5, y 3, 16 x 16 |
+| First chevron | x 21, 14 wide |
+| Name | 5 px, the text, 4 px |
+| Chevron | 14 wide, symbol 5 x 7 |
+| History button | 17 wide, symbol 10 x 7 |
+| Refresh button | 20 wide |
+| Text state | text at x 25 |
+
+### Address bar: colours
+
+| Part | Dark | Light |
+|---|---|---|
+| Border | `#535353` | `#d9d9d9` |
+| Background | `#191919` | `#ffffff` |
+| Symbols | `#808080` | `#808080` |
+| Hover, fill and edge | `#434343` `#212121` | `#e5f3ff` `#cce8ff` |
+| Pressed or menu open, fill and edge | `#212121` `#131313` | `#cce8ff` `#99d1ff` |
+| Text state, frame | `#535353` | `#0078d7` |
+| Text state, history button | `#212121` | `#ffffff` |
+| Selected text | `#0078d7` | `#0078d7` |
+
+### Address bar: behaviour
+
+| Action | Result | Seen on Windows |
+|---|---|---|
+| Point at a name or its chevron | Both light together | Yes |
+| Press a name | The text moves 1 px right and 1 px down | Yes |
+| Click a chevron | The symbol points down, and the menu opens | Yes |
+| Click the empty space | Text state, all selected | Yes |
+| Ctrl+L, Alt+D | Text state, all selected | Yes |
+| F4 | Text state, cursor at the end, history list open | Yes |
+| Esc in the text state | One Esc shows the folders again | Yes |
+| Ctrl+E, Ctrl+F, F3 | The search box gets the focus | Yes |
+| The last folder has no subfolders | It has no chevron | From Sean |
+| The path is too long | The first chevron changes to an overflow menu | From memory |
+
+### Folder menu
+
+The menu is light in dark mode too. We copy that.
+
+| Part | Value |
+|---|---|
+| Position | 19 px left of the chevron, on the bottom border of the bar |
+| Border | `#646464`, 1 px |
+| Background | `#f2f2f2`, and `#f0f0f0` for the left 32 px |
+| Row | 21 high, first row at y 3 |
+| Icon | x 11, 16 x 16 |
+| Text | x 39. The folder in the current path is bold |
+| Shadow | 5 px, right and bottom |
+| Row, hover | `#c3def5`, and `#c1dcf3` on the left part. It starts at x 3 and stops 5 px before the right edge |
+
+## File list
+
+| Part | Value |
+|---|---|
+| Header | 25 high, column lines dark `#636363`, light `#e5e5e5` |
+| Row | 22 high, with 21 between rows |
+| First row | y 213 |
+| Icon | x 245, 16 x 16 |
+| Row, hover, dark | `#4d4d4d`, no edge |
+| Row, selected, dark | `#777777`, edge `#3c3c3c`. Hover does not change it |
+| Row, selected, light | `#cce8ff`, edge `#99d1ff`. Hover does not change it |
+| Navigation pane | 222 wide, line at x 225: dark `#2b2b2b`, light `#f7f7f7` |
+
+## Not measured yet
+
+Ribbon buttons, the maximised window, the inactive window, row hover in light
+mode, scroll bar states, and other scaling values.
+
+## How close the address row is
+
+The test `pixels` checks the sizes and the fills. A comparison of our image
+with the captures gave this result: the borders and the backgrounds are
+identical. The symbols differ only in the softness of their edges.
