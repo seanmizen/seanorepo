@@ -139,12 +139,12 @@ int MainWindow::addView(const QUrl &url)
         m_row->bar()->setBusy(view()->isSearching());
         Q_EMIT m_commands->changed();
     }));
-    v->setTextPaneWidth(settings().value(QStringLiteral("textPaneWidth"), v->textPaneWidth()).toInt());
-    connect(v, &FolderView::textPaneResized, this, [this, v](int w) {
-        settings().setValue(QStringLiteral("textPaneWidth"), w);
+    v->setTextPaneHeight(settings().value(QStringLiteral("textPaneHeight"), v->textPaneHeight()).toInt());
+    connect(v, &FolderView::textPaneResized, this, [this, v](int h) {
+        settings().setValue(QStringLiteral("textPaneHeight"), h);
         for (FolderView *other : m_views)
             if (other != v)
-                other->setTextPaneWidth(w);
+                other->setTextPaneHeight(h);
     });
     connect(v, &FolderView::failed, this, &MainWindow::showError);
     connect(v, &FolderView::menuRequested, this, &MainWindow::showMenu);

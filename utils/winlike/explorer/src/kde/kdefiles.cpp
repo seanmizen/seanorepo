@@ -171,8 +171,12 @@ Task *KdeFiles::askRename(const QList<FileInfo> &files, QWidget *owner) { return
 Task *KdeFiles::remove(const QList<FileInfo> &files, bool permanently, QWidget *owner)
 {
     QList<QUrl> urls;
-    for (const FileInfo &f : files)
+    for (const FileInfo &f : files) {
         urls.append(f.url);
+        // The bin takes only files with a local path. For a file on a server,
+        // delete it for ever, after a question. Windows does the same.
+        permanently = permanently || !itemOf(f).mostLocalUrl().isLocalFile();
+    }
     using Ask = KIO::AskUserActionInterface;
     // KDE asks before a permanent delete, always.
     auto *job = new KIO::DeleteOrTrashJob(urls, permanently ? Ask::Delete : Ask::Trash,

@@ -32,7 +32,7 @@ FolderView::FolderView(Files *files, QWidget *parent)
     , m_stack(new QStackedWidget(this))
     , m_list(new FileList(this))
     , m_places(new QListWidget(this))
-    , m_split(new QSplitter(this))
+    , m_split(new QSplitter(Qt::Vertical, this)) // names above, so that the columns get the full width
     , m_delay(new QTimer(this))
     , m_search(new Search(files, this))
     , m_names(new FileTable(files, true, this))
@@ -86,8 +86,8 @@ FolderView::FolderView(Files *files, QWidget *parent)
     connect(m_search, &Search::failed, this, &FolderView::failed);
     connect(m_search, &Search::stateChanged, this, &FolderView::showSearchState);
     connect(m_split, &QSplitter::splitterMoved, this, [this] {
-        m_textWidth = m_text->width();
-        Q_EMIT textPaneResized(m_textWidth);
+        m_textHeight = m_text->height();
+        Q_EMIT textPaneResized(m_textHeight);
     });
     connect(m_text->list(), &QTreeView::activated, this, &FolderView::activate);
     connect(m_text->list()->selectionModel(), &QItemSelectionModel::selectionChanged, this, &FolderView::selectionChanged);
@@ -178,7 +178,7 @@ void FolderView::setSearch(const QString &text)
         }
         m_stack->setCurrentWidget(m_found);
         m_text->setVisible(m_files->canSearchText(m_url));
-        setTextPaneWidth(m_textWidth);
+        setTextPaneHeight(m_textHeight);
         setFocusProxy(m_found);
         m_delay->start();
     } else {
@@ -225,11 +225,11 @@ void FolderView::showSearchState()
     m_found->setMessage(!isSearch() ? QString() : on ? QStringLiteral("Working on it...") : QStringLiteral("No items match your search."));
     Q_EMIT searchStateChanged();
 }
-void FolderView::setTextPaneWidth(int w)
+void FolderView::setTextPaneHeight(int h)
 {
-    m_textWidth = w;
+    m_textHeight = h;
     if (m_text->isVisibleTo(m_split))
-        m_split->setSizes({qMax(1, m_split->width() - w - 1), w});
+        m_split->setSizes({qMax(1, m_split->height() - h - 1), h});
 }
 void FolderView::openFileLocation()
 {

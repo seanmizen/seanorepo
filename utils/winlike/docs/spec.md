@@ -160,16 +160,17 @@ different background in light mode (`#f2f2f2`).
 
 ## Search
 
-Windows shows one list. We show two: names on the left side, text in files on
-the right side. The right pane has no equivalent in Windows 10, so it uses the
-measured numbers of the Details view.
+**This differs from Windows on purpose (Sean, 2026-12-29).** Windows shows one
+list. We show two: names above, text in files below. Each pane has the full
+width, so all the columns stay visible. The lower pane has no equivalent in
+Windows 10, so it uses the measured numbers of the Details view.
 
 | Part of ours | Value | From |
 | --- | --- | --- |
 | Rows of the text pane | 21 px apart, highlight 22 px | Details view |
 | Title of the text pane | 25 px high, colour of the column header | Details view |
 | Divider | 1 px, colour of the navigation divider | Navigation pane |
-| Text pane, first width | 320 px | Our choice |
+| Text pane, first height | 200 px | Our choice |
 | Name results | Details view with one more column, Folder (240 px) | Our choice |
 
 ## Not measured yet

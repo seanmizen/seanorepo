@@ -47,8 +47,8 @@ public:
     QString searchText() const { return m_searchText; }
     void openFileLocation();
     TextPane *textPane() const { return m_text; }
-    int textPaneWidth() const { return m_textWidth; }
-    void setTextPaneWidth(int w);
+    int textPaneHeight() const { return m_textHeight; }
+    void setTextPaneHeight(int h);
 
     int count() const;
     QList<FileInfo> selectedItems() const;
@@ -78,7 +78,7 @@ Q_SIGNALS:
     void selectionChanged();
     void countChanged();
     void searchStateChanged();
-    void textPaneResized(int width);
+    void textPaneResized(int height);
     void failed(const QString &message);
     void menuRequested(QPoint global, bool onFile);
 
@@ -119,6 +119,6 @@ private:
     FileList *m_found;
     TextPane *m_text;
     bool m_textActive = false; // the user works in the text pane
-    int m_textWidth = 320;
+    int m_textHeight = 200;
     QString m_searchText;
 };

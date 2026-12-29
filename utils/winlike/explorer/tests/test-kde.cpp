@@ -4,6 +4,8 @@
 #include <QDir>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QDialog>
+#include <QLabel>
 #include <QTest>
 #include <QWidget>
 
@@ -30,6 +32,34 @@ private Q_SLOTS:
             f.write("pin\n");
         }
         m_files = std::make_unique<KdeFiles>();
+    }
+
+    // A server has no bin, so Delete asks about a permanent delete. The name
+    // does not exist, and the test says no, so nothing goes to a network.
+    void removeOnServerAsksFirst()
+    {
+        QWidget window;
+        window.show();
+        FileInfo f;
+        f.url = QUrl(QStringLiteral("smb://server.invalid/share/a.txt"));
+        f.name = f.label = QStringLiteral("a.txt");
+        QList<Task::End> ends;
+        connect(m_files->remove({f}, false, &window), &Task::done, this, [&](Task::End e) { ends << e; });
+        QDialog *question = nullptr;
+        auto find = [&] {
+            for (QWidget *w : QApplication::topLevelWidgets())
+                if (auto *d = qobject_cast<QDialog *>(w); d && d->isVisible())
+                    question = d;
+            return question != nullptr;
+        };
+        QTRY_VERIFY2(find(), "No question came.");
+        QCOMPARE(ends.size(), 0);
+        QString text;
+        for (const auto *l : question->findChildren<QLabel *>())
+            text += l->text();
+        QVERIFY2(text.contains(QStringLiteral("permanently"), Qt::CaseInsensitive), qPrintable(text));
+        question->reject();
+        QTRY_COMPARE(ends, QList<Task::End>{Task::End::Cancelled});
     }
 
     void listEndsOneTime()
@@ -114,8 +144,9 @@ private Q_SLOTS:
             QSignalSpy spy(t, &Task::done);
             return spy.wait() ? std::pair{spy[0][0].value<Task::End>(), spy[0][1].toString()} : std::pair{Task::End::Good, QString("no end")};
         };
-        for (Task *t : {m_files->list(u("/none"), false, &owner), m_files->makeFolder(u("/none"), "x", &owner)}) {
-            const auto [end, error] = endOf(t);
+        // One at a time: the second could end while the spy waits for the first.
+        for (const bool list : {true, false}) {
+            const auto [end, error] = endOf(list ? m_files->list(u("/none"), false, &owner) : m_files->makeFolder(u("/none"), "x", &owner));
             QCOMPARE(end, Task::End::Failed);
             QVERIFY2(error.contains("none"), qPrintable(error));
         }

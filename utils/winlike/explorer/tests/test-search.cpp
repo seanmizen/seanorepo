@@ -403,7 +403,20 @@ private Q_SLOTS:
         QTRY_COMPARE(v->url(), u(m_dir + "/Sub"));
     }
 
-    void paneWidthIsRemembered()
+    void paneIsBelowTheNames()
+    {
+        auto w = open();
+        w->resize(1086, 633);
+        type(w.get(), "needle");
+        QTRY_VERIFY(done(w->view()));
+        FolderView *v = w->view();
+        auto *names = v->findChild<QSplitter *>()->widget(0);
+        QCOMPARE(v->textPane()->width(), v->width());
+        QCOMPARE(names->width(), v->width());
+        QVERIFY(v->textPane()->y() > names->geometry().bottom());
+        QCOMPARE(v->textPane()->height(), 200);
+    }
+    void paneHeightIsRemembered()
     {
         int set = 0;
         {
@@ -413,19 +426,19 @@ private Q_SLOTS:
             QTRY_VERIFY(done(w->view()));
             auto *split = w->view()->findChild<QSplitter *>();
             QWidget *h = split->handle(1);
-            const int before = w->view()->textPane()->width();
+            const int before = w->view()->textPane()->height();
             QTest::mousePress(h, Qt::LeftButton, {}, h->rect().center());
-            QTest::mouseMove(h, h->rect().center() - QPoint(80, 0));
+            QTest::mouseMove(h, h->rect().center() - QPoint(0, 80));
             QTest::mouseRelease(h, Qt::LeftButton, {}, h->rect().center());
-            set = w->view()->textPane()->width();
+            set = w->view()->textPane()->height();
             QVERIFY(qAbs(set - before - 80) <= 2); // the handle is wider than its line
         }
         auto w = open();
         w->resize(1086, 633);
-        QCOMPARE(w->view()->textPaneWidth(), set);
+        QCOMPARE(w->view()->textPaneHeight(), set);
         type(w.get(), "needle");
         QTRY_VERIFY(done(w->view()));
-        QCOMPARE(w->view()->textPane()->width(), set);
+        QCOMPARE(w->view()->textPane()->height(), set);
     }
     void withoutRipgrep()
     {
