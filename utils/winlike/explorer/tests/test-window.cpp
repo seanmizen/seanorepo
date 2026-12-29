@@ -1,9 +1,10 @@
 // The window, the folder views and the commands, on real files.
 #include "addressbar.h"
 #include "addressrow.h"
+#include "filetable.h"
+#include "kdefiles.h"
 #include "filelist.h"
 #include "folderview.h"
-#include "location.h"
 #include "mainwindow.h"
 #include "navpane.h"
 #include "titlebar.h"
@@ -11,8 +12,6 @@
 #include <QClipboard>
 #include <QDir>
 #include <QLineEdit>
-#include <KDirModel>
-#include <KFileItemActions>
 #include <KPropertiesDialog>
 #include <QMenu>
 #include <QRegularExpression>
@@ -27,6 +26,7 @@
 class TestWindow : public QObject
 {
     Q_OBJECT
+    KdeFiles m_files;
     QTemporaryDir m_home;
     QString m_dir;
     static QUrl u(const QString &p) { return QUrl::fromLocalFile(p); }
@@ -38,7 +38,7 @@ class TestWindow : public QObject
     }
     std::unique_ptr<MainWindow> open(const QString &path)
     {
-        auto w = std::make_unique<MainWindow>(MainWindow::Theme::Dark);
+        auto w = std::make_unique<MainWindow>(&m_files, MainWindow::Theme::Dark);
         w->addView(u(path));
         w->show();
         return w;
@@ -92,7 +92,7 @@ private Q_SLOTS:
         QCOMPARE(names(w->view()), QStringList({"b.txt", "a.tar", "Sub 10", "Sub 2"}));
         w->view()->list()->sortByColumn(1, Qt::DescendingOrder);
         QCOMPARE(names(w->view()), QStringList({"b.txt", "a.tar", "Sub 10", "Sub 2"}));
-        w->view()->list()->sortByColumn(KDirModel::Type, Qt::DescendingOrder);
+        w->view()->list()->sortByColumn(FileTable::Type, Qt::DescendingOrder);
         QCOMPARE(names(w->view()).mid(0, 2), QStringList({"Sub 10", "Sub 2"}));
     }
     void sizesLikeWindows()
@@ -139,7 +139,7 @@ private Q_SLOTS:
         QVERIFY(run(w.get(), "back"));
         QCOMPARE(w->addressRow()->bar()->url(), u(m_dir));
         QTRY_COMPARE(w->view()->selectedItems().size(), 1); // the folder that we left
-        QCOMPARE(w->view()->selectedItems().first().name(), QString("Sub 10"));
+        QCOMPARE(w->view()->selectedItems().first().name, QString("Sub 10"));
         QVERIFY(run(w.get(), "forward"));
         QCOMPARE(w->view()->url(), u(m_dir + "/Sub 10"));
         QVERIFY(!w->commands()->isEnabled("forward"));
@@ -167,7 +167,7 @@ private Q_SLOTS:
         w->view()->selectAll();
         w->view()->open(Location::thisPc());
         QTRY_COMPARE(w->view()->url(), Location::thisPc());
-        QCOMPARE(w->view()->count(), Location::thisPcChildren().size());
+        QCOMPARE(w->view()->count(), m_files.places().size());
         for (const char *id : {"copy", "delete", "deletePermanently", "paste", "newFolder", "up"})
             QVERIFY2(!w->commands()->isEnabled(QString::fromLatin1(id)), id);
     }
@@ -295,8 +295,7 @@ private Q_SLOTS:
         QTRY_COMPARE(w->view()->count(), 4);
         auto texts = [&](bool onFile, bool more) {
             QMenu m;
-            KFileItemActions a;
-            w->fillMenu(&m, &a, onFile, more);
+            w->fillMenu(&m, onFile, more);
             QStringList out;
             for (QAction *x : m.actions())
                 out << (x->isSeparator() ? QStringLiteral("-") : x->text().remove(QLatin1Char('&')));

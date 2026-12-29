@@ -14,6 +14,7 @@ void chevronDownLarge(QPainter &p, QPointF c, const QColor &col);
 void overflow(QPainter &p, QPointF c, const QColor &col);
 void arrowBack(QPainter &p, QPointF c, const QColor &col, bool forward);
 void arrowUp(QPainter &p, QPointF c, const QColor &col);
+void cross(QPainter &p, QPointF c, const QColor &col);
 void refresh(QPainter &p, QPointF c, const QColor &col);
 // 16 x 16 at r. Icon themes draw this size in one dark colour, which a dark
 // bar hides. Thus we draw our own.

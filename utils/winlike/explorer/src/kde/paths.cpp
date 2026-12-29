@@ -1,22 +1,21 @@
-#include "location.h"
-#include <QCollator>
+// Where a folder is in the tree that the address bar shows.
+//
+// As in Windows, the top is "This PC". It holds the personal folders
+// (Documents, Downloads, ...), the home folder, the file system and the
+// mounted drives. Network places are below "Network". The text state always
+// shows the real path.
+#include "kdefiles.h"
+#include "ripgrep.h"
+#include <KFileSystemType>
 #include <QDir>
 #include <QSet>
 #include <QStandardPaths>
 #include <QStorageInfo>
 
+using Location::normal;
 static QUrl local(const QString &path) { return QUrl::fromLocalFile(path); }
 
-QUrl Location::thisPc() { return QUrl(QStringLiteral("winlike:/this-pc")); }
-QUrl Location::network() { return QUrl(QStringLiteral("winlike:/network")); }
-bool Location::isVirtual(const QUrl &url) { return url.scheme() == QLatin1String("winlike"); }
-
-QUrl Location::normal(const QUrl &url)
-{
-    return url.adjusted(QUrl::NormalizePathSegments | QUrl::StripTrailingSlash);
-}
-
-QList<Crumb> Location::thisPcChildren()
+QList<Crumb> KdeFiles::places() const
 {
     using S = QStandardPaths;
     QList<Crumb> out;
@@ -45,17 +44,16 @@ QList<Crumb> Location::thisPcChildren()
     }
     return out;
 }
-
-QList<Crumb> Location::crumbs(const QUrl &input)
+QList<QUrl> KdeFiles::defaultPins() const
 {
-    const QUrl url = normal(input);
-    const Crumb pc{QStringLiteral("This PC"), thisPc()};
-    const Crumb net{QStringLiteral("Network"), network()};
-    if (url == thisPc())
-        return {pc};
-    if (url == network())
-        return {net};
+    QList<QUrl> pins;
+    for (auto l : {QStandardPaths::DesktopLocation, QStandardPaths::DownloadLocation, QStandardPaths::DocumentsLocation, QStandardPaths::PicturesLocation})
+        pins.append(local(QStandardPaths::writableLocation(l)));
+    return pins;
+}
 
+QList<Crumb> KdeFiles::pathCrumbs(const QUrl &url) const
+{
     QList<Crumb> out;
     QUrl base;
     if (url.isLocalFile()) {
@@ -63,7 +61,7 @@ QList<Crumb> Location::crumbs(const QUrl &input)
         const QString path = url.path();
         Crumb best;
         qsizetype length = -1;
-        for (const Crumb &c : thisPcChildren()) {
+        for (const Crumb &c : places()) {
             const QString p = c.url.path();
             const bool holds = p == QLatin1String("/") || path == p || path.startsWith(p + QLatin1Char('/'));
             if (holds && p.size() > length) {
@@ -71,12 +69,14 @@ QList<Crumb> Location::crumbs(const QUrl &input)
                 length = p.size();
             }
         }
-        out = {pc, best};
+        out = crumbs(Location::thisPc());
+        out.append(best);
         base = best.url;
     } else {
         base = url;
         base.setPath(QStringLiteral("/"));
-        out = {net, {url.host().isEmpty() ? url.scheme() : url.host(), base}};
+        out = crumbs(Location::network());
+        out.append({url.host().isEmpty() ? url.scheme() : url.host(), base});
     }
     QString path = base.path();
     const QStringList rest = url.path().mid(path.size()).split(QLatin1Char('/'), Qt::SkipEmptyParts);
@@ -91,26 +91,10 @@ QList<Crumb> Location::crumbs(const QUrl &input)
     return out;
 }
 
-QString Location::toText(const QUrl &url)
-{
-    if (url == thisPc())
-        return QStringLiteral("This PC");
-    if (url == network())
-        return QStringLiteral("Network");
-    return url.isLocalFile() ? url.toLocalFile() : url.toString(QUrl::RemovePassword);
-}
+QString KdeFiles::pathText(const QUrl &url) const { return url.isLocalFile() ? url.toLocalFile() : url.toString(QUrl::RemovePassword); }
 
-QUrl Location::fromText(const QString &raw, const QUrl &current)
+QUrl KdeFiles::parsePath(const QString &t, const QUrl &current) const
 {
-    QString t = raw.trimmed();
-    if (t.size() >= 2 && t.front() == t.back() && (t.front() == QLatin1Char('"') || t.front() == QLatin1Char('\'')))
-        t = t.mid(1, t.size() - 2);
-    if (t.isEmpty())
-        return {};
-    if (t.compare(QLatin1String("This PC"), Qt::CaseInsensitive) == 0)
-        return thisPc();
-    if (t.compare(QLatin1String("Network"), Qt::CaseInsensitive) == 0)
-        return network();
     if (t.startsWith(QLatin1String("\\\\")))
         return normal(QUrl(QStringLiteral("smb:") + QString(t).replace(QLatin1Char('\\'), QLatin1Char('/'))));
     if (t == QLatin1String("~") || t.startsWith(QLatin1String("~/")))
@@ -121,22 +105,33 @@ QUrl Location::fromText(const QString &raw, const QUrl &current)
         const QUrl u(t);
         return u.isValid() ? normal(u) : QUrl();
     }
-    if (isVirtual(current) || !current.isValid())
-        return {};
-    QUrl u = current;
-    u.setPath(current.path() + QLatin1Char('/') + t);
-    return normal(u);
+    return current.isEmpty() ? QUrl() : normal(childOf(current, t));
+}
+QUrl childOf(const QUrl &folder, const QString &name)
+{
+    QUrl u = folder;
+    const QString path = folder.path();
+    u.setPath(path + (path.endsWith(QLatin1Char('/')) ? QString() : QStringLiteral("/")) + name);
+    return u;
+}
+QUrl KdeFiles::parentOf(const QUrl &url) const { return url.adjusted(QUrl::RemoveFilename | QUrl::StripTrailingSlash); }
+QString KdeFiles::nameError(const QString &name) const
+{
+    const bool bad = name.contains(QLatin1Char('/')) || name == QLatin1String(".") || name == QLatin1String("..");
+    return bad ? QStringLiteral("A file name cannot contain '/'.") : QString();
 }
 
-int Location::compareNames(const QString &a, const QString &b)
+bool KdeFiles::isRemote(const QUrl &url) const { return !url.isLocalFile(); }
+bool KdeFiles::canOpenTerminal(const QUrl &folder) const { return folder.isLocalFile(); }
+bool KdeFiles::canSearchIn(const FileInfo &folder) const
 {
-    static const QCollator order = [] {
-        // The C locale ignores the numeric mode, so it gets English.
-        QCollator c(QLocale() == QLocale::c() || QLocale::system().name() == QLatin1String("C") ? QLocale(QLocale::English) : QLocale());
-        c.setNumericMode(true);
-        c.setCaseSensitivity(Qt::CaseInsensitive);
-        return c;
-    }();
-    const int r = order.compare(a, b);
-    return r ? r : a.compare(b); // "a" and "A" are two files on Linux
+    return !(folder.url.isLocalFile() && Ripgrep::systemFolders().contains(folder.url.path()));
 }
+bool KdeFiles::canSearchText(const QUrl &folder) const
+{
+    if (!folder.isLocalFile() || Ripgrep::program().isEmpty())
+        return false;
+    const auto fs = KFileSystemType::fileSystemType(folder.toLocalFile()); // a network share can be mounted as a folder
+    return fs != KFileSystemType::Nfs && fs != KFileSystemType::Smb;
+}
+Task *KdeFiles::searchText(const TextQuery &query, QObject *owner) { return new Ripgrep(query, owner); }

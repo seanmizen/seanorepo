@@ -1,5 +1,6 @@
 // The navigation pane: Quick access, This PC and Network, as a tree.
 #pragma once
+#include "files.h"
 #include "palette.h"
 #include <QAbstractScrollArea>
 #include <QUrl>
@@ -19,7 +20,7 @@ class NavPane : public QAbstractScrollArea
 {
     Q_OBJECT
 public:
-    explicit NavPane(QWidget *parent);
+    NavPane(Files *files, QWidget *parent);
     ~NavPane() override;
     void setCurrent(const QUrl &url);
     void setPinned(const QList<QUrl> &urls);
@@ -47,6 +48,7 @@ private:
     void load(NavNode *n);
     void layoutRows();
     int rowAt(QPoint p) const;
+    Files *m_files;
     NavNode m_root;
     NavNode *m_quick, *m_pc;
     QList<Row> m_rows;

@@ -1,0 +1,87 @@
+// Files in memory, with the paths of Windows: drive letters, "\", shares, and
+// names that ignore the case. It proves that the user interface works without
+// KDE, and that it knows no path rules of Linux.
+#pragma once
+#include "files.h"
+#include <QMap>
+#include <QPointer>
+#include <functional>
+
+class MemoryWatch;
+
+class MemoryFiles : public Files
+{
+    Q_OBJECT
+public:
+    struct Node {
+        QString path; // "C:\Users\Ann", with its real case
+        bool folder = false, hidden = false;
+        QString text;
+        QDateTime modified;
+    };
+    MemoryFiles();
+    // For the tests. A change goes to each open folder, as a real one does.
+    static QUrl u(const QString &path);
+    void put(const QString &path, const QString &text = {}, bool hidden = false); // and its folders
+    void putFolder(const QString &path);
+    void take(const QString &path);
+    bool has(const QString &path) const { return m_nodes.contains(path.toLower()); }
+    QStringList calls; // what the user interface asked for, "open C:\a.txt"
+    int batch = 50, delay = 0; // the files in one part, and the time between two parts
+    int running = 0;           // tasks that did not end
+    int described = 0;
+    bool textSearch = true;
+    QString failNext; // the next task fails with this text
+
+    QList<Crumb> places() const override;
+    QList<QUrl> defaultPins() const override;
+    QUrl parentOf(const QUrl &url) const override;
+    QString nameError(const QString &name) const override;
+    Suggestions *suggestions(QObject *owner) override;
+    Task *look(const QUrl &url, QWidget *owner) override;
+    Task *list(const QUrl &folder, bool hidden, QObject *owner) override;
+    Watch *watch(const QUrl &folder, QWidget *owner) override;
+    void describe(FileInfo &file) const override;
+    bool isRemote(const QUrl &url) const override;
+    bool canSearchIn(const FileInfo &) const override { return true; }
+    bool canSearchText(const QUrl &folder) const override { return textSearch && !isRemote(folder); }
+    Task *searchText(const TextQuery &query, QObject *owner) override;
+    Task *open(const FileInfo &file, QWidget *owner) override;
+    bool canOpenTerminal(const QUrl &) const override { return true; }
+    Task *openTerminal(const QUrl &folder, QWidget *owner) override;
+    QList<QAction *> openWithEntries(const QList<FileInfo> &files, QWidget *window, QObject *owner) override;
+    QList<QAction *> otherEntries(const QList<FileInfo> &files, QWidget *window, QObject *owner) override;
+    void showProperties(const QList<FileInfo> &files, QWidget *owner) override;
+    Task *makeFolder(const QUrl &folder, const QString &name, QWidget *owner) override;
+    Task *rename(const FileInfo &file, const QString &name, QWidget *owner) override;
+    Task *askRename(const QList<FileInfo> &files, QWidget *owner) override;
+    Task *remove(const QList<FileInfo> &files, bool permanently, QWidget *owner) override;
+    void putInClipboard(const QList<FileInfo> &files, bool cut) override;
+    bool clipboardHasFiles() const override { return !m_clipboard.isEmpty(); }
+    Task *paste(const QUrl &folder, QWidget *owner) override;
+    bool canUndo() const override { return !m_undo.isEmpty(); }
+    void undo() override;
+    void addShadow(QWidget *) override { calls << QStringLiteral("shadow"); }
+
+    QList<FileInfo> children(const QUrl &folder) const;
+    static QString pathOf(const QUrl &url);
+    QString parentPath(const QString &path) const;
+
+protected:
+    QList<Crumb> pathCrumbs(const QUrl &url) const override;
+    QString pathText(const QUrl &url) const override { return pathOf(url); }
+    QUrl parsePath(const QString &text, const QUrl &current) const override;
+
+private:
+    // `step` runs again after `delay` until it gives true. The task ends then.
+    Task *start(QObject *owner, bool read, std::function<bool(Task *)> step);
+    Task *change(QObject *owner, std::function<QList<FileInfo>()> work);
+    FileInfo info(const Node &n) const;
+    void move(const QString &from, const QString &to);
+    void told(std::function<void(MemoryWatch *)> tell);
+    QMap<QString, Node> m_nodes; // by the path in small letters
+    QStringList m_clipboard;
+    bool m_cut = false;
+    QList<std::function<void()>> m_undo;
+    QList<QPointer<MemoryWatch>> m_watches;
+};

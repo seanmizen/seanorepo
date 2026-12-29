@@ -58,19 +58,33 @@ install a real computer.
 
 ## Explorer
 
-`explorer/` is a C++ program with Qt Widgets and KIO. The window, the address
-row, the Details view and the navigation pane work. The ribbon, the search and
-the preview pane are not there yet. [`docs/explorer-checklist.md`](docs/explorer-checklist.md)
+`explorer/` is a C++ program with Qt Widgets. On Linux, KIO does the file work. The window, the address
+row, the Details view and the navigation pane work. The search box finds
+names in the folder and its subfolders. At the same time, ripgrep finds text in
+local files, and a second pane shows it. The ribbon and the preview pane are not
+there yet. [`docs/explorer-checklist.md`](docs/explorer-checklist.md)
 lists each Windows 10 item, and what we do with it.
 
 ```bash
-sudo apt-get install -y cmake g++ ninja-build qt6-base-dev libkf6kio-dev extra-cmake-modules
+sudo apt-get install -y cmake g++ ninja-build qt6-base-dev libkf6kio-dev extra-cmake-modules ripgrep
 cmake -S explorer -B explorer/build -G Ninja && cmake --build explorer/build
 ctest --test-dir explorer/build --output-on-failure
 explorer/build/winlike-explorer ~/Documents   # --light, --dark, or as the desktop
 ```
 
 `-DSANITIZE=ON` adds the memory checks. Use it for the tests.
+
+| Directory | Contains | Links |
+|---|---|---|
+| `explorer/src/files/` | `Files`, the interface to the system, and plain data | Qt Gui |
+| `explorer/src/ui/` | All that the user sees | Qt Widgets, `files` |
+| `explorer/src/kde/` | `KdeFiles`, the implementation for Linux | KDE Frameworks, `files` |
+
+`main.cpp` chooses the implementation. The test `boundary` fails if `ui` or
+`files` uses KDE, a file or a path. The test `memory` runs the interface with
+no KDE, on files in memory that have the paths of Windows. To move the Explorer
+to a new system, write one more `Files`. The rules for work that ends later are
+in `task.h`.
 
 ## Menus
 

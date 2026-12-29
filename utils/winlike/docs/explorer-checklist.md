@@ -108,7 +108,10 @@ and to be checked before we call the list complete.
 | Refresh | Done |
 | Drag the divider | Done |
 | Search box: focus, text | Done |
-| Search box: results | Planned |
+| Search box: names in this folder and its subfolders, one after the other | Done |
+| Search box: text in files, in a second pane below the names (local folders, with ripgrep) | Done |
+| Search: Stop, Esc, Back, Open file location | Done |
+| Search: the look of the Windows results page | Planned |
 
 ## Context menus (M)
 

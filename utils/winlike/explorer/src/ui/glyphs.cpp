@@ -56,6 +56,15 @@ void Glyphs::arrowUp(QPainter &p, QPointF c, const QColor &col)
     path.addPath(lines({{0, -4.5}, {0, 6.5}}, c));
     stroke(p, col, 2, path);
 }
+void Glyphs::cross(QPainter &p, QPointF c, const QColor &col)
+{
+    QPainterPath path;
+    path.moveTo(c + QPointF(-3.5, -3.5));
+    path.lineTo(c + QPointF(3.5, 3.5));
+    path.moveTo(c + QPointF(3.5, -3.5));
+    path.lineTo(c + QPointF(-3.5, 3.5));
+    stroke(p, col, 1.6, path);
+}
 void Glyphs::refresh(QPainter &p, QPointF c, const QColor &col)
 {
     QPainterPath arc;

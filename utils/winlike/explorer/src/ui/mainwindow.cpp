@@ -2,18 +2,10 @@
 #include "addressbar.h"
 #include "addressrow.h"
 #include "filelist.h"
+#include "filetable.h"
 #include "folderview.h"
-#include "location.h"
 #include "navpane.h"
 #include "titlebar.h"
-#include <KFileItemActions>
-#include <KFileItemListProperties>
-#include <KIO/FileUndoManager>
-#include <KDirModel>
-#include <KIO/Global>
-#include <KIO/JobUiDelegateFactory>
-#include <KTerminalLauncherJob>
-#include <KWindowShadow>
 #include <QApplication>
 #include <QClipboard>
 #include <QLineEdit>
@@ -25,7 +17,6 @@
 #include <QShortcut>
 #include <QSplitter>
 #include <QStackedWidget>
-#include <QStandardPaths>
 #include <QStyleHints>
 #include <QVBoxLayout>
 #include <QWindow>
@@ -73,12 +64,13 @@ static QString sizeText(quint64 bytes)
 
 static QSettings settings() { return QSettings(QStringLiteral("winlike"), QStringLiteral("explorer")); }
 
-MainWindow::MainWindow(Theme theme)
-    : m_theme(theme)
+MainWindow::MainWindow(Files *files, Theme theme)
+    : m_files(files)
+    , m_theme(theme)
     , m_commands(new Commands(this))
     , m_title(new TitleBar(m_commands, this))
-    , m_row(new AddressRow(this))
-    , m_nav(new NavPane(this))
+    , m_row(new AddressRow(files, this))
+    , m_nav(new NavPane(files, this))
     , m_split(new QSplitter(this))
     , m_stack(new QStackedWidget)
     , m_status(new StatusBar(this))
@@ -107,20 +99,22 @@ MainWindow::MainWindow(Theme theme)
     m_split->setSizes({nav, width() - nav});
     m_title->setButtons(s.value(QStringLiteral("titleBar"), QStringList{QStringLiteral("properties"), QStringLiteral("newFolder")}).toStringList());
     connect(m_title, &TitleBar::buttonsChanged, this, [](const QStringList &ids) { settings().setValue(QStringLiteral("titleBar"), ids); });
-    QList<QUrl> pins;
-    for (auto l : {QStandardPaths::DesktopLocation, QStandardPaths::DownloadLocation, QStandardPaths::DocumentsLocation, QStandardPaths::PicturesLocation})
-        pins.append(QUrl::fromLocalFile(QStandardPaths::writableLocation(l)));
-    m_nav->setPinned(s.contains(QStringLiteral("pinned")) ? QUrl::fromStringList(s.value(QStringLiteral("pinned")).toStringList()) : pins);
+    m_nav->setPinned(s.contains(QStringLiteral("pinned")) ? QUrl::fromStringList(s.value(QStringLiteral("pinned")).toStringList()) : files->defaultPins());
 
     connect(m_nav, &NavPane::navigate, this, [this](const QUrl &u) { view()->open(u); });
     connect(m_row, &AddressRow::navigate, this, [this](const QUrl &u) { view()->open(u); view()->setFocus(); });
     connect(m_row, &AddressRow::step, this, [this](int i) { view()->goToStep(i); });
     connect(m_row, &AddressRow::up, this, [this] { view()->up(); });
+    // To type or to delete never moves the focus. Only Esc and Enter can.
+    connect(m_row, &AddressRow::searchChanged, this, [this](const QString &t) { view()->setSearch(t); });
+    connect(m_row, &AddressRow::searchLeft, this, [this] { view()->setFocus(); });
+    connect(m_row, &AddressRow::searchNow, this, [this] { view()->searchNow(); });
+    connect(m_row->bar(), &AddressBar::stop, this, [this] { view()->stopSearch(); });
     connect(m_row->bar(), &AddressBar::refresh, this, [this] { view()->reload(); });
     connect(m_row->bar(), &AddressBar::invalidText, this,
             [this](const QString &t) { showError(QStringLiteral("Cannot find '%1'. Check the spelling and try again.").arg(t)); });
-    connect(QApplication::clipboard(), &QClipboard::dataChanged, m_commands, &Commands::changed);
-    connect(KIO::FileUndoManager::self(), &KIO::FileUndoManager::undoAvailable, m_commands, &Commands::changed);
+    connect(files, &Files::clipboardChanged, m_commands, &Commands::changed);
+    connect(files, &Files::undoChanged, m_commands, &Commands::changed);
     connect(QApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, &MainWindow::applyTheme);
     qApp->installEventFilter(this);
     applyTheme();
@@ -134,13 +128,24 @@ MainWindow::~MainWindow()
 
 int MainWindow::addView(const QUrl &url)
 {
-    auto *v = new FolderView;
+    auto *v = new FolderView(m_files);
     m_views.append(v);
     m_stack->addWidget(v);
     auto ifCurrent = [this, v](auto fn) { return [this, v, fn] { if (view() == v) fn(); }; };
     connect(v, &FolderView::locationChanged, this, ifCurrent([this] { syncView(); }));
     connect(v, &FolderView::selectionChanged, this, ifCurrent([this] { Q_EMIT m_commands->changed(); }));
     connect(v, &FolderView::countChanged, this, ifCurrent([this] { Q_EMIT m_commands->changed(); }));
+    connect(v, &FolderView::searchStateChanged, this, ifCurrent([this] {
+        m_row->bar()->setBusy(view()->isSearching());
+        Q_EMIT m_commands->changed();
+    }));
+    v->setTextPaneHeight(settings().value(QStringLiteral("textPaneHeight"), v->textPaneHeight()).toInt());
+    connect(v, &FolderView::textPaneResized, this, [this, v](int h) {
+        settings().setValue(QStringLiteral("textPaneHeight"), h);
+        for (FolderView *other : m_views)
+            if (other != v)
+                other->setTextPaneHeight(h);
+    });
     connect(v, &FolderView::failed, this, &MainWindow::showError);
     connect(v, &FolderView::menuRequested, this, &MainWindow::showMenu);
     v->setShowsHidden(settings().value(QStringLiteral("hidden"), false).toBool());
@@ -179,6 +184,8 @@ void MainWindow::syncView()
     if (view()->url().isEmpty()) // a new view, before its folder arrives
         return;
     m_row->setState(view()->url(), view()->steps(), view()->stepIndex());
+    m_row->setSearch(view()->searchText());
+    m_row->bar()->setBusy(view()->isSearching());
     m_nav->setCurrent(view()->url());
     m_title->setTitle(view()->title());
     setWindowTitle(view()->title());
@@ -208,18 +215,18 @@ void MainWindow::addCommands()
     add("copyPath", "Copy path", {Qt::CTRL | Qt::SHIFT | Qt::Key_C},
         [this] {
             QStringList out;
-            for (const KFileItem &i : view()->selectedItems())
-                out.append(Location::toText(i.url()));
+            for (const FileInfo &f : view()->selectedItems())
+                out.append(m_files->toText(f.url));
             QApplication::clipboard()->setText(out.join(QLatin1Char('\n')));
         },
         some);
-    add("paste", "Paste", {Qt::CTRL | Qt::Key_V}, [this] { view()->paste(); }, [real] { return real() && FolderView::clipboardHasFiles(); });
-    add("undo", "Undo", {Qt::CTRL | Qt::Key_Z}, [] { KIO::FileUndoManager::self()->undo(); },
-        [] { return KIO::FileUndoManager::self()->isUndoAvailable(); });
+    add("paste", "Paste", {Qt::CTRL | Qt::Key_V}, [this] { view()->paste(); }, [this, real] { return real() && !view()->isSearch() && m_files->clipboardHasFiles(); });
+    add("undo", "Undo", {Qt::CTRL | Qt::Key_Z}, [this] { m_files->undo(); },
+        [this] { return m_files->canUndo(); });
     add("delete", "Delete", {Qt::Key_Delete, Qt::CTRL | Qt::Key_D}, [this] { view()->remove(false); }, some);
     add("deletePermanently", "Permanently delete", {Qt::SHIFT | Qt::Key_Delete}, [this] { view()->remove(true); }, some);
     add("rename", "Rename", {Qt::Key_F2}, [this] { view()->rename(); }, one);
-    add("newFolder", "New folder", {Qt::CTRL | Qt::SHIFT | Qt::Key_N}, [this] { view()->newFolder(); }, real);
+    add("newFolder", "New folder", {Qt::CTRL | Qt::SHIFT | Qt::Key_N}, [this] { view()->newFolder(); }, [this, real] { return real() && !view()->isSearch(); });
     add("properties", "Properties", {Qt::ALT | Qt::Key_Return}, [this] { view()->properties(); }, real);
     add("selectAll", "Select all", {Qt::CTRL | Qt::Key_A}, [this] { view()->selectAll(); }, real);
     add("selectNone", "Select none", {}, [this] { view()->selectNone(); }, some);
@@ -242,8 +249,8 @@ void MainWindow::addCommands()
             Q_EMIT m_commands->changed();
         },
         [] { return true; }, [this] { return view()->showsHidden(); });
-    for (auto [id, text, column] : {std::tuple{"sortName", "Name", int(KDirModel::Name)}, {"sortDate", "Date modified", int(KDirModel::ModifiedTime)},
-                                    {"sortType", "Type", int(KDirModel::Type)}, {"sortSize", "Size", int(KDirModel::Size)}})
+    for (auto [id, text, column] : {std::tuple{"sortName", "Name", int(FileTable::Name)}, {"sortDate", "Date modified", int(FileTable::Modified)},
+                                    {"sortType", "Type", int(FileTable::Type)}, {"sortSize", "Size", int(FileTable::Size)}})
         add(id, text, {}, [this, column = column] { sortBy(column, view()->list()->header()->sortIndicatorOrder()); }, real,
             [this, column = column] { return view()->list()->header()->sortIndicatorSection() == column; });
     for (auto [id, text, order] : {std::tuple{"sortUp", "Ascending", Qt::AscendingOrder}, {"sortDown", "Descending", Qt::DescendingOrder}})
@@ -251,14 +258,15 @@ void MainWindow::addCommands()
             [this, order = order] { return view()->list()->header()->sortIndicatorOrder() == order; });
     add("terminal", "Open in Terminal", {},
         [this] {
-            auto *job = new KTerminalLauncherJob(QString());
-            job->setWorkingDirectory(view()->url().toLocalFile());
-            job->setUiDelegate(KIO::createDefaultJobUiDelegate(KJobUiDelegate::AutoHandlingEnabled, this));
-            job->start();
+            connect(m_files->openTerminal(view()->url(), this), &Task::done, this, [this](Task::End end, const QString &error) {
+                if (end == Task::End::Failed)
+                    showError(error);
+            });
         },
-        [this, real] { return real() && view()->url().isLocalFile(); });
-    add("openInNewWindow", "Open in new window", {}, [this] { openWindow(view()->selectedItems().first().targetUrl()); },
-        [this, one] { return one() && view()->selectedItems().first().isDir(); });
+        [this, real] { return real() && m_files->canOpenTerminal(view()->url()); });
+    add("openInNewWindow", "Open in new window", {}, [this] { openWindow(view()->selectedItems().first().target); },
+        [this, one] { return one() && view()->selectedItems().first().folder; });
+    add("openFileLocation", "Open file location", {}, [this] { view()->openFileLocation(); }, [this, one] { return one() && view()->isSearch(); });
     add("newWindow", "Open new window", {Qt::CTRL | Qt::Key_N}, [this] { openWindow(view()->url()); });
     add("close", "Close", {Qt::CTRL | Qt::Key_W}, [this] { closeView(m_current); });
     // Tested on Windows 10: Ctrl+L and Alt+D select all the text. F4 opens the
@@ -271,15 +279,15 @@ void MainWindow::addCommands()
         if (!view())
             return;
         const int n = view()->count();
-        const KFileItemList sel = view()->selectedItems();
+        const QList<FileInfo> sel = view()->selectedItems();
         QStringList parts{n == 1 ? QStringLiteral("1 item") : QStringLiteral("%1 items").arg(n)};
         if (!sel.isEmpty()) {
             QString t = sel.size() == 1 ? QStringLiteral("1 item selected") : QStringLiteral("%1 items selected").arg(sel.size());
-            KIO::filesize_t bytes = 0;
+            quint64 bytes = 0;
             bool files = true;
-            for (const KFileItem &i : sel) {
-                files = files && !i.isDir();
-                bytes += i.isDir() ? 0 : i.size();
+            for (const FileInfo &f : sel) {
+                files = files && !f.folder;
+                bytes += f.folder ? 0 : f.size;
             }
             if (files) // Windows gives no size if a folder is selected.
                 t += QStringLiteral("  ") + sizeText(bytes);
@@ -291,7 +299,7 @@ void MainWindow::addCommands()
 }
 void MainWindow::openWindow(const QUrl &url)
 {
-    auto *w = new MainWindow(m_theme);
+    auto *w = new MainWindow(m_files, m_theme);
     w->setAttribute(Qt::WA_DeleteOnClose);
     w->addView(url);
     w->show();
@@ -308,11 +316,10 @@ QString MainWindow::statusText() const { return m_status->parts.join(QStringLite
 void MainWindow::showMenu(QPoint global, bool onFile)
 {
     QMenu m(this);
-    KFileItemActions actions; // it owns entries of m, so it must live as long
-    fillMenu(&m, &actions, onFile, QGuiApplication::keyboardModifiers() & Qt::ShiftModifier);
+    fillMenu(&m, onFile, QGuiApplication::keyboardModifiers() & Qt::ShiftModifier);
     m.exec(global);
 }
-void MainWindow::fillMenu(QMenu *menu, KFileItemActions *actions, bool onFile, bool more)
+void MainWindow::fillMenu(QMenu *menu, bool onFile, bool more)
 {
     auto putIn = [this](QMenu *m, const char *id) {
         const Command *c = m_commands->find(QString::fromLatin1(id));
@@ -326,17 +333,15 @@ void MainWindow::fillMenu(QMenu *menu, KFileItemActions *actions, bool onFile, b
     };
     auto put = [&](const char *id) { return putIn(menu, id); };
     if (onFile) {
-        const KFileItemList items = view()->selectedItems();
+        const QList<FileInfo> items = view()->selectedItems();
         menu->setDefaultAction(put("open"));
-        if (items.size() == 1 && items.first().isDir())
+        if (items.size() == 1 && items.first().folder)
             put("openInNewWindow");
-        actions->setItemListProperties(KFileItemListProperties(items));
-        actions->setParentWidget(this);
-        if (!items.isEmpty() && !items.first().isDir())
-            actions->insertOpenWithActionsTo(nullptr, menu, {});
-        // Compress, Extract and the others. The program that does the work
-        // gives the entry, so it goes when the program goes.
-        actions->addActionsTo(menu);
+        if (view()->isSearch())
+            put("openFileLocation");
+        if (!items.isEmpty() && !items.first().folder)
+            menu->addActions(m_files->openWithEntries(items, this, menu));
+        menu->addActions(m_files->otherEntries(items, this, menu)); // Compress, Extract, ...
         menu->addSeparator();
         put("cut");
         put("copy");
@@ -366,7 +371,7 @@ void MainWindow::fillMenu(QMenu *menu, KFileItemActions *actions, bool onFile, b
     }
     menu->addSeparator();
     put("properties");
-    // KDE adds its own lines, so two can be together.
+    // Other programs add their own lines, so two can be together.
     bool line = true;
     for (QAction *a : menu->actions()) {
         if (a->isSeparator() && line)
@@ -424,42 +429,9 @@ void MainWindow::closeEvent(QCloseEvent *e)
 void MainWindow::showEvent(QShowEvent *e)
 {
     QWidget::showEvent(e);
-    applyShadow();
+    if (!std::exchange(m_shadow, true)) // A window without a frame has none.
+        m_files->addShadow(this);
 }
-void MainWindow::applyShadow()
-{
-    // A window without a frame has no shadow. The window manager draws the one
-    // that we describe here.
-    if (m_shadow || !windowHandle())
-        return;
-    constexpr int R = 16;
-    QImage im(2 * R + 1, 2 * R + 1, QImage::Format_ARGB32_Premultiplied);
-    im.fill(Qt::transparent);
-    for (int y = 0; y < im.height(); ++y)
-        for (int x = 0; x < im.width(); ++x) {
-            const double d = std::hypot(x - R, y - R) / R;
-            const double a = d >= 1 ? 0 : 0.32 * (1 - d) * (1 - d);
-            im.setPixelColor(x, y, QColor::fromRgbF(0, 0, 0, float(a)));
-        }
-    auto tile = [&](int x, int y, int w, int h) {
-        auto t = KWindowShadowTile::Ptr::create();
-        t->setImage(im.copy(x, y, w, h));
-        return t;
-    };
-    m_shadow = new KWindowShadow(this);
-    m_shadow->setTopLeftTile(tile(0, 0, R, R));
-    m_shadow->setTopTile(tile(R, 0, 1, R));
-    m_shadow->setTopRightTile(tile(R + 1, 0, R, R));
-    m_shadow->setRightTile(tile(R + 1, R, R, 1));
-    m_shadow->setBottomRightTile(tile(R + 1, R + 1, R, R));
-    m_shadow->setBottomTile(tile(R, R + 1, 1, R));
-    m_shadow->setBottomLeftTile(tile(0, R + 1, R, R));
-    m_shadow->setLeftTile(tile(0, R, R, 1));
-    m_shadow->setPadding(QMargins(R, R, R, R));
-    m_shadow->setWindow(windowHandle());
-    m_shadow->create();
-}
-
 Qt::Edges MainWindow::edgesAt(QPoint p) const
 {
     constexpr int Side = 5, Corner = 12;

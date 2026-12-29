@@ -1,0 +1,124 @@
+// One open folder: its location, its history, its files and its selection.
+//
+// This class knows nothing about the window. The window holds a list of folder
+// views and shows one of them. A tab, when we add tabs, is one FolderView.
+#pragma once
+#include "files.h"
+#include "palette.h"
+#include <QPointer>
+#include <QWidget>
+
+class FileList;
+class FileTable;
+class QSplitter;
+class QTimer;
+class Search;
+class SortedFiles;
+class TextPane;
+class QListWidget;
+class QModelIndex;
+class QStackedWidget;
+
+class FolderView : public QWidget
+{
+    Q_OBJECT
+public:
+    explicit FolderView(Files *files, QWidget *parent = nullptr);
+    ~FolderView() override;
+
+    QUrl url() const { return m_url; }
+    QString title() const;
+    // While a search is open it is one more step, so Back closes it.
+    QList<QUrl> steps() const;
+    int stepIndex() const { return isSearch() ? m_at + 1 : m_at; }
+    bool canGoUp() const;
+
+    void open(const QUrl &url); // checks the folder, then adds a history step
+    void goToStep(int index);
+    void up();
+    void reload();
+
+    // The search in this folder. Each view has its own.
+    void setSearch(const QString &text); // starts soon, when the user stops typing. Empty: closes it
+    void searchNow();
+    void stopSearch(); // keeps what it found
+    bool isSearch() const { return !m_searchText.isEmpty(); }
+    bool isSearching() const;
+    QString searchText() const { return m_searchText; }
+    void openFileLocation();
+    TextPane *textPane() const { return m_text; }
+    int textPaneHeight() const { return m_textHeight; }
+    void setTextPaneHeight(int h);
+
+    int count() const;
+    QList<FileInfo> selectedItems() const;
+    void selectAll();
+    void selectNone();
+    void invertSelection();
+    void selectName(const QString &name); // now, or when the file appears
+
+    // File actions. The system does the work, shows the progress and allows Undo.
+    void openSelected();
+    void rename();
+    void newFolder();
+    void copy(bool cut);
+    void paste();
+    void remove(bool permanently);
+    void properties();
+
+    bool showsHidden() const;
+    void setShowsHidden(bool on);
+    bool showsExtensions() const { return m_extensions; }
+    void setShowsExtensions(bool on);
+    void setPalette10(const WindowPalette &p);
+    FileList *list() const { return isSearch() ? m_found : m_list; }
+
+Q_SIGNALS:
+    void locationChanged();
+    void selectionChanged();
+    void countChanged();
+    void searchStateChanged();
+    void textPaneResized(int height);
+    void failed(const QString &message);
+    void menuRequested(QPoint global, bool onFile);
+
+protected:
+    bool eventFilter(QObject *o, QEvent *e) override;
+
+private:
+    void setUpList(FileList *list);
+    void removeResults(const QList<QUrl> &urls);
+    void showSearchState();
+    void rememberSearch();
+    void arriveAt(const QUrl &url, const QString &select);
+    void show(const QUrl &url);
+    void activate(const QModelIndex &index);
+    void openItem(const FileInfo &file);
+    void openFile(const FileInfo &file);
+    const SortedFiles *shown() const { return isSearch() ? m_namesProxy : m_proxy; }
+    Files *m_files;
+    QPointer<Watch> m_watch; // null in This PC and in Network
+    QPointer<Task> m_look;
+    QUrl m_url;
+    QList<QUrl> m_steps;
+    QStringList m_stepSearch; // the search that was open in each step
+    int m_at = -1;
+    bool m_extensions = true;
+    QString m_pendingName;
+    bool m_pendingEdit = false;
+    FileTable *m_table;
+    SortedFiles *m_proxy;
+    QStackedWidget *m_stack;
+    FileList *m_list;
+    QListWidget *m_places; // This PC
+    QSplitter *m_split;
+    QTimer *m_delay;
+    Search *m_search;
+    FileTable *m_names;
+    SortedFiles *m_namesProxy;
+    FileList *m_found;
+    TextPane *m_text;
+    bool m_textActive = false; // the user works in the text pane
+    int m_textHeight = 200;
+    QString m_searchText;
+};

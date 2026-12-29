@@ -7,17 +7,15 @@
 // The bar does not change folder by itself. It emits navigate(), and the owner
 // calls setUrl() when the new folder is open.
 #pragma once
-#include "location.h"
+#include "files.h"
 #include "palette.h"
 #include <QPointer>
 #include <QStringListModel>
 #include <QWidget>
 
 class CrumbMenu;
-class KUrlCompletion;
 class QCompleter;
 class QLineEdit;
-namespace KIO { class ListJob; }
 
 class AddressBar : public QWidget
 {
@@ -25,7 +23,7 @@ class AddressBar : public QWidget
 public:
     static constexpr int Height = 22;
 
-    explicit AddressBar(QWidget *parent = nullptr);
+    explicit AddressBar(Files *files, QWidget *parent = nullptr);
     ~AddressBar() override;
 
     void setUrl(const QUrl &url);
@@ -36,6 +34,9 @@ public:
     void edit();        // Ctrl+L, Alt+D: text state, all text selected
     void openHistory(); // F4: text state, cursor at the end, history list open
     void cancelEdit();
+    void setBusy(bool on) { m_busy = on; update(); } // Refresh becomes Stop
+    bool isBusy() const { return m_busy; }
+    QRect refreshRect() const;
 
     // For the tests and for accessibility.
     const QList<Crumb> &crumbs() const { return m_crumbs; }
@@ -54,6 +55,7 @@ public:
 Q_SIGNALS:
     void navigate(const QUrl &url);
     void refresh();
+    void stop();
     void invalidText(const QString &text);
 
 protected:
@@ -82,8 +84,9 @@ private:
     void accept(const QString &text);
     void suggest(const QString &text);
     QRect historyRect() const;
-    QRect refreshRect() const;
+    bool m_busy = false;
 
+    Files *m_files;
     QUrl m_url;
     QList<Crumb> m_crumbs;
     QList<QRect> m_names, m_chevrons;
@@ -95,7 +98,7 @@ private:
     CrumbMenu *m_menu;
     QLineEdit *m_edit;
     QCompleter *m_completer;
-    KUrlCompletion *m_completion;
+    Suggestions *m_folders;
     QStringList m_history;
-    QPointer<KIO::ListJob> m_listJob, m_checkJob;
+    QPointer<Task> m_listTask, m_checkTask;
 };

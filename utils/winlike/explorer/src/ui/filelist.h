@@ -44,9 +44,11 @@ public:
     explicit FileList(QWidget *parent);
     void setPalette10(const WindowPalette &p);
     FileDelegate *names() const { return m_delegate; }
+    void setMessage(const QString &m) { m_message = m; viewport()->update(); } // shown when there are no rows
     QRect rowRect(const QModelIndex &index) const; // the highlight, 22 high
 
 protected:
+    void paintEvent(QPaintEvent *e) override;
     void drawRow(QPainter *p, const QStyleOptionViewItem &o, const QModelIndex &i) const override;
     void mouseMoveEvent(QMouseEvent *e) override;
     void mousePressEvent(QMouseEvent *e) override;
@@ -58,6 +60,7 @@ private:
     FileHeader *m_header;
     FileDelegate *m_delegate;
     QPersistentModelIndex m_hot;
+    QString m_message;
     bool m_keys = false;
     int m_sorted = 0; // the column of the last sort
 };

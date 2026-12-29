@@ -1,0 +1,120 @@
+// All that the Explorer needs from the system. Each system has one
+// implementation: src/kde/ is the one for Linux.
+//
+// The user interface has no other way to a file, and knows no path rules. To
+// it, a URL is only the name of a place. This interface makes each URL, and
+// shows it to the user as a path.
+//
+// `owner` is the widget that asks. The task is its child (see task.h), and the
+// dialogs of the system open above its window.
+#pragma once
+#include "fileinfo.h"
+#include "location.h"
+#include "task.h"
+#include <QObject>
+#include <QStringList>
+class QAction;
+class QWidget;
+
+// One open folder, always up to date. It ends when it is deleted.
+class Watch : public QObject
+{
+    Q_OBJECT
+public:
+    using QObject::QObject;
+    virtual void reload() = 0;
+    virtual FileInfo folder() const = 0; // the folder itself. Null before the first files
+
+Q_SIGNALS:
+    void reset(); // forget all files
+    void added(const QList<FileInfo> &files); // hidden files too
+    void changed(const QList<std::pair<QUrl, FileInfo>> &files); // the URL before, and the file now. A new name comes here
+    void removed(const QList<QUrl> &urls);
+    void done();
+    void failed(const QString &error);
+};
+
+// The folders that continue a text in the address bar.
+class Suggestions : public QObject
+{
+    Q_OBJECT
+public:
+    using QObject::QObject;
+    virtual void setFolder(const QUrl &folder) = 0; // for a text that is not a full path. Can be empty
+    virtual QStringList find(const QString &text) = 0; // what is known now
+
+Q_SIGNALS:
+    void more(); // a slow place answered: find() gives more
+};
+
+struct TextQuery {
+    QUrl folder;
+    QString text; // not a pattern. An upper-case letter makes the case count
+    bool hidden = false;
+    int lines = 2000, linesPerFile = 100, width = 300;
+    qint64 fileSize = 10 * 1024 * 1024;
+};
+
+class Files : public QObject
+{
+    Q_OBJECT
+public:
+    using QObject::QObject;
+
+    // Places and paths.
+    virtual QList<Crumb> places() const = 0; // the contents of This PC
+    virtual QList<QUrl> defaultPins() const = 0; // Quick access, before the user changes it
+    QList<Crumb> crumbs(const QUrl &url) const; // from This PC or Network, down to the place. Never empty
+    QString toText(const QUrl &url) const; // the path, as the user writes it
+    // Accepts all that toText() gives, and a path relative to `current`. Gives
+    // an invalid URL if it does not understand.
+    QUrl fromText(const QString &text, const QUrl &current) const;
+    virtual QUrl parentOf(const QUrl &url) const = 0; // the folder on the disk. crumbs() can go another way
+    virtual QString nameError(const QString &name) const = 0; // why a file cannot have this name. Empty: it can
+    virtual Suggestions *suggestions(QObject *owner) = 0;
+
+    // Read.
+    virtual Task *look(const QUrl &url, QWidget *owner) = 0; // found() has one file: this one
+    virtual Task *list(const QUrl &folder, bool hidden, QObject *owner) = 0; // one time. No questions to the user
+    virtual Watch *watch(const QUrl &folder, QWidget *owner) = 0;
+    virtual void describe(FileInfo &file) const = 0; // fills the type and the icon
+    virtual bool isRemote(const QUrl &url) const = 0; // be easy on the network
+    virtual bool canSearchIn(const FileInfo &folder) const = 0; // no: it holds no files of the user
+    virtual bool canSearchText(const QUrl &folder) const = 0;
+    virtual Task *searchText(const TextQuery &query, QObject *owner) = 0; // all lines of one file together
+
+    // Open.
+    virtual Task *open(const FileInfo &file, QWidget *owner) = 0; // with its program. Only the URL is necessary
+    virtual bool canOpenTerminal(const QUrl &folder) const = 0;
+    virtual Task *openTerminal(const QUrl &folder, QWidget *owner) = 0;
+    // The entries of other programs for a menu. The owner keeps them, so it
+    // must live as long as the menu.
+    virtual QList<QAction *> openWithEntries(const QList<FileInfo> &files, QWidget *window, QObject *owner) = 0;
+    virtual QList<QAction *> otherEntries(const QList<FileInfo> &files, QWidget *window, QObject *owner) = 0;
+    virtual void showProperties(const QList<FileInfo> &files, QWidget *owner) = 0;
+
+    // Change. The system asks the questions, shows the progress and the errors
+    // of rename, remove and paste, and keeps the steps for Undo.
+    virtual Task *makeFolder(const QUrl &folder, const QString &name, QWidget *owner) = 0; // shows no error
+    virtual Task *rename(const FileInfo &file, const QString &name, QWidget *owner) = 0; // found() has the file with its new name
+    virtual Task *askRename(const QList<FileInfo> &files, QWidget *owner) = 0; // in a dialog of the system
+    virtual Task *remove(const QList<FileInfo> &files, bool permanently, QWidget *owner) = 0;
+    virtual void putInClipboard(const QList<FileInfo> &files, bool cut) = 0;
+    virtual bool clipboardHasFiles() const = 0;
+    virtual Task *paste(const QUrl &folder, QWidget *owner) = 0;
+    virtual bool canUndo() const = 0;
+    virtual void undo() = 0;
+
+    // The desktop.
+    virtual void addShadow(QWidget *window) = 0; // for a window without a frame, after it shows
+
+Q_SIGNALS:
+    void clipboardChanged();
+    void undoChanged();
+
+protected:
+    // The same, but never for This PC, for Network or for an empty text.
+    virtual QList<Crumb> pathCrumbs(const QUrl &url) const = 0;
+    virtual QString pathText(const QUrl &url) const = 0;
+    virtual QUrl parsePath(const QString &text, const QUrl &current) const = 0; // current is empty if there is no folder
+};

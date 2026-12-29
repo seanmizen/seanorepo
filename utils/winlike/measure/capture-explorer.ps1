@@ -11,11 +11,20 @@
 # -Part menus captures the ribbon buttons and the context menus instead. It only
 # points at the menu items. It never clicks one.
 #
+# -Part search captures a search in the test tree, the preview pane, the details
+# pane, and the pointer on their dividers. It adds test files to the tree. It
+# turns each pane on and off again, also when it stops early. If a pane was on
+# before, the captures of "pane on" and "pane off" are the other way round.
+#
+# -Part keys follows the focus with Tab, F6 and the keys of the two boxes.
+# -Part feel captures drags, the navigation pane and the column chooser. It
+# needs a hidden ribbon. It cancels each drag with Esc.
+#
 # Do not use the mouse or the keyboard while it runs. Before each key or click,
 # the script checks that its own Explorer window has the focus, and that a click
 # is on that window. If not, it stops.
 param([string]$Out = 'D:\winlike-ref\out', [string]$Tree = 'D:\winlike-ref\tree',
-      [ValidateSet('window', 'menus')][string]$Part = 'window')
+      [ValidateSet('window', 'menus', 'search', 'keys', 'feel')][string]$Part = 'window')
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
 Add-Type @'
@@ -36,6 +45,11 @@ public static class W {
   [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, IntPtr e);
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, string l, uint f, uint t, out IntPtr r);
+  public struct C { public int Size, Flags; public IntPtr Cursor; public P At; }
+  [DllImport("user32.dll")] static extern bool GetCursorInfo(ref C c);
+  [DllImport("user32.dll")] static extern IntPtr LoadCursor(IntPtr h, IntPtr id);
+  // True when the pointer is the left and right arrow, thus on a divider.
+  public static bool OnDivider() { C c = new C(); c.Size = Marshal.SizeOf(typeof(C)); GetCursorInfo(ref c); return c.Cursor == LoadCursor(IntPtr.Zero, (IntPtr)32644); }
   [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int a, out R r, int s);
 }
 '@
@@ -129,7 +143,122 @@ function RibbonPart {
   if ((Rows) -notmatch '^Beta') { Click ($o.L + 300) ($o.T + 195) }
 }
 
+# Finds the dividers: moves the pointer along a line in the file area.
+function Dividers($name) {
+  $o = Bounds; $y = $o.B - 120; $on = @()
+  for ($x = $o.L + 150; $x -lt $o.Rt - 10; $x += 2) { [void][W]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 12; if ([W]::OnDivider()) { $on += ($x - $o.L) } }
+  Note "$name`: the divider pointer shows at x = $($on -join ' ')"
+  if ($on.Count) { Point ($o.L + $on[-1]) $y; Shot "$name-divider-hover" }
+}
+# One pane: on, captures, off. The key is a switch, and Windows remembers it.
+function PanePart($name, $keys) {
+  Focus; Keys $keys
+  try {
+    $o = Bounds; Point ($o.L + 500) ($o.B - 60); Shot "$name-none"
+    Focus; Click ($o.L + 400) ($o.T + 287); Point ($o.L + 500) ($o.B - 60); Start-Sleep -Milliseconds 800
+    Shot "$name-file"; Dump "uia-$name"; Dividers $name
+  } finally { Focus; Keys $keys }
+  Shot "$name-off"
+}
+function SearchPart {
+  foreach ($t in @(@('dark', 0), @('light', 1))) {
+    $n = $t[0]; SetTheme $t[1]
+    PanePart "$n-preview" '%p'
+    PanePart "$n-details" '%+p'
+    foreach ($s in @(@('name', 'needle'), @('text', 'winlike'), @('none', 'zzqqzz'))) {
+      Focus; Keys '^e'; Keys $s[1]; Shot "$n-search-$($s[0])-first"
+      Start-Sleep -Seconds 4; $o = Bounds; Point ($o.L + 900) ($o.B - 40); Shot "$n-search-$($s[0])"
+      if ($n -eq 'dark') { Dump "uia-search-$($s[0])"; Note "search $($s[0]): $(Focused)" }
+      if ($s[0] -eq 'name') { Point ($o.L + 400) ($o.T + 215); Shot "$n-search-row-hover"; Click ($o.L + 400) ($o.T + 215); Shot "$n-search-row-selected" }
+      Focus; Keys '^e'; Keys '{ESC}'; Keys '{ESC}'; Shot "$n-search-$($s[0])-after-esc"
+      Focus; Keys '%{LEFT}'; Shot "$n-search-$($s[0])-after-back"; Focus; Keys '%{RIGHT}'
+      if ($n -eq 'dark') { Shot "dark-search-$($s[0])-after-forward" }
+      Focus; Keys '^e'; Keys '^a'; Keys '{DEL}'; Start-Sleep -Milliseconds 800
+    }
+  }
+}
+
+# The keyboard: where the focus goes. It presses only keys that move the focus,
+# open and close a list, or edit the text of the two boxes.
+function Who {
+  $e = [System.Windows.Automation.AutomationElement]::FocusedElement
+  if (-not $e) { return 'nothing' }
+  $c = $e.Current; $v = $null; $t = ''
+  if ($e.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$v)) { $t = " value='$($v.Current.Value)'" }
+  "$($c.LocalizedControlType) '$($c.Name)' [$($c.ClassName)/$($c.AutomationId)] key='$($c.AccessKey)$($c.AcceleratorKey)' help='$($c.HelpText)'$t"
+}
+function Walk($name, $key, $count) { Focus; for ($i = 1; $i -le $count; $i++) { Keys $key; Note "$name $i`: $(Who)" } }
+function KeysPart {
+  Focus; Note "after opening: $(Who)"
+  Walk 'Tab' '{TAB}' 14
+  Walk 'Shift+Tab' '+{TAB}' 14
+  Walk 'F6' '{F6}' 8
+  Walk 'Shift+F6' '+{F6}' 8
+  foreach ($b in @(@('search', '^e'), @('address', '%d'))) {
+    $n = $b[0]
+    Focus; Keys $b[1]; Note "$n opened: $(Who)"
+    if ($n -eq 'address') { Keys '^a'; Keys '{DEL}'; Note "$n Ctrl+A Delete: $(Who)" }
+    foreach ($c in 'a', 'l') { Keys $c }; Start-Sleep -Milliseconds 1200; Note "$n typed al: $(Who)"
+    Keys '{BACKSPACE}'; Note "$n Backspace 1: $(Who)"
+    Keys '{BACKSPACE}'; Note "$n Backspace 2, empty: $(Who)"
+    Start-Sleep -Milliseconds 1500; Note "$n empty, later: $(Who)"; Shot "keys-$n-empty"
+    Keys '{BACKSPACE}'; Note "$n Backspace when empty: $(Who)"
+    Keys 'b'; Note "$n typed again: $(Who)"
+    Keys '^a'; Keys '{DEL}'; Note "$n Ctrl+A Delete again: $(Who)"
+    Keys 'b'; Start-Sleep -Milliseconds 1200; Keys '{TAB}'; Note "$n Tab with text: $(Who)"
+    Focus; Keys $b[1]; Keys '{ESC}'; Note "$n Esc 1: $(Who)"; Keys '{ESC}'; Note "$n Esc 2: $(Who)"; Keys '{ESC}'; Note "$n Esc 3: $(Who)"
+  }
+  Focus; Keys '^e'; Keys 'needle'; Keys '{ENTER}'; Start-Sleep -Seconds 3; Note "search Enter: $(Who)"
+  Keys '{F6}'; Note "search Enter, F6: $(Who)"
+  Focus; Keys '^e'; Keys '{ESC}'; Keys '{ESC}'; Note "search closed: $(Who)"
+}
+
+# The navigation pane, the drags and the column chooser. Every drag ends with
+# Esc before the button goes up, so nothing is dropped.
+function TreeRow($name, $nth) {
+  $c = New-Object System.Windows.Automation.AndCondition (New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::ControlTypeProperty), ([System.Windows.Automation.ControlType]::TreeItem)), (New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::NameProperty), $name)
+  $f = @((Root).FindAll('Descendants', $c)); $on = @($f | Where-Object { -not $_.Current.IsOffscreen })
+  if ($on.Count -le $nth) { [void]$notes.Add("no row '$name' number $nth ($($f.Count) in all)"); return $null }
+  $q = $on[$nth].Current.BoundingRectangle; $o = Bounds
+  [void]$notes.Add("row '{0}' {1}: {2},{3} size {4}x{5}" -f $name, $nth, ($q.X - $o.L), ($q.Y - $o.T), $q.Width, $q.Height); $q }
+function DragShots($name, $x1, $y1, $points) {
+  Guard; Point $x1 $y1; if ([W]::RootAt($x1, $y1) -ne $script:h) { throw 'The drag does not start on the test window.' }
+  [W]::mouse_event(2,0,0,0,[IntPtr]::Zero)
+  try { for ($i = 1; $i -le 6; $i++) { [void][W]::SetCursorPos($x1 + 3 * $i, $y1 + 2 * $i); Start-Sleep -Milliseconds 60 }
+    $i = 0; foreach ($q in $points) { $i++; [void][W]::SetCursorPos($q[0] - 2, $q[1]); Start-Sleep -Milliseconds 100; Point $q[0] $q[1]; Shot "$name-$i" }
+  } finally { Esc; [W]::mouse_event(4,0,0,0,[IntPtr]::Zero); Start-Sleep -Milliseconds 500 } }
+function FeelPart {
+  # Places with the ribbon hidden, from dark-nav-top.png.
+  $min = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Ribbon' -EA 0).MinimizedStateTabletModeOff
+  Note "ribbon hidden: $min"; if ($min -ne 1) { throw 'The ribbon is open. These places are for a hidden ribbon.' }
+  foreach ($t in @(@('dark', 0), @('light', 1))) {
+    $n = $t[0]; SetTheme $t[1]; Focus; $o = Bounds; $qx = $o.L + 950; $qy = $o.B - 60; $L = $o.L; $T0 = $o.T
+    Point ($L + 110) ($T0 + 400); Guard; [W]::mouse_event(0x800,0,0,6000,[IntPtr]::Zero); Start-Sleep -Milliseconds 600
+    DragShots "$n-drag-address" ($L + 118) ($T0 + 72) @(@(($L + 90), ($T0 + 118)), @(($L + 90), ($T0 + 154)), @(($L + 90), ($T0 + 166)), @(($L + 800), ($T0 + 450)))
+    Focus; DragShots "$n-drag-quick" ($L + 80) ($T0 + 118) @(@(($L + 800), ($T0 + 450)), @(($L + 300), ($T0 + 132)))
+    Focus; DragShots "$n-drag-pinned" ($L + 80) ($T0 + 166) @(@(($L + 90), ($T0 + 130)), @(($L + 800), ($T0 + 450)))
+    Focus; RightClick ($L + 80) ($T0 + 118); SaveMenu "$n-menu-nav-quick"; Esc; Esc
+    Focus; RightClick ($L + 75) ($T0 + 142); SaveMenu "$n-menu-nav-pinned"; Esc; Esc
+    Focus; Click ($L + 75) ($T0 + 142); Start-Sleep -Milliseconds 700; Shot "$n-nav-current-hover"; Note "$n click on Desktop: $(Who)"
+    Point $qx $qy; Shot "$n-nav-current-focus"
+    Keys '{TAB}'; Shot "$n-nav-current-tab"; Note "$n Tab: $(Who)"
+    Click $qx $qy; Shot "$n-nav-current-files-focus"; Note "$n click in the files: $(Who)"
+    Click ($L + 80) ($T0 + 118); Start-Sleep -Milliseconds 700; Point $qx $qy; Shot "$n-nav-quick-current"; Note "$n click on Quick access: $(Who)"
+    Focus; Keys '%{LEFT}'; Keys '%{LEFT}'; Start-Sleep -Milliseconds 700
+    foreach ($k in @(@('preview', '%p'), @('details', '%+p'))) { Focus; Keys $k[1]
+      try { Click ($L + 300) ($T0 + 237); Point $qx $qy; Start-Sleep -Milliseconds 900; Shot "$n-$($k[0])-file" } finally { Focus; Keys $k[1] } }
+  }
+  Focus; $o = Bounds; RightClick ($o.L + 540) ($o.T + 103); $m = Menus | Select-Object -First 1
+  if ($m) { $q = $m.Current.BoundingRectangle; Point ($q.X + 60) ($q.Y + $q.Height - 14)
+    [W]::mouse_event(2,0,0,0,[IntPtr]::Zero); [W]::mouse_event(4,0,0,0,[IntPtr]::Zero); Start-Sleep -Milliseconds 1200
+    $r = New-Object W+R; [void][W]::DwmGetWindowAttribute([W]::GetForegroundWindow(), 9, [ref]$r, 16)
+    ShotBox 'columns-dialog' $r.L $r.T ($r.Rt - $r.L) ($r.B - $r.T); Note "columns dialog $($r.Rt - $r.L)x$($r.B - $r.T): $(Who)"; Esc }
+}
+
 try {
+  if ($Part -eq 'search') {
+    foreach ($f in 'needle one.txt', 'Beta\needle two.txt', 'Gamma\Needle three.csv') { if (-not (Test-Path "$Tree\Alpha\$f")) { Set-Content "$Tree\Alpha\$f" 'a line with the word winlike in it' } }
+  }
   Start-Process explorer.exe "/n,`"$Tree\Alpha`""
   $shell = New-Object -ComObject Shell.Application
   $url = ([Uri]"$Tree\Alpha").AbsoluteUri
@@ -141,7 +270,7 @@ try {
   [void][W]::SetWindowPos($script:h, [IntPtr](-1), 200, 120, 1100, 640, 0x40)
   Start-Sleep -Milliseconds 700
 
-  if ($Part -eq 'menus') { RibbonPart }
+  if ($Part -eq 'menus') { RibbonPart } elseif ($Part -eq 'search') { SearchPart } elseif ($Part -eq 'keys') { KeysPart } elseif ($Part -eq 'feel') { FeelPart }
   else { foreach ($t in @(@('dark', 0), @('light', 1))) {
     $n = $t[0]; SetTheme $t[1]; Focus; Guard
     $o = Bounds

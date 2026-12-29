@@ -39,7 +39,7 @@ STATE="${XDG_STATE_HOME:-$HOME/.local/state}/winlike"
 PACKAGES=(
     kde-plasma-desktop kwin-wayland sddm plasma-systemmonitor
     dolphin konsole kde-spectacle ark kio-extras ffmpegthumbs
-    baloo6 fsearch
+    baloo6 fsearch ripgrep
     fonts-open-sans locales
 )
 missing=()

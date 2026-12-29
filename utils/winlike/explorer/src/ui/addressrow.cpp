@@ -12,9 +12,10 @@
 static constexpr int BarX = 106, BarY = 6, Gap = 12, RightEdge = 12, SearchMin = 80, BarMin = 200;
 static const QRect Buttons[] = {{4, 2, 30, 30}, {34, 2, 30, 30}, {64, 2, 17, 30}, {81, 2, 24, 30}};
 
-AddressRow::AddressRow(QWidget *parent)
+AddressRow::AddressRow(Files *files, QWidget *parent)
     : QWidget(parent)
-    , m_bar(new AddressBar(this))
+    , m_files(files)
+    , m_bar(new AddressBar(files, this))
     , m_search(new QLineEdit(this))
 {
     setFixedHeight(Height);
@@ -25,7 +26,9 @@ AddressRow::AddressRow(QWidget *parent)
     usePlainStyle(m_search);
     m_search->setAccessibleName(QStringLiteral("Search"));
     connect(m_bar, &AddressBar::navigate, this, &AddressRow::navigate);
-    connect(m_search, &QLineEdit::textChanged, this, &AddressRow::searchChanged);
+    connect(m_search, &QLineEdit::textEdited, this, &AddressRow::searchChanged);
+    connect(m_search, &QLineEdit::returnPressed, this, &AddressRow::searchNow);
+    m_search->installEventFilter(this);
 
     setPalette10(m_pal);
 }
@@ -46,12 +49,28 @@ void AddressRow::setState(const QUrl &url, const QList<QUrl> &steps, int at)
     m_at = at;
     if (other) {
         m_bar->setUrl(url);
-        m_search->clear();
         m_search->setPlaceholderText(QStringLiteral("Search %1").arg(m_bar->crumbs().last().name));
     }
     update();
 }
 
+void AddressRow::setSearch(const QString &text)
+{
+    // Not while the user types: the cursor moves, or a first space goes.
+    const bool blank = text.isEmpty() && m_search->hasFocus() && m_search->text().trimmed().isEmpty();
+    if (m_search->text() != text && !blank)
+        m_search->setText(text);
+}
+bool AddressRow::eventFilter(QObject *o, QEvent *e)
+{
+    if (o == m_search && e->type() == QEvent::KeyPress && static_cast<QKeyEvent *>(e)->key() == Qt::Key_Escape) {
+        m_search->clear();
+        Q_EMIT searchChanged({});
+        Q_EMIT searchLeft();
+        return true;
+    }
+    return QWidget::eventFilter(o, e);
+}
 QRect AddressRow::searchRect() const { return {width() - RightEdge - m_searchWidth, BarY, m_searchWidth, AddressBar::Height}; }
 QRect AddressRow::dividerRect() const { return {searchRect().left() - Gap, 0, Gap, Height}; }
 void AddressRow::resizeEvent(QResizeEvent *)
@@ -114,7 +133,7 @@ void AddressRow::mousePressEvent(QMouseEvent *e)
     else if (e->button() == Qt::LeftButton && buttonAt(p) == 2 && enabled(2)) {
         QMenu m(this);
         for (int i = int(m_steps.size()) - 1; i >= 0; --i) {
-            QAction *a = m.addAction(Location::crumbs(m_steps[i]).last().name, this, [this, i] { Q_EMIT step(i); });
+            QAction *a = m.addAction(m_files->crumbs(m_steps[i]).last().name, this, [this, i] { Q_EMIT step(i); });
             a->setCheckable(true);
             a->setChecked(i == m_at);
         }
