@@ -133,13 +133,14 @@ but only for the GTK theme Breeze, and it makes them square.
 
 ## Packages
 
-`debian/` makes three packages for Debian 13, on amd64 and arm64:
+`debian/` makes four packages for Debian 13, on amd64 and arm64:
 
 | Package | Contains |
 |---|---|
 | `sexplorer` | the Explorer |
 | `winlike-style` | the menu style |
 | `winlike-decoration` | the title bars, dark and light |
+| `winlike-icons` | the folders. Breeze gives all other icons |
 
 There are two ways to get them.
 

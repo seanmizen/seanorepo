@@ -25,6 +25,12 @@ QList<FileInfo> KdeFiles::computer() const
         {Places::Kind::Disk, {make("disks", "Devices and drives", 2), QStringLiteral("Local Disk"), QStringLiteral("drive-harddisk")}},
         {Places::Kind::NetworkDisk, {make("network", "Network locations", 3), QStringLiteral("Network Drive"), QStringLiteral("folder-remote")}},
     };
+    // The folders of the user have a symbol on them. The path can differ for each user.
+    QHash<QString, QString> special;
+    for (const auto &[where, icon] : {std::pair{QStandardPaths::DocumentsLocation, "folder-documents"}, {QStandardPaths::DownloadLocation, "folder-download"},
+             {QStandardPaths::MusicLocation, "folder-music"}, {QStandardPaths::PicturesLocation, "folder-pictures"}, {QStandardPaths::MoviesLocation, "folder-videos"}})
+        special.insert(QStandardPaths::writableLocation(where), QString::fromLatin1(icon));
+    special.remove(QDir::homePath()); // a user can have no such folder
     const QList<Disks::Disk> disks = m_disks->all();
     QList<FileInfo> out;
     for (const Places::Item &i : m_places->items()) {
@@ -36,7 +42,8 @@ QList<FileInfo> KdeFiles::computer() const
         f.folder = f.place = true;
         f.section = look.section;
         f.type = look.type;
-        f.icon = look.icon.isEmpty() ? QIcon() : QIcon::fromTheme(look.icon);
+        const QString icon = look.icon.isEmpty() ? special.value(i.path) : look.icon;
+        f.icon = icon.isEmpty() ? QIcon() : QIcon::fromTheme(icon);
         f.total = i.total;
         f.free = i.free;
         const auto disk = std::find_if(disks.cbegin(), disks.cend(), [&](const Disks::Disk &d) { return d.path == i.path; });

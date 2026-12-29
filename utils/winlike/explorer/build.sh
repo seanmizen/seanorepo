@@ -5,12 +5,12 @@
 # It installs a package, thus `sudo apt remove sexplorer` removes all of it.
 #
 # Usage: bash build.sh          # sexplorer
-#        bash build.sh --all    # also the menu style and the title bars
+#        bash build.sh --all    # also the menu style, the title bars and the icons
 set -euo pipefail
 SCRIPTS="$(cd "$(dirname "$0")/../scripts" && pwd)"
 [ "$(id -u)" -ne 0 ] || { echo "build.sh: run it as your normal user, not as root" >&2; exit 1; }
 names=(sexplorer)
-[ "${1:-}" != --all ] || names+=(winlike-style winlike-decoration)
+[ "${1:-}" != --all ] || names+=(winlike-style winlike-decoration winlike-icons)
 
 sudo bash "$SCRIPTS/build-deb.sh" --install-deps
 out="$(mktemp -d)"

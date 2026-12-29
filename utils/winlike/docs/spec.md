@@ -644,6 +644,17 @@ The keys are Ctrl+Shift+1 to 8, in the order of the table. Shift changes a digit
 another character on most keyboards, so ours looks at the key and not at the
 character.
 
+## Folder icons
+
+The icon theme `winlike` has our own yellow folder, and Breeze gives all other
+icons. Thus the Explorer, the desktop, Dolphin and the file dialogs show the same
+folder. `icons/make-theme.py` makes the theme.
+
+- The picture for 16 px is on whole pixels. One drawing is for all larger sizes.
+- Documents, Downloads, Music, Pictures and Videos have a symbol on the folder.
+- KDE makes a name shorter before it asks the parent theme. So "folder-new" would
+  give a plain folder. The theme has a link to Breeze for each such command.
+
 ## Thumbnails
 
 KDE makes them, in a program of its own, and keeps them for all programs. Dolphin
