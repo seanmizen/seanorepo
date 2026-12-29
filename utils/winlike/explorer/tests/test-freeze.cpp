@@ -8,6 +8,7 @@
 #include "mainwindow.h"
 #include "navpane.h"
 #include "slowdisk.h"
+#include <QImage>
 #include <QDir>
 #include <QMenu>
 #include <QTemporaryDir>
@@ -103,6 +104,27 @@ private Q_SLOTS:
         logCalls();
         QEXPECT_FAIL("", "The search looks up its folder and each result on the main thread.", Continue);
         ANSWERS("search", v->setSearch("pin"), v->isSearch() && !v->isSearching());
+        logCalls();
+    }
+    // The pictures of the files, from a disk that is slow.
+    void slowThumbnails()
+    {
+        const QString dir = m_home.path() + "/Pictures";
+        QVERIFY(QDir().mkpath(dir));
+        QImage picture(300, 200, QImage::Format_RGB32);
+        picture.fill(Qt::green);
+        for (int i = 0; i < 4; ++i)
+            QVERIFY(picture.save(dir + QStringLiteral("/p%1.png").arg(i)));
+        KdeFiles files;
+        MainWindow w(&files, MainWindow::Theme::Dark);
+        w.addView(u(dir));
+        w.show();
+        FolderView *v = w.view();
+        QTRY_COMPARE(v->count(), 4);
+        QTest::qWait(500);
+        SlowDisk::slow(dir.toUtf8(), Freeze::limit() + 60);
+        SlowDisk::forgetCalls();
+        ANSWERS("large icons with thumbnails", w.commands()->run(QStringLiteral("viewLargeIcons")), v->list()->hasThumbnail(u(dir + "/p3.png")));
         logCalls();
     }
 };

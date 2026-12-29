@@ -18,6 +18,7 @@
 #include <QMessageBox>
 #include <QMimeData>
 #include <QPushButton>
+#include <QSplitter>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -352,6 +353,15 @@ private Q_SLOTS:
         QVERIFY(w->isVisible());
         QTest::mouseClick(t, Qt::LeftButton, {}, t->captionRect(2).center());
         QVERIFY(!w->isVisible());
+    }
+    void dividersHaveThePointerOfTheWindowEdge()
+    {
+        MainWindow w(&m_files, MainWindow::Theme::Dark);
+        w.addView(u(m_home.path()));
+        const auto all = w.findChildren<QSplitter *>();
+        QCOMPARE(all.size(), 2);
+        for (const QSplitter *s : all)
+            QCOMPARE(s->handle(1)->cursor().shape(), s->orientation() == Qt::Horizontal ? Qt::SizeHorCursor : Qt::SizeVerCursor);
     }
     void navigationPane()
     {

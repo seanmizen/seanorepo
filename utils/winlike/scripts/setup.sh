@@ -39,7 +39,7 @@ STATE="${XDG_STATE_HOME:-$HOME/.local/state}/winlike"
 #------------------------------------------------------------------------------
 PACKAGES=(
     kde-plasma-desktop kwin-wayland kwin-common sddm plasma-systemmonitor
-    dolphin kde-spectacle ark kio-extras ffmpegthumbs
+    dolphin kde-spectacle ark kio-extras ffmpegthumbs kdegraphics-thumbnailers
     baloo6 fsearch ripgrep featherpad
     fonts-open-sans locales wget
 )
@@ -114,7 +114,7 @@ if ! grep -qx 'XKBLAYOUT="\?gb"\?' /etc/default/keyboard 2> /dev/null; then
 fi
 
 #------------------------------------------------------------------------------
-# 3. Backup, one time only
+# 3. Backup and the Recycle Bin, one time only
 #------------------------------------------------------------------------------
 if [ ! -e "$STATE/backup" ]; then
     mkdir -p "$STATE/backup"
@@ -122,6 +122,12 @@ if [ ! -e "$STATE/backup" ]; then
         [ ! -f "$CONFIG/$f" ] || cp -p "$CONFIG/$f" "$STATE/backup/"
     done
     changed "saved your KDE config files in $STATE/backup"
+    # A normal link, the same that the Explorer makes. Only on the first run, so
+    # it stays away if the user deletes it.
+    desktop="$(xdg-user-dir DESKTOP 2> /dev/null || echo "$HOME/Desktop")"
+    mkdir -p "$desktop"
+    printf '[Desktop Entry]\nType=Link\nName=Recycle Bin\nURL=winlike:/recycle-bin\nIcon=user-trash\n' > "$desktop/Recycle Bin - Shortcut.desktop"
+    changed "Recycle Bin on the desktop"
 fi
 
 #------------------------------------------------------------------------------
@@ -141,6 +147,12 @@ setting kdeglobals KDE SingleClick false bool
 for kind in text/plain text/markdown text/csv text/css text/x-log text/x-python text/x-csrc text/x-chdr text/x-c++src text/x-c++hdr \
     text/x-go text/rust application/json application/xml application/yaml application/toml application/javascript application/x-shellscript; do
     setting mimeapps.list "Default Applications" "$kind" featherpad.desktop
+done
+# Konqueror can open web pages too, and KDE takes one of the two if nobody says
+# which. Only for a user without a choice: a later choice stays.
+for kind in x-scheme-handler/http x-scheme-handler/https text/html application/xhtml+xml; do
+    [ -n "$(kreadconfig6 --file mimeapps.list --group "Default Applications" --key "$kind")" ] ||
+        setting mimeapps.list "Default Applications" "$kind" firefox-esr.desktop
 done
 # "Open in Terminal" uses this. Its own process, so that it opens in the folder.
 setting kdeglobals General TerminalApplication "ghostty --gtk-single-instance=false"
@@ -198,16 +210,6 @@ setting kwinrc org.kde.kdecoration2 BorderSize Tiny
 # Left: the icon with the window menu. Right: minimise, maximise, close.
 setting kwinrc org.kde.kdecoration2 ButtonsOnLeft M
 setting kwinrc org.kde.kdecoration2 ButtonsOnRight IAX
-# The Recycle Bin on the desktop. A link to trash:/ would open Dolphin. The file is
-# executable, because Plasma asks before it starts one that is not.
-desktop="$(xdg-user-dir DESKTOP 2> /dev/null || echo "$HOME/Desktop")"
-bin="$desktop/recycle-bin.desktop"
-bin_text=$'[Desktop Entry]\nType=Application\nName=Recycle Bin\nExec=sexplorer winlike:/recycle-bin\nIcon=user-trash\n'
-if [ -d "$desktop" ] && command -v sexplorer > /dev/null && ! { [ -x "$bin" ] && printf %s "$bin_text" | cmp -s - "$bin"; }; then
-    printf %s "$bin_text" > "$bin"
-    chmod +x "$bin"
-    changed "Recycle Bin on the desktop"
-fi
 # The Explorer had a different name before.
 while read -r line; do changed "$line"; done < <(bash "$HERE/rename-explorer.sh")
 # The Start key needs no setting. Plasma opens the launcher with it, and the

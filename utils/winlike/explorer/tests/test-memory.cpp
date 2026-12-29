@@ -334,7 +334,7 @@ private Q_SLOTS:
         QTRY_COMPARE(w->view()->count(), 4);
         NavPane *n = w->navPane();
         n->setPinned({u(Docs)});
-        QCOMPARE(n->shownNames(), QStringList({"Quick access", "Documents", "This PC", "Desktop", "Documents", "Local Disk (C:)", "Data (D:)", "Network", "Recycle Bin"}));
+        QCOMPARE(n->shownNames(), QStringList({"Quick access", "Documents", "This PC", "Desktop", "Documents", "Local Disk (C:)", "Data (D:)", "Network"}));
         QTest::mouseClick(n->viewport(), Qt::LeftButton, {}, n->arrowRect(1).center());
         QTRY_COMPARE(n->shownNames().mid(1, 3), QStringList({"Documents", "Sub 2", "Sub 10"}));
         QTest::mouseClick(n->viewport(), Qt::LeftButton, {}, n->rowRect(3).center());
@@ -378,6 +378,104 @@ private Q_SLOTS:
         QCOMPARE(go("x", {"README", ".profile", "A.TXT", "b.txt"}, {"X (1).txt"}), QString("x (1)|x (2)|x (2).TXT|x (3).txt"));
         QCOMPARE(go("%1 %3.txt", {"a.txt"}), QString("%1 %3 (1).txt"));
     }
+    void thumbnails()
+    {
+        const QString dir = "D:\\Pictures";
+        for (int i = 0; i < 400; ++i)
+            m->put(dir + QStringLiteral("\\p%1.png").arg(i, 3, 10, QLatin1Char('0')), "x");
+        m->put(dir + "\\a.txt", "text");
+        m->put(dir + "\\b.png", ""); // empty: no picture, and nobody asks
+        auto w = open(dir);
+        FolderView *v = w->view();
+        FileList *l = v->list();
+        QTRY_COMPARE(v->count(), 402);
+        l->grab();
+        QTest::qWait(150);
+        QVERIFY(m->pictured.isEmpty()); // small icons
+        QVERIFY(run(w.get(), "viewLargeIcons"));
+        QTRY_VERIFY(l->hasThumbnail(u(dir + "\\p000.png")));
+        const QStringList first = m->pictured.value(0);
+        QVERIFY2(first.size() > 5 && first.size() < 100, qPrintable(QString::number(first.size()))); // only what the user sees
+        QVERIFY(first.contains("a.txt") && !first.contains("b.png"));
+        QTRY_VERIFY(l->hasThumbnail(u(dir + u'\\' + first.last())));
+        shot(w.get(), "thumbnails");
+        // The whole picture, in the middle: this one is twice as wide as high.
+        const QRect cell = l->visualRect(l->model()->index(2, 0));
+        const QImage seen = l->viewport()->grab().toImage();
+        const int x = cell.center().x(), top = cell.y() + l->layout().pictureAt.y(), size = l->look().picture;
+        QCOMPARE(seen.pixelColor(x, top + size / 2), QColor(Qt::red));
+        QVERIFY(seen.pixelColor(x, top + size / 8) != QColor(Qt::red));
+        // The text file has none, and nobody asks again.
+        QTest::qWait(200);
+        const qsizetype calls = m->pictured.size();
+        l->viewport()->update();
+        QTest::qWait(200);
+        QCOMPARE(m->pictured.size(), calls);
+        // A jump asks for the new ones, not for all between.
+        l->scrollToBottom();
+        QTRY_VERIFY(l->hasThumbnail(u(dir + "\\p399.png")));
+        QVERIFY(!l->hasThumbnail(u(dir + "\\p200.png")));
+        l->scrollToTop();
+        QTest::qWait(200);
+        QVERIFY(!m->pictured.last().contains("p000.png")); // the list kept it
+        // Another folder in the middle of the work: no answer comes for the first one.
+        m->delay = 20;
+        l->verticalScrollBar()->setValue(l->verticalScrollBar()->maximum() / 2);
+        l->grab();
+        QTRY_VERIFY(m->running > 0);
+        v->open(u(Docs));
+        QTRY_COMPARE(v->url(), u(Docs));
+        QTRY_COMPARE(m->running, 0);
+        m->delay = 0;
+        v->setThumbnails(false, false);
+        v->open(u(dir));
+        QTRY_COMPARE(v->count(), 402);
+        m->pictured.clear();
+        l->grab();
+        QTest::qWait(150);
+        QVERIFY(m->pictured.isEmpty());
+        QVERIFY(!l->hasThumbnail(u(dir + "\\p000.png")));
+    }
+    // Windows hides the bin in the pane. On the desktop it is a normal link.
+    void whereTheBinIs()
+    {
+        const QString link = "C:\\Users\\Ann\\Desktop\\Recycle Bin - Shortcut";
+        auto w = open(Docs);
+        auto tick = [&](const char *text) -> int {
+            QMenu menu;
+            w->fillNavMenu(&menu);
+            QSignalSpy looked(m.get(), &Files::binOnDesktopChanged);
+            looked.wait();
+            for (QAction *a : menu.actions())
+                if (a->text() == QLatin1String(text))
+                    return a->isChecked();
+            return -1;
+        };
+        QCOMPARE(tick("Show Recycle Bin"), 0);
+        QVERIFY(run(w.get(), "navBin"));
+        QCOMPARE(w->navPane()->shownNames().last(), QString("Recycle Bin"));
+        QCOMPARE(tick("Show Recycle Bin"), 1);
+        QCOMPARE(open(Docs)->navPane()->shownNames().last(), QString("Recycle Bin")); // a new window too
+        // Its row goes while it is the current row.
+        const int row = w->navPane()->shownNames().size() - 1;
+        QTest::mouseClick(w->navPane()->viewport(), Qt::LeftButton, {}, w->navPane()->rowRect(row).center());
+        QTRY_COMPARE(w->view()->url(), Location::recycleBin());
+        QVERIFY(run(w.get(), "navBin"));
+        QCOMPARE(w->navPane()->shownNames().last(), QString("Network"));
+        w->navPane()->grab();
+
+        QCOMPARE(tick("Recycle Bin on desktop"), 0);
+        QVERIFY(run(w.get(), "binOnDesktop"));
+        QTRY_VERIFY(m->has(link));
+        QCOMPARE(tick("Recycle Bin on desktop"), 1);
+        m->take(link); // by the user, on the desktop
+        QCOMPARE(tick("Recycle Bin on desktop"), 0);
+        QVERIFY(run(w.get(), "binOnDesktop"));
+        QTRY_VERIFY(m->has(link));
+        QCOMPARE(tick("Recycle Bin on desktop"), 1);
+        QVERIFY(run(w.get(), "binOnDesktop"));
+        QTRY_VERIFY(!m->has(link));
+    }
     void recycleBin()
     {
         const QString dir = "C:\\del";
@@ -418,7 +516,7 @@ private Q_SLOTS:
         w->fillMenu(&one, true, false);
         QCOMPARE(texts(one), QString("Restore|-|Cut|-|Delete|-|Properties"));
         w->fillMenu(&none, false, false);
-        QVERIFY2(texts(none).contains("|-|Empty Recycle Bin|Restore all items|-|"), qPrintable(texts(none)));
+        QVERIFY2(texts(none).contains("|-|Empty Recycle Bin|Restore all items|-|Recycle Bin on desktop|-|"), qPrintable(texts(none)));
         // Other places can change now, and the bin stays.
         Q_EMIT m->placesChanged();
         QCOMPARE(v->count(), 4);

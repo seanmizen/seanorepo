@@ -416,6 +416,11 @@ and Date modified, in this order. The widths are ours.
 - Restore puts a file back. If its folder is gone, the folder comes back too. If a
   different file has the name now, the system asks. Without an answer, it replaces nothing.
 - Restore all items and Empty Recycle Bin are in the menu of the empty part.
+- The navigation pane hides the bin by default, as Windows. The menu of the empty
+  part of the pane shows it.
+- On the desktop, the bin is a normal link that the user can delete. The entry
+  "Recycle Bin on desktop" makes or deletes it. Its tick comes from a look at the
+  desktop. `setup.sh` makes the link on the first run only.
 
 ## Copies and conflicts
 
@@ -510,6 +515,7 @@ numbers of the Details view.
 | Rows of the text pane | 21 px apart, highlight 22 px | Details view |
 | Title of the text pane | 25 px high, colour of the column header | Details view |
 | Divider | 1 px, colour of the navigation divider | Navigation pane |
+| Pointer on a divider | As on the edge of the window. Only the edge of a column has the split pointer | Measured |
 | Text pane, first height | 200 px | Our choice |
 | Path and size in a list of another width | They move with the width | Our choice |
 | Order of the results | By name | Our choice |
@@ -648,6 +654,22 @@ folder. `icons/make-theme.py` makes the theme.
 - Documents, Downloads, Music, Pictures and Videos have a symbol on the folder.
 - KDE makes a name shorter before it asks the parent theme. So "folder-new" would
   give a plain folder. The theme has a link to Breeze for each such command.
+
+## Thumbnails
+
+KDE makes them, in a program of its own, and keeps them for all programs. Dolphin
+does the same, and we use its list of file types. The rules below are ours.
+
+- The views with pictures of 32 px or more have them. The others keep the icon.
+- The list asks only for the files that the user sees. After a scroll it stops the
+  old work.
+- The picture is in the middle, whole, and never larger than the original.
+- An empty file, a folder and a disk keep their icon.
+- KDE does one file at a time, and can wait 20 s for a bad PDF file. So PDF and
+  PostScript files are last.
+- All the work with the disk is on a different thread. On the main thread, a slow
+  disk stopped the window for 7 s.
+- "Always show icons, never thumbnails" is in Options, View.
 
 ## Selection box
 

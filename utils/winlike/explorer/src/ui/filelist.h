@@ -12,7 +12,9 @@
 #include <QSet>
 #include <QTreeView>
 #include <QBasicTimer>
+#include <QCache>
 #include <QElapsedTimer>
+#include <functional>
 #include <optional>
 class QMenu;
 
@@ -38,6 +40,7 @@ public:
     ViewLayout layout = ViewLayout::of(Looks::Details);
     QString marked; // the text of the search. The names show where it is
     int markAge = 0; // in ms, from the first result
+    std::function<const QPixmap *(const FileInfo &file)> thumbnail; // null: the icon
     static constexpr int MarkHold = 2000, MarkFade = 1500, MarkStep = 60;
     QString display(const QModelIndex &index) const;
     void paint(QPainter *p, const QStyleOptionViewItem &o, const QModelIndex &i) const override; // a cell of the Details view
@@ -86,6 +89,13 @@ public:
     Look look() const { return layout().look; }
     const ViewLayout &layout() const { return m_delegate->layout; }
     void setExtensions(bool on);
+    // The small pictures of the files. The list asks for the ones that the user
+    // sees, and keeps the last ones. In the views with small icons there are none.
+    static constexpr int SmallestThumbnail = 32;
+    void setThumbnails(bool on);
+    void addThumbnail(const QUrl &file, const QImage &picture);
+    void endThumbnails(); // the files without an answer have none
+    bool hasThumbnail(const QUrl &file) const;
     // A file that stays at its place in the window, while others change.
     QModelIndex firstVisible() const;
     void scrollSoThat(const QModelIndex &i, QPoint isAt);
@@ -112,6 +122,7 @@ public:
     QModelIndex dropRow() const { return m_drop; }
 
 Q_SIGNALS:
+    void thumbnailsWanted(const QList<FileInfo> &files, int pixels); // in place of all that it wanted before
     void editNext(int step); // Tab in the editor: 1, and Shift+Tab: -1. The editor gave its name before
     void dragWanted(bool rightButton); // of the selected files
     void columnsChanged(); // by the user
@@ -142,6 +153,15 @@ protected:
 
 private:
     const WindowPalette *m_pal = &WindowPalette::dark();
+    struct Thumbnail { QPixmap picture; QDateTime modified; quint64 size; int pixels; }; // no picture: the file has none
+    const Thumbnail *thumbnailOf(const FileInfo &file) const; // null: nobody asked yet, or the file is different now
+    void wantThumbnails();
+    void forgetWanted();
+    int thumbnailPixels() const;
+    bool m_thumbnails = false;
+    QCache<QUrl, Thumbnail> m_pictures{64 * 1024}; // in KB
+    QHash<QUrl, FileInfo> m_wanted;
+    QBasicTimer m_wantTimer;
     FileHeader *m_header;
     FileDelegate *m_delegate;
     void applyColumns();

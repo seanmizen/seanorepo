@@ -96,6 +96,11 @@ public:
     virtual void describe(FileInfo &file) const = 0; // fills the type, the icon, the attributes, the owner and the place of a link
     // The type that the name gives, without a look at the disk, so it is fast for
     // 40,000 files. Empty if the name does not say.
+    // Small pictures of what is in the files, at most `pixels` wide and high, in
+    // this order. A program of its own reads the files, because a bad file can
+    // stop it. picture() comes for each file that has one. Without `network`, no
+    // file on the network has one, because the whole file must come over it.
+    virtual Task *thumbnails(const QList<FileInfo> &files, int pixels, bool network, QObject *owner) = 0;
     virtual QString typeFromName(const FileInfo &file) const = 0;
     virtual bool isRemote(const QUrl &url) const = 0; // be easy on the network
     virtual bool canSearchIn(const FileInfo &folder) const = 0; // no: it holds no files of the user
@@ -134,6 +139,11 @@ public:
     // a file replaces a different one.
     virtual Task *restore(const QList<FileInfo> &files, QWidget *owner) = 0; // a folder that is gone comes back too
     virtual Task *emptyBin(QWidget *owner) = 0;
+    // The bin on the desktop is a normal link, and the user can delete it as each
+    // file. So nothing keeps the state. This is what the last look found.
+    virtual bool binOnDesktop() const = 0;
+    virtual void lookForBinOnDesktop() = 0; // binOnDesktopChanged() tells the answer, also if it is the same
+    virtual Task *putBinOnDesktop(bool on, QWidget *owner) = 0; // makes the link, or deletes each link to the bin. Shows no error
     virtual void putInClipboard(const QList<FileInfo> &files, bool cut) = 0;
     virtual bool clipboardHasFiles() const = 0;
     // Runs when a copy or a move finds a different file with the same name. The
@@ -171,6 +181,7 @@ Q_SIGNALS:
     void clipboardChanged();
     void undoChanged();
     void templatesChanged();
+    void binOnDesktopChanged();
 
 protected:
     // The same, but never for the places of location.h or for an empty text.

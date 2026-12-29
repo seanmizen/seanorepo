@@ -47,6 +47,7 @@ static KindKeys keysOf(Kind kind)
 }
 static QSettings settings() { return QSettings(QStringLiteral("sexplorer"), QStringLiteral("sexplorer")); }
 
+static const QString ThumbnailsKey = QStringLiteral("thumbnails"), FarThumbnailsKey = QStringLiteral("networkThumbnails");
 MainWindow::MainWindow(Files *files, Theme theme)
     : m_files(files)
     , m_theme(theme)
@@ -77,6 +78,7 @@ MainWindow::MainWindow(Files *files, Theme theme)
     m_split->setHandleWidth(1);
     usePlainStyle(m_split);
     m_split->setChildrenCollapsible(false);
+    m_split->handle(1)->setCursor(Qt::SizeHorCursor); // as on the edge of the window. Qt gives the one for columns
     m_split->setStretchFactor(1, 1);
 
     QSettings s = settings();
@@ -91,6 +93,12 @@ MainWindow::MainWindow(Files *files, Theme theme)
     connect(m_nav, &NavPane::navigate, this, [this](const QUrl &u) { view()->open(u); });
     connect(m_nav, &NavPane::openInNewWindow, this, &MainWindow::openWindow);
     connect(m_nav, &NavPane::pinsChanged, this, &MainWindow::changePins);
+    m_nav->setShowsBin(s.value(QStringLiteral("navBin"), false).toBool());
+    connect(m_nav, &NavPane::emptyPartMenuWanted, this, [this](QPoint global) {
+        QMenu m(this);
+        fillNavMenu(&m);
+        m.exec(global);
+    });
     connect(m_nav, &NavPane::linksWanted, this, &MainWindow::makeLinks);
     connect(m_nav, &NavPane::filesDropped, this, &MainWindow::dropFiles);
     connect(m_row->bar(), &AddressBar::filesDropped, this, &MainWindow::dropFiles);
@@ -175,6 +183,7 @@ int MainWindow::addView(const QUrl &url)
     connect(v, &FolderView::menuRequested, this, &MainWindow::showMenu);
     v->setShowsHidden(settings().value(QStringLiteral("hidden"), false).toBool());
     v->setShowsExtensions(settings().value(QStringLiteral("extensions"), true).toBool());
+    v->setThumbnails(settings().value(ThumbnailsKey, true).toBool(), settings().value(FarThumbnailsKey, false).toBool());
     setCurrentView(viewCount() - 1);
     applyTheme();
     v->open(url);
@@ -263,6 +272,22 @@ void MainWindow::addCommands()
     add("restore", "Restore", {}, [this] { view()->restore(); }, [bin, some] { return bin() && some(); });
     add("restoreAll", "Restore all items", {}, [this] { view()->selectNone(); view()->restore(); }, [this, bin] { return bin() && view()->count(); });
     add("emptyBin", "Empty Recycle Bin", {}, [this] { view()->emptyBin(); }, [this, bin] { return bin() && view()->count(); });
+    add("navBin", "Show Recycle Bin", {},
+        [this] {
+            m_nav->setShowsBin(!m_nav->showsBin());
+            settings().setValue(QStringLiteral("navBin"), m_nav->showsBin());
+            m_nav->setCurrent(view()->url());
+            Q_EMIT m_commands->changed();
+        },
+        [] { return true; }, [this] { return m_nav->showsBin(); });
+    add("binOnDesktop", "Recycle Bin on desktop", {},
+        [this] {
+            connect(m_files->putBinOnDesktop(!m_files->binOnDesktop(), this), &Task::done, this, [this](Task::End end, const QString &error) {
+                if (end == Task::End::Failed)
+                    showError(error);
+            });
+        },
+        [] { return true; }, [this] { return m_files->binOnDesktop(); });
     add("newFolder", "New folder", {Qt::CTRL | Qt::SHIFT | Qt::Key_N}, [this] { view()->newFolder(); }, [this, real] { return real() && !view()->isSearch(); });
     add("properties", "Properties", {Qt::ALT | Qt::Key_Return}, [this] { view()->properties(); }, [real, there] { return real() || there(); });
     add("eject", "Eject", {}, [this] { view()->eject(); }, [this, one] { return one() && view()->selectedItems().first().ejects; });
@@ -435,6 +460,13 @@ void MainWindow::showOptions()
     d->setAttribute(Qt::WA_DeleteOnClose);
     auto *bar = new ToolbarPage(m_commands, m_title->buttons(), TitleBar::standardButtons());
     d->addPage(QStringLiteral("Quick Access Toolbar"), bar, [this, bar] { changeToolbar(bar->ids()); });
+    auto *look = new ViewPage(settings().value(ThumbnailsKey, true).toBool(), settings().value(FarThumbnailsKey, false).toBool());
+    d->addPage(QStringLiteral("View"), look, [this, look] {
+        settings().setValue(ThumbnailsKey, look->thumbnails());
+        settings().setValue(FarThumbnailsKey, look->network());
+        for (FolderView *v : m_views)
+            v->setThumbnails(look->thumbnails(), look->network());
+    });
     d->open();
 }
 // Of this kind of place, now and later.
@@ -496,6 +528,24 @@ void MainWindow::fillNew(QMenu *menu)
     menu->addSeparator();
     for (const FileInfo &f : m_files->templates())
         add(f.icon, f.label, [this, f] { view()->newFile(f); });
+}
+// The user can delete the link in each program, so the tick waits for a new look.
+void MainWindow::putBinEntry(QMenu *menu)
+{
+    const Command *c = m_commands->find(QStringLiteral("binOnDesktop"));
+    QAction *a = menu->addAction(c->text, this, [this] { m_commands->run(QStringLiteral("binOnDesktop")); });
+    a->setCheckable(true);
+    a->setChecked(c->checked());
+    connect(m_files, &Files::binOnDesktopChanged, a, [this, a] { a->setChecked(m_files->binOnDesktop()); });
+    m_files->lookForBinOnDesktop();
+}
+void MainWindow::fillNavMenu(QMenu *menu)
+{
+    const Command *c = m_commands->find(QStringLiteral("navBin"));
+    QAction *a = menu->addAction(c->text, this, [this] { m_commands->run(QStringLiteral("navBin")); });
+    a->setCheckable(true);
+    a->setChecked(c->checked());
+    putBinEntry(menu);
 }
 void MainWindow::showMenu(QPoint global, bool onFile)
 {
@@ -578,6 +628,8 @@ void MainWindow::fillMenu(QMenu *menu, bool onFile, bool more)
         if (view()->kind() == Kind::Bin) {
             put("emptyBin");
             put("restoreAll");
+            menu->addSeparator();
+            putBinEntry(menu);
             menu->addSeparator();
         }
         put("paste");

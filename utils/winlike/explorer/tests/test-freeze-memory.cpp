@@ -127,7 +127,7 @@ private Q_SLOTS:
         n->viewport()->installEventFilter(&look);
 
         m.setPlaces(all);
-        QCOMPARE(n->shownNames().mid(row("This PC")), QStringList({"This PC", "Desktop", "Documents", "Sub", "Local Disk (C:)", "Data (D:)", "Network", "Recycle Bin"}));
+        QCOMPARE(n->shownNames().mid(row("This PC")), QStringList({"This PC", "Desktop", "Documents", "Sub", "Local Disk (C:)", "Data (D:)", "Network"}));
         QCOMPARE(n->currentRow(), row("Data (D:)"));
         QTest::qWait(50);
         look.names.removeDuplicates();

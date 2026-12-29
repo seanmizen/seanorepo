@@ -1,6 +1,7 @@
 #include "options.h"
 #include "commands.h"
 #include "glyphs.h"
+#include <QCheckBox>
 #include <QDialogButtonBox>
 #include <QGridLayout>
 #include <QLabel>
@@ -33,6 +34,22 @@ void OptionsDialog::accept()
         keep();
     QDialog::accept();
 }
+
+ViewPage::ViewPage(bool thumbnails, bool network)
+    : m_never(new QCheckBox(QStringLiteral("&Always show icons, never thumbnails"), this))
+    , m_network(new QCheckBox(QStringLiteral("Show thumbnails of files on the &network"), this))
+{
+    m_never->setChecked(!thumbnails);
+    m_network->setChecked(network);
+    m_network->setEnabled(thumbnails);
+    connect(m_never, &QCheckBox::toggled, m_network, &QWidget::setDisabled);
+    auto *box = new QVBoxLayout(this);
+    box->addWidget(m_never);
+    box->addWidget(m_network);
+    box->addStretch();
+}
+bool ViewPage::thumbnails() const { return !m_never->isChecked(); }
+bool ViewPage::network() const { return m_network->isChecked(); }
 
 ToolbarPage::ToolbarPage(const Commands *commands, const QStringList &now, const QStringList &standard)
     : m_commands(commands)

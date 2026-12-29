@@ -32,6 +32,8 @@ public:
     void setCurrent(const QUrl &url); // the folder that is open now
     void stay(); // the folder of a click did not open, so the row before it is current again
     void setPinned(const QList<QUrl> &urls);
+    void setShowsBin(bool on); // Windows hides it here by default
+    bool showsBin() const;
     QList<QUrl> pinned() const;
     static QList<QUrl> withPin(QList<QUrl> pins, const QUrl &url, int at = -1); // moves it if it is there. -1: the end
     void setPalette10(const WindowPalette &p);
@@ -46,6 +48,7 @@ public:
 Q_SIGNALS:
     void navigate(const QUrl &url);
     void openInNewWindow(const QUrl &url);
+    void emptyPartMenuWanted(QPoint global);
     void pinsChanged(const QList<QUrl> &urls); // by the user
     void linksWanted(const QList<QUrl> &places, const QUrl &folder);
     void filesDropped(const DraggedFiles &files, const QUrl &folder, DropAction action, QPoint global);

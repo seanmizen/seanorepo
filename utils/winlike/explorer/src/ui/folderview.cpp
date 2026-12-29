@@ -44,6 +44,7 @@ FolderView::FolderView(Files *files, QWidget *parent)
     m_split->addWidget(m_text);
     m_split->setHandleWidth(1);
     m_split->setChildrenCollapsible(false);
+    m_split->handle(1)->setCursor(Qt::SizeVerCursor);
     m_split->setStretchFactor(0, 1);
     m_split->setStretchFactor(1, 0);
     usePlainStyle(m_split);
@@ -51,6 +52,16 @@ FolderView::FolderView(Files *files, QWidget *parent)
     for (FileList *l : m_lists) {
         m_stack->addWidget(l);
         setUpList(l);
+        auto now = std::make_shared<QPointer<Task>>(); // one at a time: a new one is for what the user sees now
+        connect(l, &FileList::thumbnailsWanted, this, [this, l, now](const QList<FileInfo> &files, int pixels) {
+            if (*now)
+                (*now)->cancel();
+            if (files.isEmpty())
+                return;
+            *now = m_files->thumbnails(files, pixels, m_farThumbnails, this);
+            connect(*now, &Task::picture, l, &FileList::addThumbnail);
+            connect(*now, &Task::done, l, &FileList::endThumbnails);
+        });
     }
     setFocusProxy(m_list);
     m_found->setLook(Looks::Content);
@@ -766,6 +777,12 @@ void FolderView::setShowsExtensions(bool on)
     m_extensions = on;
     for (FileList *l : m_lists)
         l->setExtensions(on);
+}
+void FolderView::setThumbnails(bool on, bool network)
+{
+    m_farThumbnails = network;
+    for (FileList *l : m_lists)
+        l->setThumbnails(on);
 }
 void FolderView::setPalette10(const WindowPalette &p)
 {
