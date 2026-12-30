@@ -155,3 +155,44 @@ describe('obell-uptime', () => {
     expect(devOutbox[0].text).toContain('HTTP 502');
   });
 });
+
+describe('habits-reminder', () => {
+  test('yesterday is the London date of the day before', async () => {
+    const { yesterdayInLondon } = await import('./jobs/habits-reminder');
+    // 12:00 in summer (BST) and in winter (GMT).
+    expect(yesterdayInLondon(new Date('2026-07-01T11:00:00Z'))).toBe(
+      '2026-06-30',
+    );
+    expect(yesterdayInLondon(new Date('2026-12-30T12:00:00Z'))).toBe(
+      '2026-12-29',
+    );
+  });
+
+  test('sends one email when yesterday has no entry', async () => {
+    const { habitsReminder } = await import('./jobs/habits-reminder');
+    const db = openDb(':memory:');
+    serve({ body: JSON.stringify({ date: 'x', logged: false }) });
+    await runJob(db, habitsReminder);
+    expect(devOutbox).toHaveLength(1);
+    expect(devOutbox[0].text).toContain('habits.seanmizen.com/?date=');
+    expect(recentRuns(db, 'habits-reminder', 1)[0].status).toBe('notice');
+  });
+
+  test('sends nothing when yesterday has an entry', async () => {
+    const { habitsReminder } = await import('./jobs/habits-reminder');
+    const db = openDb(':memory:');
+    serve({ body: JSON.stringify({ date: 'x', logged: true }) });
+    await runJob(db, habitsReminder);
+    expect(devOutbox).toHaveLength(0);
+    expect(recentRuns(db, 'habits-reminder', 1)[0].status).toBe('ok');
+  });
+
+  test('a failed call is an error run, and sends no email', async () => {
+    const { habitsReminder } = await import('./jobs/habits-reminder');
+    const db = openDb(':memory:');
+    serve({ status: 502 });
+    await runJob(db, habitsReminder);
+    expect(devOutbox).toHaveLength(0);
+    expect(recentRuns(db, 'habits-reminder', 1)[0].status).toBe('error');
+  });
+});

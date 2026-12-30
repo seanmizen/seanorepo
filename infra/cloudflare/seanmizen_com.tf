@@ -116,6 +116,17 @@ resource "cloudflare_dns_record" "seanmizen_com_home_cname" {
   zone_id = cloudflare_zone.seanmizen_com.id
 }
 
+# The habit log (apps/habits). Cloudflare Access covers all of it
+# (access.tf).
+resource "cloudflare_dns_record" "seanmizen_com_habits_cname" {
+  content = "${cloudflare_zero_trust_tunnel_cloudflared.seanmizen_3.id}.cfargotunnel.com"
+  name    = "habits.seanmizen.com"
+  proxied = true
+  ttl     = 1
+  type    = "CNAME"
+  zone_id = cloudflare_zone.seanmizen_com.id
+}
+
 resource "cloudflare_dns_record" "seanmizen_com_voxel_cname" {
   content = "${cloudflare_zero_trust_tunnel_cloudflared.seanmizen_3.id}.cfargotunnel.com"
   name    = "voxel.seanmizen.com"

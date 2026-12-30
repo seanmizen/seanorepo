@@ -1,0 +1,94 @@
+# habits - habits.seanmizen.com
+# Ports: 4140 (FE, the page) / 4141 (BE, habits-be).
+#
+# Cloudflare Access covers all of habits.seanmizen.com
+# (infra/cloudflare/access.tf, REQ-HABITS-002). The page is not on the LAN
+# edge (infra/edge): Access needs the HTTPS of the tunnel.
+#
+# /etc/seanorepo/habits.env holds the Access values
+# (HABITS_ACCESS_TEAM_DOMAIN, HABITS_ACCESS_AUD), which are not secret.
+# Without it, the data routes answer 503.
+
+x-frontend-base: &frontend-base
+  container_name: habits
+  build:
+    context: ../..
+    dockerfile: apps/habits/dockerfile
+    target: ${BUILD_TARGET:-dev}
+  ports:
+    - "${PUBLISH_ADDR:-127.0.0.1}:4140:4140"
+
+x-backend-base: &backend-base
+  container_name: habits-backend
+  build:
+    context: ../..
+    dockerfile: apps/habits/habits-be/dockerfile
+    target: ${BUILD_TARGET:-dev}
+  ports:
+    - "${PUBLISH_ADDR:-127.0.0.1}:4141:4141"
+
+services:
+  frontend:
+    <<: *frontend-base
+    profiles: ["prod"]
+    restart: unless-stopped
+
+  frontend-dev:
+    <<: *frontend-base
+    environment:
+      - API_PROXY_TARGET=http://backend-dev:4141
+    volumes:
+      - type: bind
+        source: ../..
+        target: /app
+      - fe_node_modules:/app/node_modules
+    profiles: ["dev"]
+
+  backend:
+    <<: *backend-base
+    environment:
+      - PORT=4141
+      # On the named volume, so a redeploy keeps the data (REQ-HABITS-001).
+      - DB_PATH=/app/db/habits.sqlite
+      - LOG_LEVEL=info
+    env_file:
+      - path: /etc/seanorepo/habits.env
+        required: false
+    profiles: ["prod"]
+    restart: unless-stopped
+    volumes:
+      - habits_data:/app/db
+    # The cron job habits-reminder asks habits-backend:4141 on the edge
+    # network (REQ-HABITS-005). The edge (Caddy) has no block for it.
+    networks:
+      default: {}
+      edge:
+        aliases: [habits-backend]
+
+  backend-dev:
+    <<: *backend-base
+    environment:
+      - PORT=4141
+      - DB_PATH=/app/db/habits.sqlite
+      - LOG_LEVEL=debug
+      # Local only: the data routes need no Cloudflare Access.
+      - HABITS_DEV_AUTH=1
+    profiles: ["dev"]
+    volumes:
+      - type: bind
+        source: ../..
+        target: /app
+      - be_node_modules:/app/node_modules
+      - habits_dev_data:/app/db
+
+volumes:
+  # The log. It exists only on the machine that runs the prod profile.
+  habits_data:
+  habits_dev_data:
+  fe_node_modules:
+  be_node_modules:
+
+networks:
+  # Shared with infra/edge and apps/cron. deploy.sh and prod:docker create it.
+  edge:
+    external: true
