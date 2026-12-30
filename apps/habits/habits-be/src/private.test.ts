@@ -459,7 +459,7 @@ describe('a page with the key of a vault that is gone', () => {
     const old = await makeVault();
     const now = await makeVault();
     await s.call(cookie, 'POST', '/vault', old.body);
-    await s.call(cookie, 'DELETE', '/vault');
+    await s.call(cookie, 'DELETE', `/vault?vault=${old.body.id}`);
     await s.call(cookie, 'POST', '/vault', now.body);
     const h = await openHabit(s, old);
     const body = await h.body();
@@ -477,6 +477,8 @@ describe('a page with the key of a vault that is gone', () => {
       ['PUT', `/log/${today}/${slug}`, { vault, sealed }],
       ['PUT', '/vault/order', { vault, sealed }],
       ['POST', '/vault/keys', { vault, key: old.body.keys[0] }],
+      ['DELETE', `/vault?vault=${vault}`],
+      ['DELETE', '/vault'],
     ] as const)
       expect((await s.call(cookie, method, path, payload)).status).toBe(409);
     expect((await s.call(cookie, 'GET', '/vault')).json.vault).toEqual(
@@ -609,7 +611,7 @@ describe('the keys on the server (REQ-HABITS-024)', () => {
     const h = await openHabit(s, v);
     await s.call(cookie, 'POST', '/vault', v.body);
     await s.call(cookie, 'POST', `/mine/${h.slug}/seal`, await h.body());
-    await s.call(cookie, 'DELETE', '/vault');
+    await s.call(cookie, 'DELETE', `/vault?vault=${v.body.id}`);
     const mine = (await s.call(cookie, 'GET', '/mine')).json.habits;
     expect(mine.map((x: { name: string }) => x.name)).toEqual([OPEN]);
     expect((await s.call(cookie, 'GET', '/vault')).json.vault).toBeNull();

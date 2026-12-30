@@ -125,7 +125,8 @@ server and the database have only ciphertext. The code is in `src/crypto.ts`
 - The slug of an encrypted habit is random, and the ciphertext has a fixed
   size (or the next power of two).
 
-- Each write has the id of the vault. The server refuses a write with the key
+- Each write of ciphertext, and the delete of the vault, has the id of the
+  vault. The server refuses a write with the key
   of a vault that is gone, because nobody could read it.
 - The order of the private habits is ciphertext too.
 
@@ -138,11 +139,14 @@ server logs a warning, and tries again each minute and at each start.
 **What it does not hide:**
 
 - How many private habits a user has, the dates that have an entry, the time
-  of each save, and the date that a habit was removed.
+  of each save, and the date that a habit was removed or put back.
+- Which of the first seven habits are private, for a user from before
+  REQ-HABITS-017. Their names are in this repository, so the ones that are not
+  open are the private ones. The rows do not show which is which.
 - The name of a public habit that other people added before its owner made it
   private. Their copies stay. The link to the owner goes.
-- The name of an open habit, in old copies: backups from before the
-  encryption, and review emails that went out before. Delete the backups. At
+- Old copies: backups from before the encryption, and review emails that went
+  out before. These have the names of habits that were private too. Delete the backups. At
   the log level `debug`, the server also writes the URL of each request, and
   the URL of an open habit has its name.
 - A change by a page that is still open on another device, and does not know
@@ -223,7 +227,7 @@ All routes start with `/api/habits`. "Session": the cookie from sign-in.
 | `GET /vault` | session | `{ vault: { id, keys } }`, or null. Each key is ciphertext. |
 | `POST /vault`, `POST /vault/keys` | session | Makes the vault, or adds a passkey, or replaces the recovery code. |
 | `PUT /vault/order` | session | `{ vault, sealed }`. The order of all the habits, as ciphertext. |
-| `DELETE /vault` | session | Deletes the vault and each encrypted habit. |
+| `DELETE /vault?vault=` | session | Deletes the vault and each encrypted habit. |
 | `POST /sealed`, `PUT /sealed/:slug` | session | `{ vault, slug, sealed }`. Makes or changes an encrypted habit. |
 | `GET /mine/:slug/entries` | session | Each entry of one habit. |
 | `POST /mine/:slug/seal`, `/unseal` | session | Changes a habit to or from encrypted, with each entry, in one step. |

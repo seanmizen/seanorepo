@@ -197,7 +197,8 @@ export const addVaultKey = (vault: string, key: VaultKey) =>
 export const putSealedOrder = (vault: string, sealed: string) =>
   call('/vault/order', { method: 'PUT', body: { vault, sealed } });
 
-export const deleteVault = () => call('/vault', { method: 'DELETE' });
+export const deleteVault = (vault: string) =>
+  call(`/vault?vault=${vault}`, { method: 'DELETE' });
 
 export const createSealed = (vault: string, slug: string, sealed: string) =>
   call('/sealed', { method: 'POST', body: { vault, slug, sealed } });

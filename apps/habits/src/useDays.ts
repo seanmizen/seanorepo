@@ -52,6 +52,9 @@ export const useDays = (
   const openRef = useRef(open);
   openRef.current = open;
   const refusals = useRef(0);
+  const saves = useRef(0);
+  /** `date/slug` -> its last save, and the number of that save. */
+  const done = useRef(new Map<string, { n: number; entry: Entry }>());
   const [, show] = useReducer((n: number) => n + 1, 0);
   const [saveState, setSaveState] = useState<SaveState>('saved');
   const [loadError, setLoadError] = useState(false);
@@ -63,6 +66,7 @@ export const useDays = (
       const range = `${from}/${to}`;
       if (live.asked.has(range)) return;
       live.asked.add(range);
+      const before = saves.current;
       try {
         const rows = new Map(
           (await fetchLog(from, to)).map((r) => [r.date, r]),
@@ -84,8 +88,13 @@ export const useDays = (
         }
         // The key or the habits changed while this loaded.
         if (now.current !== live) return;
-        // An entry with a save on the way keeps the value on the screen.
-        for (const [k, w] of waiting.current) {
+        // An entry with a save on the way, or with a save after the question,
+        // keeps the value on the screen. The answer can be older.
+        const newer = [
+          ...[...done.current].filter(([, d]) => d.n > before),
+          ...waiting.current,
+        ];
+        for (const [k, w] of newer) {
           const [date, slug] = k.split('/');
           if (next[date]) next[date][slug] = w.entry;
         }
@@ -136,6 +145,7 @@ export const useDays = (
         }
         return;
       }
+      done.current.set(k, { n: ++saves.current, entry: w.entry });
       if (waiting.current.get(k) === w) waiting.current.delete(k);
       if (waiting.current.size === 0) setSaveState('saved');
     },

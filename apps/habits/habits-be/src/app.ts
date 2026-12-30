@@ -503,10 +503,17 @@ const buildApp = ({
   );
 
   /** Deletes each encrypted habit too: nobody can read them without a key. */
-  app.delete('/api/habits/vault', { preHandler: signedIn }, async (request) => {
-    store.destroyVault((request.user as User).id);
-    return { ok: true };
-  });
+  app.delete<{ Querystring: { vault?: string } }>(
+    '/api/habits/vault',
+    { preHandler: signedIn },
+    async (request, reply) => {
+      const userId = (request.user as User).id;
+      if (!store.isVault(userId, String(request.query.vault)))
+        return reply.code(409).send(OLD_VAULT);
+      store.destroyVault(userId);
+      return { ok: true };
+    },
+  );
 
   app.put<{ Body: { sealed?: unknown; vault?: unknown } }>(
     '/api/habits/vault/order',

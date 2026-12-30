@@ -297,8 +297,8 @@ export const PrivatePage = () => {
     )
       return;
     run(async () => {
-      await deleteVault();
-      await vault.refresh();
+      if (state.status !== 'locked') return;
+      await deleteVault(state.vault.id).finally(vault.refresh);
       await refresh();
     });
   };

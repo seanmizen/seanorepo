@@ -16,7 +16,11 @@ import { LEGACY_HABITS, PUBLIC_SEEDS } from './seeds';
  * (REQ-HABITS-023).
  */
 
-/** A new table or column does not change it, so the version before can run. */
+/**
+ * A new table or column does not change it, so the version before can start.
+ * But with an encrypted entry, that version cannot show the log of the user,
+ * or the feed of the followers.
+ */
 const VERSION = 2;
 
 const createTables = (db: Database) => {

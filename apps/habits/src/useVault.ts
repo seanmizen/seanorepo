@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
 } from 'react';
 import {
@@ -157,41 +158,53 @@ export const useLoadVault = (username: string) => {
   const [state, setState] = useState<VaultState | null>(null);
   const [failed, setFailed] = useState(false);
 
+  const now = useRef<VaultState | null>(null);
+  /** A slow old answer must not replace a newer state. */
+  const turn = useRef(0);
+  /** This device could save the key. Some private modes cannot. */
+  const kept = useRef(false);
+  const show = useCallback((next: VaultState) => {
+    now.current = next;
+    setState(next);
+  }, []);
+
   const refresh = useCallback(async () => {
+    const mine = ++turn.current;
     try {
       const vault = await getVault();
+      if (turn.current !== mine) return;
       await keepOnly(vault?.id ?? null);
-      const key = vault && (await savedKey(vault.id));
-      setState((old) =>
-        !vault
-          ? { status: 'none' }
-          : key
-            ? {
-                status: 'open',
-                vault,
-                // The same key object, so the days do not load again.
-                key:
-                  old?.status === 'open' && old.vault.id === vault.id
-                    ? old.key
-                    : key,
-              }
-            : { status: 'locked', vault },
-      );
+      const saved = vault && (await savedKey(vault.id));
+      if (turn.current !== mine) return;
       setFailed(false);
+      if (!vault) return show({ status: 'none' });
+      const old = now.current;
+      const same =
+        old?.status === 'open' && old.vault.id === vault.id ? old.key : null;
+      if (saved) kept.current = true;
+      // A key that was saved and is gone: another tab signed out. The same
+      // key object stays, so the days do not load again.
+      const key = saved || !kept.current ? (same ?? saved) : null;
+      show(key ? { status: 'open', vault, key } : { status: 'locked', vault });
     } catch {
-      setFailed(true);
+      if (turn.current === mine) setFailed(true);
     }
-  }, []);
+  }, [show]);
   useEffect(() => {
     refresh();
   }, [refresh]);
 
-  const open = useCallback(async (vault: Vault, raw: RawKey) => {
-    const key = await importDataKey(raw);
-    raw.fill(0);
-    await saveKey(vault.id, key);
-    setState({ status: 'open', vault, key });
-  }, []);
+  const open = useCallback(
+    async (vault: Vault, raw: RawKey) => {
+      const key = await importDataKey(raw);
+      raw.fill(0);
+      turn.current++;
+      kept.current = await saveKey(vault.id, key);
+      turn.current++;
+      show({ status: 'open', vault, key });
+    },
+    [show],
+  );
 
   const vault = state && state.status !== 'none' ? state.vault : null;
   const need = () => {

@@ -35,9 +35,12 @@ export const savedKey = (vaultId: string): Promise<CryptoKey | undefined> =>
     () => undefined,
   );
 
-/** A browser that cannot save it asks again at the next visit. */
+/** False: this browser cannot save it, and asks again at the next visit. */
 export const saveKey = (vaultId: string, key: CryptoKey) =>
-  run('readwrite', (s) => s.put(key, vaultId)).catch(() => undefined);
+  run('readwrite', (s) => s.put(key, vaultId)).then(
+    () => true,
+    () => false,
+  );
 
 /** Forgets each key but the one of this vault: another person used the device. */
 export const keepOnly = async (vaultId: string | null) => {

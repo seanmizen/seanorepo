@@ -77,6 +77,8 @@ const find = (word, buffers) => {
 const got = [];
 let logs = '';
 let dropSeal = false;
+/** Holds back the answer to one path: `{ path, ms }`. */
+let slow = null;
 
 const backend = spawn('bun', ['src/index.ts'], {
   cwd: join(HERE, 'habits-be'),
@@ -123,7 +125,13 @@ const proxy = createServer((req, res) => {
       },
       (r) => {
         res.writeHead(r.statusCode, r.headers);
-        r.pipe(res);
+        const held =
+          slow && req.method === 'GET' && req.url.startsWith(slow.path);
+        const parts = [];
+        r.on('data', (x) => parts.push(x));
+        r.on('end', () =>
+          setTimeout(() => res.end(Buffer.concat(parts)), held ? slow.ms : 0),
+        );
       },
     );
     out.on('error', () => res.destroy());
@@ -714,6 +722,100 @@ try {
   check(
     'no sideways scroll',
     (await c.evaluate(() => document.documentElement.scrollWidth)) <= 390,
+  );
+
+  // Slow answers, and a browser that cannot save the key.
+  const back = (p) =>
+    p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  const e = await device();
+  await e.bringToFront();
+  await signIn(e, 'eve@example.com');
+  await wait(e, 'Welcome');
+  await e.$eval('input.inline', (x) => x.select());
+  await e.type('input.inline', 'eve');
+  await e.click('button[type=submit]');
+  await wait(e, 'Add your first habit');
+  await e.goto(`${SITE}/log/new`);
+  await wait(e, 'WHAT DO YOU LOG?');
+  await type(e, 'Name of the habit', 'Alpha');
+  await click(e, 'Add to my log');
+  await wait(e, 'LOGGED');
+  // Another device adds a habit, so the days load again during a tap.
+  await e.evaluate(() =>
+    fetch('/api/habits/mine', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Beta',
+        spec: {
+          fields: [{ id: 'a', label: 'A', kind: 'check', extra: false }],
+          need: 'all',
+          rest: false,
+        },
+      }),
+    }),
+  );
+  slow = { path: '/api/habits/log', ms: 1500 };
+  await click(e, 'Alpha');
+  await back(e);
+  await wait(e, 'Beta');
+  await sleep(2500);
+  slow = null;
+  check(
+    'a slow old answer does not hide a saved tap',
+    (await row(e, 'Alpha')) === 'Done',
+    await row(e, 'Alpha'),
+  );
+
+  await e.goto(`${SITE}/private`);
+  await click(e, 'Use only a recovery code');
+  await wait(e, 'YOUR RECOVERY CODE');
+  const code4 = await e.$eval('.recovery', (x) => x.textContent);
+  slow = { path: '/api/habits/vault', ms: 2000 };
+  await back(e);
+  await sleep(200);
+  await type(e, 'Type the last 4 characters', code4.slice(-4));
+  await click(e, 'I have saved it');
+  await wait(e, 'Private habits are ready');
+  await sleep(2300);
+  slow = null;
+  await e.reload();
+  await wait(e, 'Private habits');
+  await sleep(300);
+  check(
+    'a slow old answer does not lock a new vault',
+    (await text(e)).includes('Private habits are ready'),
+    await text(e),
+  );
+  await e.goto(`${SITE}/log/edit`);
+  await click(e, 'Alpha: private');
+  await wait(e, 'is private and encrypted');
+
+  const f = await device();
+  await f.evaluateOnNewDocument(() => {
+    IDBObjectStore.prototype.put = () => {
+      throw new Error('no storage');
+    };
+  });
+  await f.bringToFront();
+  await signIn(f, 'eve@example.com');
+  await wait(f, 'is locked');
+  await click(f, 'Unlock');
+  await type(f, 'Recovery code', code4);
+  await click(f, 'Unlock with the code');
+  await wait(f, '1 private habit is encrypted');
+  await click(f, 'Choose what is private');
+  await click(f, 'Alpha');
+  await wait(f, 'DETAILS');
+  await type(f, 'Name of the habit', 'Alpha two');
+  await back(f);
+  await sleep(600);
+  check(
+    'a browser that cannot save the key keeps the form',
+    (await f
+      .$eval('input[aria-label="Name of the habit"]', (x) => x.value)
+      .catch(() => '')) === 'Alpha two',
+    await text(f),
   );
 } catch (e) {
   failed++;
