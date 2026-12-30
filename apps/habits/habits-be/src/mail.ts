@@ -1,9 +1,8 @@
 import nodemailer, { type Transporter } from 'nodemailer';
 
 /**
- * Email for habits-be: the sign-in code and the noon reminder. The SMTP
- * values are the same as for apps/cron (the shared Gmail sender), so
- * docker-compose.yml loads /etc/seanorepo/cron.env too.
+ * Email for habits-be: the sign-in code, the noon reminder and the reviews.
+ * The SMTP values come from /etc/seanorepo/habits.env.
  */
 
 type Mail = { to: string; subject: string; text: string };

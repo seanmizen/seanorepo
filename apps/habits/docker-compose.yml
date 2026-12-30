@@ -4,9 +4,8 @@
 # Users sign in with a code by email (REQ-HABITS-006). The page is not on the
 # LAN edge (infra/edge): the session cookie needs the HTTPS of the tunnel.
 #
-# habits-be reads the SMTP_* values from /etc/seanorepo/cron.env (the shared
-# sender of apps/cron), and HABITS_OWNER_EMAIL from
-# /etc/seanorepo/habits.env. Neither file is in git.
+# habits-be reads the SMTP_* values and HABITS_OWNER_EMAIL from
+# /etc/seanorepo/habits.env. The file is not in git.
 
 x-frontend-base: &frontend-base
   container_name: habits
@@ -51,8 +50,6 @@ services:
       - DB_PATH=/app/db/habits.sqlite
       - LOG_LEVEL=info
     env_file:
-      - path: /etc/seanorepo/cron.env
-        required: false
       - path: /etc/seanorepo/habits.env
         required: false
     profiles: ["prod"]
