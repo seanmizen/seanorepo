@@ -127,6 +127,16 @@ resource "cloudflare_dns_record" "seanmizen_com_habits_cname" {
   zone_id = cloudflare_zone.seanmizen_com.id
 }
 
+# Bedtime (apps/bedtime): pictures for a bedtime story, as the story is told.
+resource "cloudflare_dns_record" "seanmizen_com_bedtime_cname" {
+  content = "${cloudflare_zero_trust_tunnel_cloudflared.seanmizen_3.id}.cfargotunnel.com"
+  name    = "bedtime.seanmizen.com"
+  proxied = true
+  ttl     = 1
+  type    = "CNAME"
+  zone_id = cloudflare_zone.seanmizen_com.id
+}
+
 resource "cloudflare_dns_record" "seanmizen_com_voxel_cname" {
   content = "${cloudflare_zero_trust_tunnel_cloudflared.seanmizen_3.id}.cfargotunnel.com"
   name    = "voxel.seanmizen.com"
