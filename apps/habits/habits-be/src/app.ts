@@ -570,11 +570,9 @@ const buildApp = ({
       if (request.headers['cf-connecting-ip']) return reply.code(404).send();
       const { period, date } = request.body ?? {};
       if (!PERIODS.includes(period as Period) || !isDate(date)) {
-        return reply
-          .code(400)
-          .send({
-            error: 'Give period (week, month or year) and date (YYYY-MM-DD).',
-          });
+        return reply.code(400).send({
+          error: 'Give period (week, month or year) and date (YYYY-MM-DD).',
+        });
       }
       const { from, to } = periodOf(period as Period, date);
       const users = accounts.toReview(period as Period, from, to);
