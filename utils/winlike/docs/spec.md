@@ -675,6 +675,8 @@ show the same pictures.
   drawing is for all larger sizes.
 - Documents, Downloads, Music, Pictures and Videos have a symbol on the folder.
 - The Start button is an S of one line, under the names that Plasma uses.
+- Arrows, notifications, sorting, the eye, plus and minus are lines in the colour of the
+  text. KDE puts the colour of the scheme in them. All other commands are in colour.
 - KDE looks for a similar name in our theme before it asks the parent theme. So
   "folder-new" would give a plain folder, and the speaker of the taskbar would give a
   page of music. The theme has a link to Breeze for each such name.

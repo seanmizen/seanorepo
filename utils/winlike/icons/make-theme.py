@@ -28,7 +28,7 @@ Directories={all}
 """
 SMALL = "\n[{context}/16]\nSize=16\nContext={name}\nType=Fixed\n"
 LARGE = "\n[{context}/scalable]\nSize=48\nMinSize=17\nMaxSize=1024\nContext={name}\nType=Scalable\n"
-CONTEXTS = {"places": "Places", "devices": "Devices", "mimetypes": "MimeTypes", "apps": "Applications", "actions": "Actions", "status": "Status"}
+CONTEXTS = {"places": "Places", "devices": "Devices", "mimetypes": "MimeTypes", "apps": "Applications", "actions": "Actions", "status": "Status", "emblems": "Emblems"}
 
 
 def groups_of(theme: Path) -> dict[str, str]:
