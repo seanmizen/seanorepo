@@ -1,5 +1,5 @@
 import type { Database } from 'bun:sqlite';
-import { existsSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import {
   dayStatus,
   type Entry,
@@ -11,11 +11,12 @@ import { type Day, legacyStatus, parseDay } from './legacy';
 import { LEGACY_HABITS, PUBLIC_SEEDS } from './seeds';
 
 /**
- * The tables for the habits of each user (REQ-HABITS-017), and the move of
- * the old log into them (REQ-HABITS-021).
+ * The tables for the habits of each user (REQ-HABITS-017), the move of the
+ * old log into them (REQ-HABITS-021), and the tables for encrypted habits
+ * (REQ-HABITS-023).
  */
 
-const VERSION = 2;
+const VERSION = 3;
 
 const createTables = (db: Database) => {
   // The public list. A user who adds a habit gets a copy, so a change here
@@ -59,6 +60,43 @@ const createTables = (db: Database) => {
     date TEXT NOT NULL,
     PRIMARY KEY (user_id, date)
   )`);
+};
+
+const createVault = (db: Database) => {
+  // Not null: the habit is encrypted. Then name, spec and role say nothing,
+  // and entries.data is ciphertext too.
+  db.run('ALTER TABLE user_habits ADD COLUMN sealed TEXT');
+  db.run(`CREATE TABLE vaults (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    id TEXT NOT NULL UNIQUE,
+    created_at INTEGER NOT NULL
+  )`);
+  // The key of the user, encrypted by a passkey or by the recovery code. The
+  // server never gets a key that opens one of these.
+  db.run(`CREATE TABLE vault_keys (
+    id TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES vaults(user_id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    credential TEXT,
+    salt TEXT NOT NULL,
+    wrapped TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  )`);
+  db.run('CREATE INDEX vault_keys_user ON vault_keys (user_id)');
+};
+
+const copyPath = (path: string) => `${path}.before-custom-habits`;
+
+/**
+ * Removes the plain text that a delete leaves in the file: free pages, the
+ * WAL, and the copy from before the move. It runs after a habit is encrypted,
+ * and at each start with an encrypted habit, because the first run can stop
+ * half way.
+ */
+const purge = (db: Database, path: string) => {
+  if (path !== ':memory:') rmSync(copyPath(path), { force: true });
+  db.run('VACUUM');
+  db.query('PRAGMA wal_checkpoint(TRUNCATE)').all();
 };
 
 /** An old day as one entry for each habit. */
@@ -164,8 +202,15 @@ const migrate = (db: Database, path: string, now = Date.now()) => {
     .query<{ user_version: number }, []>('PRAGMA user_version')
     .get()?.user_version;
   if (version === VERSION) return;
+  if (version === 2) {
+    db.transaction(() => {
+      createVault(db);
+      db.run(`PRAGMA user_version = ${VERSION}`);
+    }).immediate();
+    return;
+  }
   // A copy of the file from before the move, on the same volume.
-  const copy = `${path}.before-custom-habits`;
+  const copy = copyPath(path);
   const hasLog = db.query('SELECT 1 FROM user_days LIMIT 1').get() !== null;
   if (hasLog && path !== ':memory:' && !existsSync(copy)) {
     db.query('VACUUM INTO ?').run(copy);
@@ -178,8 +223,9 @@ const migrate = (db: Database, path: string, now = Date.now()) => {
       ).run(s.key, s.name, JSON.stringify(s.spec), now);
     }
     moveLog(db, now);
+    createVault(db);
     db.run(`PRAGMA user_version = ${VERSION}`);
   }).immediate();
 };
 
-export { migrate, toEntries };
+export { migrate, purge, toEntries };

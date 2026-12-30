@@ -1,0 +1,230 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+} from 'react';
+import {
+  addVaultKey,
+  createVault,
+  getVault,
+  type Vault,
+  type VaultKey,
+} from './api';
+import {
+  at,
+  fromBase64,
+  importDataKey,
+  newCode,
+  parseCode,
+  randomBytes,
+  toBase64,
+  unwrapKey,
+  wrapKey,
+} from './crypto';
+import { savedKey, saveKey } from './keyStore';
+import { makePasskey, readPasskey } from './passkey';
+
+/**
+ * The vault of the user: the keys for the private habits (REQ-HABITS-023,
+ * REQ-HABITS-024). none: not set up. locked: this device has no key.
+ */
+export type VaultState =
+  | { status: 'none' }
+  | { status: 'locked'; vault: Vault }
+  | { status: 'open'; vault: Vault; key: CryptoKey };
+
+type RawKey = Uint8Array<ArrayBuffer>;
+
+const newId = () =>
+  [...randomBytes(16)].map((b) => b.toString(16).padStart(2, '0')).join('');
+
+const makeKey = async (
+  raw: RawKey,
+  vaultId: string,
+  kind: VaultKey['kind'],
+  secret: RawKey,
+  salt: string,
+  credential: string | null,
+): Promise<VaultKey> => {
+  const id = newId();
+  const wrapped = await wrapKey(
+    raw,
+    secret,
+    fromBase64(salt),
+    kind,
+    at.key(vaultId, id),
+  );
+  return { id, kind, credential, salt, wrapped };
+};
+
+const recoveryKey = async (raw: RawKey, vaultId: string) => {
+  const code = newCode();
+  const key = await makeKey(
+    raw,
+    vaultId,
+    'recovery',
+    parseCode(code) as RawKey,
+    toBase64(randomBytes(32)),
+    null,
+  );
+  return { code, key };
+};
+
+const passkeyKey = async (
+  raw: RawKey,
+  vaultId: string,
+  username: string,
+  existing: string[],
+) => {
+  const p = await makePasskey(username, existing);
+  return makeKey(raw, vaultId, 'passkey', p.secret, p.salt, p.credential);
+};
+
+const passkeysOf = (v: Vault) =>
+  v.keys.filter(
+    (k) => k.kind === 'passkey' && k.credential !== null,
+  ) as (VaultKey & { credential: string })[];
+
+/**
+ * A new vault, and its recovery code. Nothing goes to the server: finish()
+ * sends it, after the user has the code.
+ */
+export const prepareVault = async (
+  username: string,
+  withPasskey: boolean,
+  open: (vault: Vault, raw: RawKey) => Promise<void>,
+) => {
+  const id = newId();
+  const raw = randomBytes(32);
+  const keys: VaultKey[] = [];
+  if (withPasskey) keys.push(await passkeyKey(raw, id, username, []));
+  const { code, key } = await recoveryKey(raw, id);
+  keys.push(key);
+  const vault: Vault = { id, keys };
+  return {
+    code,
+    finish: async () => {
+      await createVault(vault);
+      await open(vault, raw);
+    },
+  };
+};
+
+const withPasskey = async (vault: Vault): Promise<RawKey> => {
+  const keys = passkeysOf(vault);
+  const { credential, secret } = await readPasskey(keys);
+  const k = keys.find((x) => x.credential === credential);
+  if (!k) throw new Error('This passkey is not for your private habits.');
+  return unwrapKey(
+    k.wrapped,
+    secret,
+    fromBase64(k.salt),
+    k.kind,
+    at.key(vault.id, k.id),
+  );
+};
+
+const withCode = async (vault: Vault, text: string): Promise<RawKey> => {
+  const secret = parseCode(text);
+  if (!secret)
+    throw new Error('A recovery code has 8 groups of 4 letters and numbers.');
+  for (const k of vault.keys.filter((x) => x.kind === 'recovery')) {
+    try {
+      return await unwrapKey(
+        k.wrapped,
+        secret,
+        fromBase64(k.salt),
+        k.kind,
+        at.key(vault.id, k.id),
+      );
+    } catch {
+      // Not this key.
+    }
+  }
+  throw new Error('That is not your recovery code. Nothing was changed.');
+};
+
+export const hasPasskey = (v: Vault) => passkeysOf(v).length > 0;
+
+/** The state of the vault, and each way to open it. */
+export const useLoadVault = (username: string) => {
+  const [state, setState] = useState<VaultState | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  const refresh = useCallback(async () => {
+    try {
+      const vault = await getVault();
+      const key = vault && (await savedKey(vault.id));
+      setState(
+        !vault
+          ? { status: 'none' }
+          : key
+            ? { status: 'open', vault, key }
+            : { status: 'locked', vault },
+      );
+      setFailed(false);
+    } catch {
+      setFailed(true);
+    }
+  }, []);
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
+
+  const open = useCallback(async (vault: Vault, raw: RawKey) => {
+    const key = await importDataKey(raw);
+    raw.fill(0);
+    await saveKey(vault.id, key);
+    setState({ status: 'open', vault, key });
+  }, []);
+
+  const vault = state && state.status !== 'none' ? state.vault : null;
+  const need = () => {
+    if (!vault) throw new Error('Set up private habits first.');
+    return vault;
+  };
+  return {
+    state,
+    failed,
+    username,
+    refresh,
+    open,
+    unlockWithPasskey: async () => open(need(), await withPasskey(need())),
+    unlockWithCode: async (code: string) =>
+      open(need(), await withCode(need(), code)),
+    /** Needs the code: the key on this device cannot be read again. */
+    addPasskey: async (code: string) => {
+      const v = need();
+      const raw = await withCode(v, code);
+      const existing = passkeysOf(v).map((k) => k.credential);
+      await addVaultKey(await passkeyKey(raw, v.id, username, existing));
+      await refresh();
+    },
+    /** The old code works until finish(). */
+    prepareCode: async () => {
+      const v = need();
+      const { code, key } = await recoveryKey(await withPasskey(v), v.id);
+      return {
+        code,
+        finish: async () => {
+          await addVaultKey(key);
+          await refresh();
+        },
+      };
+    },
+  };
+};
+
+export type VaultActions = Omit<ReturnType<typeof useLoadVault>, 'state'> & {
+  state: VaultState;
+};
+
+export const VaultContext = createContext<VaultActions | null>(null);
+
+export const useVault = () => {
+  const v = useContext(VaultContext);
+  if (!v) throw new Error('VaultContext is missing.');
+  return v;
+};

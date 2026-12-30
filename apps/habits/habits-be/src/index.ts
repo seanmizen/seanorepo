@@ -7,7 +7,7 @@ import { createStore } from './store';
 
 const env = readEnv();
 const db = openDatabase(env.dbPath);
-const store = createStore(db);
+const store = createStore(db, env.dbPath);
 const accounts = createAccounts(db);
 const mailer = env.smtp ? smtpMailer(env.smtp) : offMailer();
 const app = buildApp({

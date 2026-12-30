@@ -151,6 +151,8 @@ const reviewEmail = (
   to: string,
   s: Summary,
   siteUrl: string,
+  /** The user has encrypted habits. The server cannot read them. */
+  hasSealed = false,
 ) => {
   const lines = [
     `${s.logged} of ${s.days} days logged: ${s.green} green, ${s.yellow} yellow, ${s.rest} rest.`,
@@ -169,6 +171,9 @@ const reviewEmail = (
       ];
       return `${h.name}: ${parts.join(', ')}.`;
     }),
+    ...(hasSealed
+      ? ['', 'Your encrypted private habits are not in this email.']
+      : []),
     '',
     `Your calendar: ${siteUrl}/calendar/${to.slice(0, 7)}`,
     '',

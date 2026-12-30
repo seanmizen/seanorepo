@@ -82,7 +82,15 @@ const setup = () => {
     return call(cookie, 'PUT', `/log/${date}/gym`, entry);
   };
 
-  return { db, store, accounts, mailer, app, signIn, call, add, logGym };
+  /** A habit that was private before REQ-HABITS-023: hidden, and not encrypted. */
+  const hide = (slug: string, userId?: number) =>
+    db
+      .query(
+        'UPDATE user_habits SET private = 1 WHERE slug = ? AND user_id = COALESCE(?, user_id)',
+      )
+      .run(slug, userId ?? null);
+
+  return { db, store, accounts, mailer, app, signIn, call, add, logGym, hide };
 };
 
 const session = (): Entry => ({
@@ -218,6 +226,7 @@ describe('the log', () => {
         entries: {
           gym: { rest: false, values: { time: 45, groups: ['Chest', 'Push'] } },
         },
+        sealed: {},
       },
     ]);
     expect((await call(b, 'GET', range)).json.days).toHaveLength(0);
@@ -248,7 +257,7 @@ describe('the log', () => {
       await call(a, 'GET', '/log?from=2026-12-01&to=2026-12-31')
     ).json;
     expect(days).toEqual([
-      { date: '2026-12-29', acknowledged: true, entries: {} },
+      { date: '2026-12-29', acknowledged: true, entries: {}, sealed: {} },
     ]);
     const bad = async (payload: object, path = '/log/2026-12-30/gym') =>
       (await call(a, 'PUT', path, payload)).status;
@@ -306,12 +315,12 @@ describe('follows and the feed (REQ-HABITS-007, REQ-HABITS-008)', () => {
   });
 
   test('a private habit has no effect on what followers see (REQ-HABITS-008)', async () => {
-    const { app, signIn, call, add, logGym } = setup();
+    const { app, signIn, call, add, logGym, hide } = setup();
     const ann = await signIn('a@example.com', 'ann');
     const bob = await signIn('b@example.com', 'bob');
     await logGym(bob, '2026-12-30');
     await add(bob, 'Flossing');
-    await call(bob, 'PUT', '/mine/flossing', { private: true });
+    hide('flossing');
     const floss = { rest: false, values: { am: true } };
     await call(bob, 'PUT', '/log/2026-12-30/flossing', floss);
     await call(bob, 'PUT', '/log/2026-12-29/flossing', floss);
@@ -590,6 +599,7 @@ describe('reviews (REQ-HABITS-012)', () => {
       spec,
       role: slug === 'gym' ? 'needed' : 'bonus',
       private: false,
+      sealed: null,
       addedOn: null,
       removedOn: null,
       shared: null,
@@ -618,6 +628,7 @@ describe('reviews (REQ-HABITS-012)', () => {
       date: `2026-12-0${n}`,
       acknowledged: true,
       entries,
+      sealed: {},
     });
     const s = summarise(
       [gym, guitar],
@@ -732,6 +743,7 @@ describe('own habits (REQ-HABITS-017, REQ-HABITS-018)', () => {
       private: false,
       addedOn: londonDate(),
       removedOn: null,
+      sealed: null,
       shared: null,
     });
     const emoji = await call(a, 'POST', '/mine', {
@@ -853,7 +865,7 @@ describe('the public list (REQ-HABITS-019)', () => {
   };
 
   test('starts with three habits, and has the most used first', async () => {
-    const { signIn, call, add } = setup();
+    const { signIn, call, add, hide } = setup();
     const a = await signIn('a@example.com', 'ann');
     const b = await signIn('b@example.com', 'bob');
     const list = async (q = '') =>
@@ -881,7 +893,7 @@ describe('the public list (REQ-HABITS-019)', () => {
     });
     expect(second).toMatchObject({ name: 'Gym', users: 1, added: false });
     // Private use is not in the counts.
-    await call(b, 'PUT', '/mine/running', { private: true });
+    hide('running', 2);
     expect((await list('RUN'))[0]).toMatchObject({ users: 1, yesterday: 0 });
     expect(await list('100%')).toEqual([]);
     expect(await list('_')).toEqual([]);

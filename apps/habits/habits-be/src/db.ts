@@ -1,7 +1,7 @@
 import { Database } from 'bun:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { migrate } from './migrate';
+import { migrate, purge } from './migrate';
 
 /**
  * The database. In Docker the file is on a named volume, so a redeploy keeps
@@ -16,6 +16,8 @@ const openDatabase = (path: string): Database => {
   db.run('PRAGMA journal_mode = WAL');
   db.run('PRAGMA busy_timeout = 5000');
   db.run('PRAGMA foreign_keys = ON');
+  // A delete writes zeros over the old text (REQ-HABITS-023).
+  db.run('PRAGMA secure_delete = ON');
   db.run(`CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY,
     email TEXT NOT NULL UNIQUE,
@@ -93,6 +95,8 @@ const openDatabase = (path: string): Database => {
     "CREATE UNIQUE INDEX IF NOT EXISTS reminder_once ON notifications (user_id, date) WHERE kind = 'reminder'",
   );
   migrate(db, path);
+  if (db.query('SELECT 1 FROM user_habits WHERE sealed IS NOT NULL').get())
+    purge(db, path);
   return db;
 };
 

@@ -1218,3 +1218,27 @@ button.text-link {
   background: var(--card);
   font-weight: 600;
 }
+
+/* Private habits (REQ-HABITS-024). */
+.recovery {
+  /* Two lines of 4 groups. */
+  width: 20ch;
+  margin: 0 auto;
+  padding: 16px 0;
+  font:
+    600 19px / 1.6 ui-monospace,
+    Menlo,
+    monospace;
+  text-align: center;
+  -webkit-user-select: all;
+  user-select: all;
+}
+
+.danger-link {
+  color: var(--red);
+}
+
+.dot.unreadable {
+  border: 2px dotted var(--red);
+  color: var(--red);
+}

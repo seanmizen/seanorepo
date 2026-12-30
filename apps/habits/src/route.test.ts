@@ -55,10 +55,8 @@ describe('the URL of each view (REQ-HABITS-013)', () => {
       slug: 'cold-shower',
     });
     expect(at('/log/add?q=run')).toEqual({ view: 'add', q: 'run' });
-    expect(at('/log/new?name=Read%20a%20book')).toEqual({
-      view: 'new',
-      name: 'Read a book',
-    });
+    expect(at('/log/new')).toEqual({ view: 'new' });
+    expect(at('/private')).toEqual({ view: 'private' });
   });
 
   test('an unknown path, a bad date and a future date are missing', () => {

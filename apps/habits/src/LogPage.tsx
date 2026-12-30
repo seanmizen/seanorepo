@@ -11,10 +11,11 @@ import {
 } from './day';
 import { HabitRow } from './HabitRow';
 import { Chevron } from './habits';
+import { LockedNote } from './PrivatePage';
 import { PausedContext } from './paused';
 import { Link, logPath } from './route';
 import type { SaveState } from './useDays';
-import { useHabits } from './useHabits';
+import { isDamaged, useHabits } from './useHabits';
 
 const DAY_NAMES = [
   'Sunday',
@@ -57,7 +58,7 @@ type Props = {
 export const LogPage = ({ date, days, load, update, saveState }: Props) => {
   const today = todayKey();
   const paused = useContext(PausedContext);
-  const { habits } = useHabits();
+  const { habits, locked, damaged } = useHabits();
   // The strip shows 7 days. It ends 3 days after the open day, or today.
   const stripEnd = addDays(date, 3) > today ? today : addDays(date, 3);
   const stripStart = addDays(stripEnd, -6);
@@ -122,7 +123,9 @@ export const LogPage = ({ date, days, load, update, saveState }: Props) => {
 
       <div className="strip">
         {strip.map((k) => {
-          const st = shownStatus(habits, days[k], k, paused(k));
+          const st = isDamaged(damaged, k)
+            ? 'unreadable'
+            : shownStatus(habits, days[k], k, paused(k));
           const d = fromKey(k);
           return (
             <Link
@@ -139,7 +142,8 @@ export const LogPage = ({ date, days, load, update, saveState }: Props) => {
         })}
       </div>
 
-      {rows.length === 0 ? (
+      <LockedNote />
+      {rows.length === 0 && locked === 0 ? (
         <>
           <p className="muted hint">
             Add your first habit. Pick one here, or make your own.
@@ -169,7 +173,7 @@ export const LogPage = ({ date, days, load, update, saveState }: Props) => {
                 name={h.name}
                 spec={h.spec}
                 entry={day?.[h.slug]}
-                disabled={!day}
+                disabled={!day || damaged.has(`${date}/${h.slug}`)}
                 onChange={(change) => update(date, h.slug, change)}
               />
             ))}

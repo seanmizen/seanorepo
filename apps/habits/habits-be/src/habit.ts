@@ -293,6 +293,32 @@ const parseEntry = (spec: Spec, v: unknown, old?: Entry): Entry | null => {
   return { rest: spec.rest && v.rest, values };
 };
 
+//-----------------------------------------------------------------------------
+// Encrypted habits (REQ-HABITS-023)
+//-----------------------------------------------------------------------------
+
+/** The random slug of an encrypted habit. slugOf() never makes one this long. */
+const isSealedSlug = (v: unknown): v is string =>
+  typeof v === 'string' && /^p-[0-9a-f]{32}$/.test(v);
+
+/**
+ * An entry with values of the correct kinds, for a habit that stops being
+ * private. It can have values for fields that the habit no longer has.
+ */
+const isStoredEntry = (v: unknown): v is Entry =>
+  isObj(v) &&
+  typeof v.rest === 'boolean' &&
+  isObj(v.values) &&
+  Object.entries(v.values).every(
+    ([k, x]) =>
+      /^[a-z0-9_]{1,20}$/.test(k) &&
+      (typeof x === 'boolean' ||
+        isAmount(x) ||
+        (Array.isArray(x) &&
+          x.length <= LIMITS.options * 2 &&
+          x.every((o) => line(o, LIMITS.option) === o))),
+  );
+
 export {
   dayStatus,
   emptyEntry,
@@ -302,6 +328,8 @@ export {
   hasValue,
   isActive,
   isEmptyEntry,
+  isSealedSlug,
+  isStoredEntry,
   LIMITS,
   parseEntry,
   parseName,

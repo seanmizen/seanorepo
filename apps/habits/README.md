@@ -43,7 +43,8 @@ Each view has a URL (REQ-HABITS-013). `src/route.tsx` reads it:
 | `/log/edit` | The edit mode: order, remove, private, and a link to each habit. |
 | `/log/edit/<habit>` | The form of one habit. |
 | `/log/add` | The public habits, with a search (`?q=`), and the removed habits. |
-| `/log/new` | The form for a new habit. `?name=` fills in the name. |
+| `/log/new` | The form for a new habit. The name from the search is in the history state, not in the URL (REQ-HABITS-023). |
+| `/private` | Set up, unlock and encrypt the private habits (REQ-HABITS-024). |
 | `/calendar`, `/calendar/YYYY-MM` | Calendar: this month, or that month. `?habits=gym,creatine` colours the days for only those habits: green when each one is done, yellow for some, purple for a rest day (REQ-HABITS-015). |
 | `/feed`, `/inbox` | Feed, Inbox. |
 | `/users` | People: who you follow, who follows you, and a search by username (REQ-HABITS-014). |
@@ -107,6 +108,45 @@ removed.
 - A **removed** habit keeps its entries (REQ-HABITS-020). Put it back, or
   delete it for good, at the end of `/log/add`.
 
+### Encryption of private habits
+
+The page encrypts a private habit before it sends it (REQ-HABITS-023). The
+server and the database have only ciphertext. The code is in `src/crypto.ts`
+(no other file calls WebCrypto), `src/sealed.ts` and `src/useVault.ts`.
+
+- One random **data key** for each user encrypts the name, the form, the role
+  and each entry, with AES-256-GCM. The slug and the date are in the
+  authenticated data, so a row does not decrypt in a different place.
+- A **passkey** (its PRF secret) and a **recovery code** (160 random bits)
+  each encrypt the data key, through HKDF-SHA-256. The server keeps these
+  copies, and cannot open them.
+- An unlocked device keeps the data key in IndexedDB until sign-out, as a key
+  that no script can export.
+- The slug of an encrypted habit is random, and the ciphertext has a fixed
+  size (or the next power of two).
+
+When an open habit becomes private, the server replaces each row in one
+transaction. Then it removes the old text: the rows of the user in
+`user_days`, the copy `.before-custom-habits`, the free pages and the WAL.
+
+**It does not hide** how many private habits a user has, on which days a row
+changed, or the order of the habits. It does not detect an admin who deletes a
+row, or who puts back an older version of the same row. It does not stop an
+admin who changes the code of the page: that code has the key. Backups from
+before the encryption keep the plain text, so delete them. At the log level
+`debug`, the server writes the URL of each request, and the URL of an open
+habit has its name.
+
+**A user who loses the passkey and the recovery code loses the private
+habits.** Nobody can restore them.
+
+A habit that was private before this version stays hidden and unencrypted,
+until the user opens `/private` and encrypts it. The review emails do not
+include encrypted habits.
+
+`yarn workspace habits test:private` runs the real page in Chrome, and looks
+for marker words in each request, each file and the log.
+
 ### The move from the seven fixed habits
 
 At its first start with this version, habits-be copies the table `user_days`
@@ -164,6 +204,12 @@ All routes start with `/api/habits`. "Session": the cookie from sign-in.
 | `PUT /mine/:slug` | session | Any of the fields of `POST /mine`. |
 | `DELETE /mine/:slug` | session | Removes the habit, and keeps its entries. `?forever=1` deletes a removed habit and its entries. |
 | `POST /mine/:slug/restore` | session | Puts a removed habit back. |
+| `GET /vault` | session | `{ vault: { id, keys } }`, or null. Each key is ciphertext. |
+| `POST /vault`, `POST /vault/keys` | session | Makes the vault, or adds a passkey, or replaces the recovery code. |
+| `DELETE /vault` | session | Deletes the vault and each encrypted habit. |
+| `POST /sealed`, `PUT /sealed/:slug` | session | `{ slug, sealed }`. Makes or changes an encrypted habit. |
+| `GET /mine/:slug/entries` | session | Each entry of one habit. |
+| `POST /mine/:slug/seal`, `/unseal` | session | Changes a habit to or from encrypted, with each entry, in one step. |
 | `GET /shared?q=` | session | The public habits: `{ id, name, spec, owner, users, yesterday, added }`. |
 | `POST /shared/:id/add` | session | Adds a copy of a public habit. |
 | `GET /log?from=&to=` | session | `{ days: [{ date, acknowledged, entries }] }`, with `entries` by habit slug. YYYY-MM-DD, both included, at most 400 days. |

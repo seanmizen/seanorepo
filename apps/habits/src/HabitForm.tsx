@@ -11,8 +11,11 @@ import {
 import { changeHabit, createHabit, type Habit, type HabitInput } from './api';
 import { HabitRow } from './HabitRow';
 import { NumberInput, Segments, Switch } from './habits';
+import { VaultGate } from './PrivatePage';
 import { go, Link } from './route';
+import { changePrivate, createPrivate, makeOpen, makePrivate } from './sealed';
 import { useHabits } from './useHabits';
+import { useVault } from './useVault';
 
 /** An id that no other field had: an old entry can still have its value. */
 const newId = () => `f${Math.random().toString(36).slice(2, 10)}`;
@@ -299,7 +302,8 @@ const HabitForm = ({
   habit?: Habit;
   firstName?: string;
 }) => {
-  const { habits, refresh } = useHabits();
+  const { habits, reload, flush } = useHabits();
+  const { state } = useVault();
   const [name, setName] = useState(habit?.name ?? firstName);
   const [start] = useState(() => guess(firstName));
   const [kind, setKind] = useState<Kind>(start.kind);
@@ -344,7 +348,12 @@ const HabitForm = ({
       h.role === 'either' && h.removedOn === null && h.slug !== habit?.slug,
   );
   // A copy of the habit of another person does not go on the list again.
-  const canShare = !habit?.shared || habit.shared.mine;
+  const canShare =
+    !isPrivate && !habit?.from && (!habit?.shared || habit.shared.mine);
+  // A private habit from before the encryption can stay as it is.
+  const needsKey =
+    (isPrivate && !(habit?.private && habit.sealed === null)) ||
+    Boolean(habit?.sealed);
 
   const save = async () => {
     if (problem || typeof checked === 'string') {
@@ -360,9 +369,19 @@ const HabitForm = ({
     };
     setBusy(true);
     try {
-      if (habit) await changeHabit(habit.slug, body);
-      else await createHabit(body);
-      await refresh();
+      if (needsKey && state.status !== 'open')
+        throw new Error('Set up or unlock private habits first.');
+      const key = state.status === 'open' ? state.key : null;
+      if (!(await flush()))
+        throw new Error('A change in the log is not saved yet. Try again.');
+      if (!key || (!isPrivate && !habit?.sealed)) {
+        if (habit) await changeHabit(habit.slug, body);
+        else await createHabit(body);
+      } else if (!habit) await createPrivate(key, body);
+      else if (!habit.sealed) await makePrivate(key, habit, body);
+      else if (isPrivate) await changePrivate(key, habit, body);
+      else await makeOpen(key, habit, body);
+      await reload();
       go(habit ? '/log/edit' : '/log');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Not saved. Try again.');
@@ -537,7 +556,7 @@ const HabitForm = ({
           <span>
             Private
             <span className="muted small goal">
-              Your followers do not see when you do it
+              Encrypted. Only you can read it.
             </span>
           </span>
           <Switch on={isPrivate} label="Private" onChange={setPrivate} />
@@ -560,6 +579,8 @@ const HabitForm = ({
         )}
       </div>
 
+      {isPrivate && needsKey && <VaultGate />}
+
       {error && (
         <p className="error small hint" role="alert">
           {error}
@@ -572,10 +593,15 @@ const HabitForm = ({
   );
 };
 
-/** /log/new?name= */
-export const NewHabitPage = ({ name }: { name: string }) => (
-  <HabitForm firstName={name.slice(0, LIMITS.name)} />
-);
+/** /log/new. The name from the search is in the state of the page (go()). */
+export const NewHabitPage = () => {
+  const name = (window.history.state as { name?: unknown } | null)?.name;
+  return (
+    <HabitForm
+      firstName={typeof name === 'string' ? name.slice(0, LIMITS.name) : ''}
+    />
+  );
+};
 
 /** /log/edit/<slug> */
 export const EditHabitPage = ({ slug }: { slug: string }) => {

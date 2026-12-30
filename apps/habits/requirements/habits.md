@@ -349,3 +349,38 @@ read and change only their own log, and followers see only a part of it.
   card shows the display name to a person with no account, and nothing else.
 - **Verification:** Test — `apps/habits/server.test.mjs`
 - **Relations:** none
+
+## REQ-HABITS-023 — The server cannot read a private habit
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1539
+- **Type:** constraint
+- **Priority:** P1
+- **Statement:** The page shall encrypt the name, the form, the role and the
+  entries of a private habit before they leave the browser, with a key that
+  the server never gets.
+- **Rationale:** Sean wants that an admin with the database cannot see the
+  private habits. A key on the server does not give this. An entry that does
+  not decrypt shows as an error, and never as an empty day. A habit that was
+  private before this rule stays as it is until the user encrypts it. The
+  README lists what this does not hide.
+- **Verification:** Test — `apps/habits/src/crypto.test.ts`,
+  `apps/habits/habits-be/src/private.test.ts`, `apps/habits/e2e/private.mjs`
+- **Relations:** none
+
+## REQ-HABITS-024 — A passkey or a recovery code opens the private habits
+
+- **Status:** active
+- **Source:** claude
+- **Origin:** #1539
+- **Type:** functional
+- **Priority:** P1
+- **Statement:** The page shall open the private habits on a new device with a
+  passkey or with the recovery code, and save nothing in the vault before the
+  user types a part of that code.
+- **Rationale:** Sign-in is an emailed code, and the server knows it, so it
+  cannot make a key. A user who loses the passkey and the code loses the
+  private habits. The last step makes sure that the user has the code.
+- **Verification:** Test — `apps/habits/e2e/private.mjs`
+- **Relations:** none

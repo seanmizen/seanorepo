@@ -89,7 +89,29 @@ export type Notification = {
 export type Habit = Rule & {
   name: string;
   private: boolean;
+  /** Ciphertext from the server, or null. name, spec and role are decrypted. */
+  sealed: string | null;
+  /** The public habit that an encrypted habit comes from. */
+  from?: number | null;
   shared: { id: number; mine: boolean; listed: boolean } | null;
+};
+
+/** A key that opens the data key of the user (REQ-HABITS-023). */
+export type VaultKey = {
+  id: string;
+  kind: 'passkey' | 'recovery';
+  credential: string | null;
+  salt: string;
+  wrapped: string;
+};
+export type Vault = { id: string; keys: VaultKey[] };
+
+/** One saved entry, in plain text or as ciphertext. */
+export type StoredEntry = {
+  date: string;
+  updatedAt: number;
+  entry?: Entry;
+  sealed?: string;
 };
 
 /** What the form of a habit saves. */
@@ -142,22 +164,64 @@ export const searchShared = async (q: string) =>
 export const addShared = async (id: number) =>
   (await call<{ habit: Habit }>(`/shared/${id}/add`, { method: 'POST' })).habit;
 
-export const fetchLog = async (
-  from: string,
-  to: string,
-): Promise<{ date: string; entries: Entries }[]> =>
-  (
-    await call<{ days: { date: string; entries: Entries }[] }>(
-      `/log?from=${from}&to=${to}`,
-    )
-  ).days;
+type LogDay = {
+  date: string;
+  entries: Entries;
+  sealed: Record<string, string>;
+};
 
-export const saveEntry = async (date: string, slug: string, entry: Entry) => {
+export const fetchLog = async (from: string, to: string): Promise<LogDay[]> =>
+  (await call<{ days: LogDay[] }>(`/log?from=${from}&to=${to}`)).days;
+
+export const saveEntry = async (
+  date: string,
+  slug: string,
+  entry: Entry | { sealed: string },
+) => {
   await call(`/log/${date}/${encodeURIComponent(slug)}`, {
     method: 'PUT',
     body: entry,
   });
 };
+
+export const getVault = async () =>
+  (await call<{ vault: Vault | null }>('/vault')).vault;
+
+export const createVault = (vault: Vault) =>
+  call('/vault', { method: 'POST', body: vault });
+
+export const addVaultKey = (key: VaultKey) =>
+  call('/vault/keys', { method: 'POST', body: { key } });
+
+export const deleteVault = () => call('/vault', { method: 'DELETE' });
+
+export const createSealed = (slug: string, sealed: string) =>
+  call('/sealed', { method: 'POST', body: { slug, sealed } });
+
+export const changeSealed = (slug: string, sealed: string) =>
+  call(`/sealed/${slug}`, { method: 'PUT', body: { sealed } });
+
+export const getEntries = async (slug: string) =>
+  (await call<{ entries: StoredEntry[] }>(`${one(slug)}/entries`)).entries;
+
+export const postSeal = (
+  slug: string,
+  body: { slug: string; sealed: string; entries: StoredEntry[] },
+) => call(`${one(slug)}/seal`, { method: 'POST', body });
+
+export const postUnseal = async (
+  slug: string,
+  body: Omit<HabitInput, 'private'> & {
+    from: number | null;
+    entries: StoredEntry[];
+  },
+) =>
+  (
+    await call<{ habit: Habit }>(`${one(slug)}/unseal`, {
+      method: 'POST',
+      body,
+    })
+  ).habit;
 
 export const getMe = () => call<{ user: Me | null; unread: number }>('/me');
 

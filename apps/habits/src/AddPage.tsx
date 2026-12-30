@@ -93,10 +93,7 @@ export const AddHabits = ({
         />
       </div>
       <div className="group">
-        <Link
-          className="row row-link"
-          href={name ? `/log/new?name=${encodeURIComponent(name)}` : '/log/new'}
-        >
+        <Link className="row row-link" href="/log/new" state={{ name }}>
           <span className="plus" aria-hidden="true">
             +
           </span>
@@ -118,36 +115,46 @@ export const AddHabits = ({
       )}
       {found && found.length > 0 && (
         <div className="group">
-          {found.map((h) => (
-            <div className="row-wrap shared" key={h.id}>
-              <span className="grow">
-                <b>{h.name}</b>
-                <span className="muted small">{fieldsText(h.spec.fields)}</span>
-                <span className="muted small">
-                  {h.owner ? (
-                    <Link className="text-link" href={`/users/${h.owner}`}>
-                      @{h.owner}
-                    </Link>
-                  ) : (
-                    'by Habits'
-                  )}{' '}
-                  ·{' '}
-                  {h.users === 0
-                    ? 'New'
-                    : `${people(h.users)}${h.yesterday > 0 ? `, ${h.yesterday} yesterday` : ''}`}
+          {found
+            .map((f) => ({
+              ...f,
+              // The server does not know where a private habit comes from.
+              added:
+                f.added ||
+                mine.some((m) => m.from === f.id && m.removedOn === null),
+            }))
+            .map((h) => (
+              <div className="row-wrap shared" key={h.id}>
+                <span className="grow">
+                  <b>{h.name}</b>
+                  <span className="muted small">
+                    {fieldsText(h.spec.fields)}
+                  </span>
+                  <span className="muted small">
+                    {h.owner ? (
+                      <Link className="text-link" href={`/users/${h.owner}`}>
+                        @{h.owner}
+                      </Link>
+                    ) : (
+                      'by Habits'
+                    )}{' '}
+                    ·{' '}
+                    {h.users === 0
+                      ? 'New'
+                      : `${people(h.users)}${h.yesterday > 0 ? `, ${h.yesterday} yesterday` : ''}`}
+                  </span>
                 </span>
-              </span>
-              <button
-                type="button"
-                className="pill"
-                aria-label={h.added ? `${h.name} is added` : `Add ${h.name}`}
-                disabled={h.added || busy}
-                onClick={() => act(() => addShared(h.id))}
-              >
-                {h.added ? 'Added' : 'Add'}
-              </button>
-            </div>
-          ))}
+                <button
+                  type="button"
+                  className="pill"
+                  aria-label={h.added ? `${h.name} is added` : `Add ${h.name}`}
+                  disabled={h.added || busy}
+                  onClick={() => act(() => addShared(h.id))}
+                >
+                  {h.added ? 'Added' : 'Add'}
+                </button>
+              </div>
+            ))}
         </div>
       )}
       {removed.length > 0 && !name && (

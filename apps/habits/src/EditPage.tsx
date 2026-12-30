@@ -1,14 +1,11 @@
 import { type PointerEvent, useEffect, useRef, useState } from 'react';
 import type { Role } from '../habits-be/src/habit';
-import {
-  changeHabit,
-  type Habit,
-  orderHabits,
-  removeHabit,
-  restoreHabit,
-} from './api';
-import { Link } from './route';
+import { type Habit, orderHabits, removeHabit, restoreHabit } from './api';
+import { LockedNote } from './PrivatePage';
+import { go, Link } from './route';
+import { makeOpen, makePrivate } from './sealed';
 import { useHabits } from './useHabits';
+import { useVault } from './useVault';
 
 export const ROLE_NAMES: Record<Role, string> = {
   needed: 'Needed for green',
@@ -37,12 +34,14 @@ const moved = (list: Habit[], from: number, to: number) => {
 
 /** The edit mode of the log: /log/edit (REQ-HABITS-018). Each change saves at once. */
 export const EditPage = () => {
-  const { habits, refresh } = useHabits();
+  const { habits, refresh, reload, flush } = useHabits();
+  const { state } = useVault();
   const [list, setList] = useState<Habit[]>([]);
   const [note, setNote] = useState<{ text: string; undo?: string } | null>(
     null,
   );
   const [dragged, setDragged] = useState<string | null>(null);
+  const busy = useRef(false);
   const drag = useRef<{ y: number; height: number } | null>(null);
   useEffect(() => {
     setList(habits.filter((h) => h.removedOn === null));
@@ -59,6 +58,38 @@ export const EditPage = () => {
       setNote({ text: 'Not saved. Check the connection, then try again.' });
     }
     await refresh();
+  };
+
+  /** The lock: to and from encrypted (REQ-HABITS-023). */
+  const setPrivate = async (h: Habit, on: boolean) => {
+    if (busy.current) return;
+    if (state.status !== 'open') return go('/private');
+    const { key } = state;
+    if (
+      !on &&
+      !window.confirm(
+        `Show ${h.name} to your followers? Its old entries show too, and are not encrypted any more.`,
+      )
+    )
+      return;
+    busy.current = true;
+    setNote({ text: on ? 'Encrypting…' : 'Saving…' });
+    try {
+      if (!(await flush())) throw new Error('A change is not saved yet.');
+      const input = { ...h, private: on, share: false };
+      await (on ? makePrivate(key, h, input) : makeOpen(key, h, input));
+      setNote({
+        text: on
+          ? `${h.name} is private and encrypted. Followers cannot see it.`
+          : `Followers can see ${h.name}.`,
+      });
+    } catch (e) {
+      setNote({
+        text: `Nothing changed. ${e instanceof Error ? e.message : 'Try again.'}`,
+      });
+    }
+    await reload();
+    busy.current = false;
   };
 
   const saveOrder = (next: Habit[]) =>
@@ -116,6 +147,7 @@ export const EditPage = () => {
           </Link>
         </div>
       </header>
+      <LockedNote />
       {note && (
         <output className="hint small">
           {note.text}{' '}
@@ -168,13 +200,8 @@ export const EditPage = () => {
               className={h.private ? 'lock on' : 'lock'}
               aria-pressed={h.private}
               aria-label={`${h.name}: private`}
-              onClick={() =>
-                act(() => changeHabit(h.slug, { private: !h.private }), {
-                  text: h.private
-                    ? `Followers can see ${h.name}.`
-                    : `${h.name} is private. Followers cannot see it.`,
-                })
-              }
+              // A private habit from before the encryption encrypts here.
+              onClick={() => setPrivate(h, h.sealed === null)}
             >
               <Lock closed={h.private} />
             </button>

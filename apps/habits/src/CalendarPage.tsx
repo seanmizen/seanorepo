@@ -10,9 +10,10 @@ import {
 } from './day';
 import { entryText } from './HabitRow';
 import { Chevron, HabitIcon } from './habits';
+import { LockedNote } from './PrivatePage';
 import { PausedContext } from './paused';
 import { calendarPath, Link, logPath, replace } from './route';
-import { useHabits } from './useHabits';
+import { isDamaged, useHabits } from './useHabits';
 
 const MONTHS = [
   'January',
@@ -71,13 +72,16 @@ export const CalendarPage = ({
     load(from, to, keys);
   }, [load, from, to]);
   // A removed habit shows only in a month with an entry of it.
-  const { habits: all } = useHabits();
+  const { habits: all, damaged } = useHabits();
   const habits = all.filter(
     (h) => h.removedOn === null || keys.some((k) => days[k]?.[h.slug]),
   );
   // An unknown habit in the URL has no effect.
   const chosen = habits.filter((h) => slugs.includes(h.slug));
-  const status = (k: string) => shownStatus(all, days[k], k, paused(k), chosen);
+  const status = (k: string) =>
+    isDamaged(damaged, k)
+      ? 'unreadable'
+      : shownStatus(all, days[k], k, paused(k), chosen);
   const atLatest = to >= today;
   const counted = keys.filter((k) => k <= today).map(status);
   const full = counted.filter((s) => s === 'full').length;
@@ -118,6 +122,7 @@ export const CalendarPage = ({
         </div>
       </header>
 
+      <LockedNote />
       {habits.length > 0 && (
         <fieldset className="chips choose">
           <legend className="section-label">SHOW ONLY</legend>
@@ -240,7 +245,12 @@ export const CalendarPage = ({
               />
               <span className="grow name">{h.name}</span>
               <span className="muted value">
-                {entryText(h.spec, selDay?.[h.slug], { long: true, none: '–' })}
+                {damaged.has(`${sel}/${h.slug}`)
+                  ? 'Could not be read'
+                  : entryText(h.spec, selDay?.[h.slug], {
+                      long: true,
+                      none: '–',
+                    })}
               </span>
             </div>
           ))}
