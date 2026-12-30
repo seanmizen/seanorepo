@@ -1,4 +1,4 @@
-import type { Day, DayStatus } from './day';
+import type { Day, DayStatus, Pause } from './day';
 
 /**
  * The calls to habits-be. The session is an HttpOnly cookie that the
@@ -55,12 +55,18 @@ export type Profile = {
   youFollow: boolean;
   followsYou: boolean;
   days: { date: string; day: SharedDay }[];
+  pauses: Pause[];
 };
 
 export type Feed = {
   from: string;
   to: string;
-  people: { user: PublicUser; days: { date: string; day: SharedDay }[] }[];
+  people: {
+    user: PublicUser;
+    isYou: boolean;
+    days: { date: string; day: SharedDay }[];
+    pauses: Pause[];
+  }[];
 };
 
 export type Notification = {
@@ -117,3 +123,25 @@ export const getNotifications = () =>
   call<{ notifications: Notification[] }>('/notifications');
 
 export const markRead = () => call('/notifications/read', { method: 'POST' });
+
+export const dismiss = (id: number) =>
+  call(`/notifications/${id}/dismiss`, { method: 'POST' });
+
+export const dismissAll = () =>
+  call<{ dismissed: number }>('/notifications/dismiss-all', { method: 'POST' });
+
+/** REQ-HABITS-011. tracking false: holiday mode. resumeOn: the day it ends by itself. */
+export type Settings = {
+  sendEmails: boolean;
+  tracking: boolean;
+  resumeOn: string | null;
+  pauses: Pause[];
+};
+
+export const getSettings = () => call<Settings>('/settings');
+
+export const putSettings = (change: {
+  sendEmails?: boolean;
+  tracking?: boolean;
+  resumeOn?: string | null;
+}) => call<Settings>('/settings', { method: 'PUT', body: change });

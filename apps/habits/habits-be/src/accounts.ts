@@ -246,7 +246,7 @@ const createAccounts = (db: Database) => {
           `SELECT n.id, n.kind, n.date, n.created_at, n.read_at, u.username, u.name,
              (SELECT 1 FROM follows WHERE follower_id = ? AND followee_id = n.actor_id) AS back
            FROM notifications n LEFT JOIN users u ON u.id = n.actor_id
-           WHERE n.user_id = ? ORDER BY n.created_at DESC, n.id DESC LIMIT ?`,
+           WHERE n.user_id = ? AND n.dismissed_at IS NULL ORDER BY n.created_at DESC, n.id DESC LIMIT ?`,
         )
         .all(userId, userId, limit)
         .filter((r) => r.kind === 'reminder' || r.username)
@@ -265,7 +265,7 @@ const createAccounts = (db: Database) => {
     unread: (userId: number) =>
       db
         .query<{ n: number }, [number]>(
-          'SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND read_at IS NULL',
+          'SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND read_at IS NULL AND dismissed_at IS NULL',
         )
         .get(userId)?.n ?? 0,
 
@@ -277,20 +277,126 @@ const createAccounts = (db: Database) => {
 
     /**
      * The users to remind about `date` (REQ-HABITS-009): a username, no
-     * entry for `date`, an entry in the 30 days before it, and no reminder
-     * for `date` yet. A user who stopped logging gets no more emails.
+     * row for `date`, a real entry in the 30 days before it (not only a
+     * "not done" mark), tracking on that day (REQ-HABITS-011), and no
+     * reminder for `date` yet. A user who stopped logging gets no more
+     * reminders.
      */
     toRemind: (date: string, since: string) =>
       db
-        .query<{ id: number; email: string }, [string, string, string, string]>(
-          `SELECT u.id, u.email FROM users u
+        .query<
+          { id: number; email: string; send_emails: number },
+          [string, string, string, string, string, string]
+        >(
+          `SELECT u.id, u.email, u.send_emails FROM users u
            WHERE u.username IS NOT NULL
              AND NOT EXISTS (SELECT 1 FROM user_days d WHERE d.user_id = u.id AND d.date = ?)
-             AND EXISTS (SELECT 1 FROM user_days d WHERE d.user_id = u.id AND d.date >= ? AND d.date < ?)
+             AND EXISTS (SELECT 1 FROM user_days d WHERE d.user_id = u.id AND d.date >= ? AND d.date < ?
+               AND IFNULL(json_extract(d.data, '$.notDone'), 0) = 0)
+             AND NOT EXISTS (SELECT 1 FROM pauses p WHERE p.user_id = u.id
+               AND p.start <= ? AND (p.end IS NULL OR p.end > ?))
              AND NOT EXISTS (SELECT 1 FROM notifications n
                WHERE n.user_id = u.id AND n.kind = 'reminder' AND n.date = ?)`,
         )
-        .all(date, since, date, date),
+        .all(date, since, date, date, date, date)
+        .map((r) => ({
+          id: r.id,
+          email: r.email,
+          sendEmails: r.send_emails === 1,
+        })),
+
+    /** Takes a notification out of the inbox. Gives the reminder date, if any. */
+    dismiss: (userId: number, id: number, now = Date.now()) => {
+      const row = db
+        .query<{ kind: string; date: string | null }, [number, number]>(
+          'SELECT kind, date FROM notifications WHERE id = ? AND user_id = ? AND dismissed_at IS NULL',
+        )
+        .get(id, userId);
+      if (!row) return false;
+      db.query('UPDATE notifications SET dismissed_at = ? WHERE id = ?').run(
+        now,
+        id,
+      );
+      return true;
+    },
+
+    /** Takes each reminder out of the inbox. Gives the count. */
+    dismissReminders: (userId: number, now = Date.now()) =>
+      db
+        .query(
+          `UPDATE notifications SET dismissed_at = ?
+           WHERE user_id = ? AND kind = 'reminder' AND dismissed_at IS NULL`,
+        )
+        .run(now, userId).changes,
+
+    /** The pauses of the user (REQ-HABITS-011), oldest first. */
+    pauses: (userId: number) =>
+      db
+        .query<{ start: string; end: string | null }, [number]>(
+          'SELECT start, end FROM pauses WHERE user_id = ? ORDER BY start',
+        )
+        .all(userId),
+
+    settings: (userId: number, today: string) => {
+      const u = db
+        .query<{ send_emails: number }, [number]>(
+          'SELECT send_emails FROM users WHERE id = ?',
+        )
+        .get(userId);
+      const active = db
+        .query<{ start: string; end: string | null }, [number, string, string]>(
+          `SELECT start, end FROM pauses WHERE user_id = ?
+           AND start <= ? AND (end IS NULL OR end > ?) ORDER BY start DESC`,
+        )
+        .get(userId, today, today);
+      return {
+        sendEmails: u?.send_emails !== 0,
+        tracking: !active,
+        resumeOn: active?.end ?? null,
+      };
+    },
+
+    setSendEmails: (userId: number, on: boolean) => {
+      db.query('UPDATE users SET send_emails = ? WHERE id = ?').run(
+        on ? 1 : 0,
+        userId,
+      );
+    },
+
+    /**
+     * Stop tracking from `today`. `resumeOn`: the day tracking starts again
+     * by itself, or null. Stop again with a pause on: only `resumeOn`
+     * changes.
+     */
+    stopTracking: (userId: number, today: string, resumeOn: string | null) => {
+      const active = db
+        .query<{ id: number }, [number, string, string]>(
+          `SELECT id FROM pauses WHERE user_id = ?
+           AND start <= ? AND (end IS NULL OR end > ?)`,
+        )
+        .get(userId, today, today);
+      if (active) {
+        db.query('UPDATE pauses SET end = ? WHERE id = ?').run(
+          resumeOn,
+          active.id,
+        );
+      } else {
+        db.query(
+          'INSERT INTO pauses (user_id, start, end) VALUES (?, ?, ?)',
+        ).run(userId, today, resumeOn);
+      }
+    },
+
+    /** Tracking on again from `today`. A pause that started today goes. */
+    startTracking: (userId: number, today: string) => {
+      db.query(`DELETE FROM pauses WHERE user_id = ? AND start >= ?`).run(
+        userId,
+        today,
+      );
+      db.query(
+        `UPDATE pauses SET end = ? WHERE user_id = ? AND (end IS NULL OR end > ?)`,
+      ).run(today, userId, today);
+    },
 
     addReminder: (userId: number, date: string, now = Date.now()) => {
       db.query(

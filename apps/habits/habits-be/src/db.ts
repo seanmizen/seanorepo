@@ -62,6 +62,27 @@ const openDatabase = (path: string): Database => {
     created_at INTEGER NOT NULL,
     read_at INTEGER
   )`);
+  // Stop tracking (REQ-HABITS-011): no reminders from `start` to the day
+  // before `end`. A null end: until the user turns tracking on.
+  db.run(`CREATE TABLE IF NOT EXISTS pauses (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    start TEXT NOT NULL,
+    end TEXT
+  )`);
+  const hasCol = (table: string, col: string) =>
+    db
+      .query<{ name: string }, []>(`PRAGMA table_info(${table})`)
+      .all()
+      .some((c) => c.name === col);
+  if (!hasCol('users', 'send_emails')) {
+    db.run(
+      'ALTER TABLE users ADD COLUMN send_emails INTEGER NOT NULL DEFAULT 1',
+    );
+  }
+  if (!hasCol('notifications', 'dismissed_at')) {
+    db.run('ALTER TABLE notifications ADD COLUMN dismissed_at INTEGER');
+  }
   db.run(
     "CREATE UNIQUE INDEX IF NOT EXISTS reminder_once ON notifications (user_id, date) WHERE kind = 'reminder'",
   );

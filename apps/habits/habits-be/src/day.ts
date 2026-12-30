@@ -24,6 +24,11 @@ type Day = {
   /** Practice time in minutes. */
   guitarMinutes: number;
   singingMinutes: number;
+  /**
+   * Not done: the noon reminder found no entry (REQ-HABITS-010). It is
+   * different from a day with no row. An entry on the day clears it.
+   */
+  notDone: boolean;
 };
 
 const emptyDay = (): Day => ({
@@ -36,6 +41,7 @@ const emptyDay = (): Day => ({
   creatineScoops: 0,
   guitarMinutes: 0,
   singingMinutes: 0,
+  notDone: false,
 });
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -90,6 +96,8 @@ const parseDay = (v: unknown): Day | null => {
   const guitarMinutes = num(v.guitarMinutes ?? 0, 24 * 60);
   const singingMinutes = num(v.singingMinutes ?? 0, 24 * 60);
   if (guitarMinutes === null || singingMinutes === null) return null;
+  const notDone = v.notDone ?? false;
+  if (typeof notDone !== 'boolean') return null;
   return {
     gym: { minutes, groups, rest },
     oneRepMax,
@@ -100,10 +108,11 @@ const parseDay = (v: unknown): Day | null => {
     creatineScoops,
     guitarMinutes,
     singingMinutes,
+    notDone,
   };
 };
 
-type DayStatus = 'full' | 'partial' | 'empty';
+type DayStatus = 'full' | 'partial' | 'missed' | 'empty';
 
 /**
  * The colour of the day (REQ-HABITS-004). The frontend has the same rule in
@@ -124,7 +133,7 @@ const dayStatus = (d: Day): DayStatus => {
     d.guitarMinutes > 0 ||
     d.singingMinutes > 0 ||
     LIFTS.some((l) => d.oneRepMax[l] !== null);
-  if (!any) return 'empty';
+  if (!any) return d.notDone ? 'missed' : 'empty';
   const all =
     trained &&
     d.minoxidil.am &&

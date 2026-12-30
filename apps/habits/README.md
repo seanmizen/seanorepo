@@ -18,13 +18,21 @@ The page has four tabs:
   the last tap.
 - **Calendar**: one month. Green: a gym session or a run, creatine, and
   both ticks for minoxidil and flossing. Orange: some other entry. Grey: none
-  (REQ-HABITS-004). Guitar and singing do not change green. A rest day for
+  (REQ-HABITS-004). An outline with a cross: not done (REQ-HABITS-010).
+  A dashed ghost outline: tracking off (REQ-HABITS-011). Guitar and singing
+  do not change green. A rest day for
   gym or for run is an entry, so a rest day for one keeps the day green, and
   a rest day for both makes it orange.
-- **Feed**: the people that you follow, with their last 7 days and their
-  latest shared day (REQ-HABITS-008).
-- **Inbox**: the noon reminders and new followers, with Follow back
-  (REQ-HABITS-009).
+- **Feed**: you first, then the people that you follow, each with the last
+  7 days (today is the big square) and the latest shared day
+  (REQ-HABITS-008).
+- **Inbox**: the noon reminders, with "Go to →" and "Dismiss", and "Dismiss
+  all days". New followers, with Follow back (REQ-HABITS-009).
+
+Your own page (Feed → My page) has the settings (REQ-HABITS-011): "Send
+emails", and "Stop tracking my habits", which is also holiday mode. With
+tracking off, a date field turns tracking on again on that date. Neither
+setting changes the other.
 
 `/users/<username>` is the page of a user: the colour of each day for 6
 weeks, the recent shared days, and Follow. `/users/<username>?add` also asks
@@ -56,8 +64,11 @@ email of another user.
 The cron job `habits-reminder` (`apps/cron`) runs at 12:00 London time. It
 calls `POST /internal/remind` on habits-be, on the Docker network `edge`.
 habits-be finds each user with no entry for yesterday and an entry in the
-30 days before it. Each one gets an inbox item and an email with a link to
-that day, once a day at most.
+30 days before it, and tracking on. Each one gets an inbox item, and an
+email with a link to that day when "Send emails" is on. The day becomes
+"not done" (`notDone` in the day), which is not the same as no row. An entry
+on the day clears it. Dismiss takes the item out of the inbox, and the day
+stays "not done".
 
 ## API
 
@@ -80,6 +91,10 @@ All routes start with `/api/habits`. "Session": the cookie from sign-in.
 | `GET /feed?to=` | username | The shared days of each followed user, for 14 days. |
 | `GET /notifications` | session | The inbox. |
 | `POST /notifications/read` | session | Marks all as read. |
+| `POST /notifications/:id/dismiss` | session | Takes one item out of the inbox. |
+| `POST /notifications/dismiss-all` | session | Takes each reminder out of the inbox. |
+| `GET /settings` | session | `{ sendEmails, tracking, resumeOn, pauses }`. |
+| `PUT /settings` | session | Any of `{ sendEmails, tracking, resumeOn }`. `tracking: false` starts a pause today. `resumeOn` is a later date, or null. |
 | `POST /internal/remind` | the Docker network | `{ date }`. Reminds each user who missed the day. A request through the tunnel gets 404 (REQ-HABITS-005). |
 
 A day:
@@ -94,7 +109,8 @@ A day:
   "floss": { "am": false, "pm": false },
   "creatineScoops": 1,
   "guitarMinutes": 20,
-  "singingMinutes": 0
+  "singingMinutes": 0,
+  "notDone": false
 }
 ```
 
@@ -123,7 +139,7 @@ In prod, the `SMTP_*` values come from `/etc/seanorepo/cron.env`, and
 
 ## After the release
 
-1. The release applies `infra/cloudflare`, and removes the Access
+1. The release applies `infra/cloudflare`, and deletes the Access
    application of habits.seanmizen.com.
 2. On the tunnel machine, write `/etc/seanorepo/habits.env` with one line,
    `HABITS_OWNER_EMAIL=<your address>`. Then run `deploy.sh --force`.

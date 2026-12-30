@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
 import { fetchRange, saveDay } from './api';
-import { type Day, emptyDay } from './day';
+import { type Day, dayStatus, emptyDay } from './day';
 
 export type SaveState = 'saved' | 'saving' | 'error';
 
@@ -42,7 +42,12 @@ export const useDays = () => {
   }, []);
 
   const update = useCallback((date: string, change: (d: Day) => Day) => {
-    const day = change(daysRef.current[date] ?? emptyDay());
+    const changed = change(daysRef.current[date] ?? emptyDay());
+    // An entry clears "not done" (REQ-HABITS-010).
+    const day =
+      changed.notDone && dayStatus({ ...changed, notDone: false }) !== 'empty'
+        ? { ...changed, notDone: false }
+        : changed;
     commit({ ...daysRef.current, [date]: day });
     clearTimeout(timers.current[date]);
     setSaveState('saving');

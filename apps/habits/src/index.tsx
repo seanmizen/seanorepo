@@ -1,12 +1,13 @@
 import { StrictMode, useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { getMe, type Me, verifyCode } from './api';
+import { getMe, getSettings, type Me, verifyCode } from './api';
 import { CalendarPage } from './CalendarPage';
-import { todayKey } from './day';
+import { inPause, type Pause, todayKey } from './day';
 import { FeedPage } from './FeedPage';
 import { InboxPage } from './InboxPage';
 import { LogPage } from './LogPage';
 import { ProfilePage } from './ProfilePage';
+import { PausedContext } from './paused';
 import { PickName, SignIn } from './SignIn';
 import { useDays } from './useDays';
 import './index.css';
@@ -84,6 +85,14 @@ const Main = ({
     new URLSearchParams(window.location.search).has('add'),
   );
   const { days, load, update, saveState, loadError } = useDays();
+  const [pauses, setPauses] = useState<Pause[]>([]);
+  useEffect(() => {
+    getSettings().then(
+      (s) => setPauses(s.pauses),
+      () => undefined,
+    );
+  }, []);
+  const paused = useCallback((d: string) => inPause(pauses, d), [pauses]);
 
   useEffect(() => {
     const onPop = () => {
@@ -117,76 +126,79 @@ const Main = ({
   const onRead = useCallback(() => setUnread(0), [setUnread]);
 
   return (
-    <div className="app">
-      {loadError && (
-        <div className="banner" role="alert">
-          Could not load the log. Check the connection and open the app again.
-        </div>
-      )}
-      {user ? (
-        <ProfilePage
-          key={user}
-          username={user}
-          ask={ask}
-          back={() =>
-            window.history.length > 1 ? window.history.back() : go('/')
-          }
-          onSignedOut={onSignedOut}
-        />
-      ) : view === 'log' ? (
-        <LogPage
-          date={date}
-          setDate={setDate}
-          days={days}
-          load={load}
-          update={update}
-          saveState={saveState}
-        />
-      ) : view === 'calendar' ? (
-        <CalendarPage
-          date={date}
-          days={days}
-          load={load}
-          openDay={(d) => {
-            setDate(d);
-            setView('log');
-          }}
-        />
-      ) : view === 'feed' ? (
-        <FeedPage username={me.username} openUser={openUser} />
-      ) : (
-        <InboxPage
-          openDay={(d) => {
-            setDate(d);
-            setView('log');
-          }}
-          openUser={openUser}
-          onRead={onRead}
-        />
-      )}
-      <nav className="tabs">
-        {TABS.map((t) => {
-          const on = !user && view === t.view;
-          return (
-            <button
-              key={t.view}
-              type="button"
-              className={on ? 'tab on' : 'tab'}
-              aria-current={on ? 'page' : undefined}
-              onClick={() => toTab(t.view)}
-            >
-              <Icon d={t.icon} />
-              {t.label}
-              {t.view === 'inbox' && unread > 0 && (
-                <output className="badge" aria-label={`${unread} new`}>
-                  {unread > 9 ? '9+' : unread}
-                </output>
-              )}
-            </button>
-          );
-        })}
-      </nav>
-    </div>
+    <PausedContext.Provider value={paused}>
+      <div className="app">
+        {loadError && (
+          <div className="banner" role="alert">
+            Could not load the log. Check the connection and open the app again.
+          </div>
+        )}
+        {user ? (
+          <ProfilePage
+            key={user}
+            username={user}
+            ask={ask}
+            back={() =>
+              window.history.length > 1 ? window.history.back() : go('/')
+            }
+            onSignedOut={onSignedOut}
+            onSettings={(s) => setPauses(s.pauses)}
+          />
+        ) : view === 'log' ? (
+          <LogPage
+            date={date}
+            setDate={setDate}
+            days={days}
+            load={load}
+            update={update}
+            saveState={saveState}
+          />
+        ) : view === 'calendar' ? (
+          <CalendarPage
+            date={date}
+            days={days}
+            load={load}
+            openDay={(d) => {
+              setDate(d);
+              setView('log');
+            }}
+          />
+        ) : view === 'feed' ? (
+          <FeedPage username={me.username} openUser={openUser} />
+        ) : (
+          <InboxPage
+            openDay={(d) => {
+              setDate(d);
+              setView('log');
+            }}
+            openUser={openUser}
+            onRead={onRead}
+          />
+        )}
+        <nav className="tabs">
+          {TABS.map((t) => {
+            const on = !user && view === t.view;
+            return (
+              <button
+                key={t.view}
+                type="button"
+                className={on ? 'tab on' : 'tab'}
+                aria-current={on ? 'page' : undefined}
+                onClick={() => toTab(t.view)}
+              >
+                <Icon d={t.icon} />
+                {t.label}
+                {t.view === 'inbox' && unread > 0 && (
+                  <output className="badge" aria-label={`${unread} new`}>
+                    {unread > 9 ? '9+' : unread}
+                  </output>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+      </div>
+    </PausedContext.Provider>
   );
 };
 

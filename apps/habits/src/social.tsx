@@ -43,6 +43,8 @@ export const Avatar = ({
 
 export const Chips = ({ day }: { day: SharedDay }) => {
   const list = chips(day);
+  if (list.length === 0 && day.status === 'missed')
+    return <span className="muted small">Not done</span>;
   if (list.length === 0)
     return <span className="muted small">Private habits only</span>;
   return (

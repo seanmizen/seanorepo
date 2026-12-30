@@ -141,3 +141,35 @@ read and change only their own log, and followers see only a part of it.
   notifications tab. A user who stopped logging gets no more emails.
 - **Verification:** Test — `apps/habits/habits-be/src/habits.test.ts`
 - **Relations:** none
+
+## REQ-HABITS-010 — A missed day is "not done", apart from unset
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1526
+- **Type:** functional
+- **Priority:** P2
+- **Statement:** The noon reminder shall mark each day that it reminds about
+  as "not done", until the day gets an entry.
+- **Rationale:** Sean asked for a "not done" state that is different from
+  unset. Dismiss takes the reminder out of the inbox, and the day stays
+  "not done". The calendar shows it as the outline with a cross.
+- **Verification:** Test — `apps/habits/habits-be/src/habits.test.ts`
+- **Relations:** none
+
+## REQ-HABITS-011 — Send emails and stop tracking are separate settings
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1526
+- **Type:** functional
+- **Priority:** P2
+- **Statement:** The habits backend shall keep "send emails" and "stop
+  tracking" as two settings, each with no effect on the value of the other.
+- **Rationale:** With emails off, the reminder still goes to the inbox and
+  still marks the day "not done". Stop tracking is also holiday mode: no
+  reminders, and a ghost look on the calendar. It can end by itself on a
+  date that the user picks.
+- **Verification:** Test — `apps/habits/habits-be/src/habits.test.ts`
+- **Relations:** none
+

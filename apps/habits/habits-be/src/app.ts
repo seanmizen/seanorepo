@@ -8,7 +8,7 @@ import {
   SESSION_TTL_MS,
   type User,
 } from './accounts';
-import { isDate, parseDay, sharedDay } from './day';
+import { emptyDay, isDate, parseDay, sharedDay } from './day';
 import type { DayStore } from './db';
 import type { Mailer } from './mail';
 
@@ -309,6 +309,7 @@ const buildApp = ({
         days: days
           .range(user.id, from, to)
           .map((r) => ({ date: r.date, day: sharedDay(r.day) })),
+        pauses: accounts.pauses(user.id),
       };
     },
   );
@@ -353,13 +354,17 @@ const buildApp = ({
       const viewer = request.user as User;
       const to = isDate(request.query.to) ? request.query.to : londonDate();
       const from = shiftDate(to, -(FEED_DAYS - 1));
-      const people = accounts.following(viewer.id).map((f) => {
-        const rows = days.range(f.id, from, to);
-        return {
-          user: { username: f.username, name: f.name },
-          days: rows.map((r) => ({ date: r.date, day: sharedDay(r.day) })),
-        };
-      });
+      // The user is always first, so the feed compares the user with the
+      // people that the user follows.
+      const self = { id: viewer.id, ...publicUser(viewer) };
+      const people = [self, ...accounts.following(viewer.id)].map((f) => ({
+        user: { username: f.username, name: f.name },
+        isYou: f.id === viewer.id,
+        days: days
+          .range(f.id, from, to)
+          .map((r) => ({ date: r.date, day: sharedDay(r.day) })),
+        pauses: accounts.pauses(f.id),
+      }));
       return { from, to, people };
     },
   );
@@ -383,6 +388,95 @@ const buildApp = ({
     },
   );
 
+  /** Takes one item out of the inbox (REQ-HABITS-010). */
+  app.post<{ Params: { id: string } }>(
+    '/api/habits/notifications/:id/dismiss',
+    { preHandler: signedIn },
+    async (request, reply) => {
+      const id = Number(request.params.id);
+      if (
+        !Number.isInteger(id) ||
+        !accounts.dismiss((request.user as User).id, id)
+      ) {
+        return reply.code(404).send({ error: 'No such item in the inbox.' });
+      }
+      return { ok: true };
+    },
+  );
+
+  /** Takes each reminder out of the inbox (REQ-HABITS-010). */
+  app.post(
+    '/api/habits/notifications/dismiss-all',
+    { preHandler: signedIn },
+    async (request) => ({
+      dismissed: accounts.dismissReminders((request.user as User).id),
+    }),
+  );
+
+  // --- Settings (REQ-HABITS-011) ---
+
+  const settings = (userId: number) => ({
+    ...accounts.settings(userId, londonDate()),
+    pauses: accounts.pauses(userId),
+  });
+
+  app.get('/api/habits/settings', { preHandler: signedIn }, async (request) =>
+    settings((request.user as User).id),
+  );
+
+  /**
+   * sendEmails: the noon email on or off. tracking: false stops tracking
+   * from today, true starts it again. resumeOn: with tracking false, the
+   * day that tracking starts again by itself, or null. One setting never
+   * changes another.
+   */
+  app.put<{
+    Body: { sendEmails?: unknown; tracking?: unknown; resumeOn?: unknown };
+  }>(
+    '/api/habits/settings',
+    { preHandler: signedIn },
+    async (request, reply) => {
+      const userId = (request.user as User).id;
+      const { sendEmails, tracking, resumeOn } = request.body ?? {};
+      const today = londonDate();
+      if (sendEmails !== undefined && typeof sendEmails !== 'boolean') {
+        return reply
+          .code(400)
+          .send({ error: 'sendEmails must be true or false.' });
+      }
+      if (tracking !== undefined && typeof tracking !== 'boolean') {
+        return reply
+          .code(400)
+          .send({ error: 'tracking must be true or false.' });
+      }
+      if (
+        resumeOn !== undefined &&
+        resumeOn !== null &&
+        (!isDate(resumeOn) || resumeOn <= today)
+      ) {
+        return reply
+          .code(400)
+          .send({ error: 'resumeOn must be a date after today, or null.' });
+      }
+      if (typeof sendEmails === 'boolean')
+        accounts.setSendEmails(userId, sendEmails);
+      if (tracking === true) accounts.startTracking(userId, today);
+      else if (tracking === false) {
+        accounts.stopTracking(
+          userId,
+          today,
+          (resumeOn as string | null) ?? null,
+        );
+      } else if (
+        resumeOn !== undefined &&
+        !accounts.settings(userId, today).tracking
+      ) {
+        accounts.stopTracking(userId, today, resumeOn as string | null);
+      }
+      return settings(userId);
+    },
+  );
+
   /**
    * For the cron job habits-reminder (REQ-HABITS-005, REQ-HABITS-009): give
    * each user who missed `date` an inbox item and an email. It gives no user
@@ -401,6 +495,9 @@ const buildApp = ({
       let failed = 0;
       for (const u of users) {
         accounts.addReminder(u.id, date);
+        // The day is now "not done", not unset (REQ-HABITS-010).
+        days.put(u.id, date, { ...emptyDay(), notDone: true });
+        if (!u.sendEmails) continue;
         try {
           await mailer.send({
             to: u.email,

@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ApiError, getProfile, type Profile, setFollow, signOut } from './api';
-import { addDays, dateKey, fromKey, todayKey } from './day';
+import {
+  ApiError,
+  getProfile,
+  type Profile,
+  type Settings,
+  setFollow,
+  signOut,
+} from './api';
+import { addDays, dateKey, fromKey, inPause, todayKey } from './day';
+import { SettingsGroup } from './Settings';
 import { Avatar, Chips, dayLabel, share } from './social';
 
 /** The weeks of day squares on the page. */
@@ -15,11 +23,13 @@ export const ProfilePage = ({
   ask,
   back,
   onSignedOut,
+  onSettings,
 }: {
   username: string;
   ask: boolean;
   back: () => void;
   onSignedOut: () => void;
+  onSettings: (s: Settings) => void;
 }) => {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [error, setError] = useState('');
@@ -136,7 +146,7 @@ export const ProfilePage = ({
               {cells.map((d) => (
                 <span className="cal-cell" key={d}>
                   <span
-                    className={`dot ${d > today ? 'future' : (status.get(d) ?? 'empty')}`}
+                    className={`dot ${d > today ? 'future' : (status.get(d) ?? (inPause(profile.pauses, d) ? 'paused' : 'empty'))}`}
                     title={d}
                   >
                     {fromKey(d).getDate()}
@@ -165,6 +175,14 @@ export const ProfilePage = ({
             Followers see training, practice and the colour of each day.
             Minoxidil, flossing and creatine stay private.
           </p>
+          {profile.isYou && (
+            <SettingsGroup
+              onChange={(s) => {
+                onSettings(s);
+                load();
+              }}
+            />
+          )}
           {profile.isYou && (
             <button
               type="button"

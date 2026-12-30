@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { createAccounts } from './accounts';
-import { buildApp } from './app';
+import { buildApp, londonDate } from './app';
 import { dayStatus, emptyDay, isDate, parseDay, sharedDay } from './day';
 import { createDayStore, openDatabase } from './db';
 import { offMailer } from './mail';
@@ -349,7 +349,11 @@ describe('follows and the feed (REQ-HABITS-007, REQ-HABITS-008)', () => {
       url: '/api/habits/feed?to=2026-12-30',
       headers: { cookie: ann },
     });
-    expect(before.json().people).toHaveLength(0);
+    expect(before.json().people).toHaveLength(1);
+    expect(before.json().people[0]).toMatchObject({
+      isYou: true,
+      user: { username: 'ann' },
+    });
     await app.inject({
       method: 'PUT',
       url: '/api/habits/users/bob/follow',
@@ -359,7 +363,7 @@ describe('follows and the feed (REQ-HABITS-007, REQ-HABITS-008)', () => {
       url: '/api/habits/feed?to=2026-12-30',
       headers: { cookie: ann },
     });
-    const day = feed.json().people[0].days[0].day;
+    const day = feed.json().people[1].days[0].day;
     expect(day.gym.minutes).toBe(45);
     expect(day.minoxidil).toBeUndefined();
     expect(JSON.stringify(feed.json())).not.toContain('example.com');
@@ -434,5 +438,122 @@ describe('the reminder (REQ-HABITS-005, REQ-HABITS-009)', () => {
       kind: 'reminder',
       date: '2026-12-29',
     });
+  });
+});
+
+describe('not done, dismiss and settings (REQ-HABITS-010, REQ-HABITS-011)', () => {
+  const remind = (app: ReturnType<typeof setup>['app'], date: string) =>
+    app.inject({
+      method: 'POST',
+      url: '/api/habits/internal/remind',
+      payload: { date },
+    });
+
+  const logDay = (
+    app: ReturnType<typeof setup>['app'],
+    cookie: string,
+    date: string,
+  ) =>
+    app.inject({
+      method: 'PUT',
+      url: `/api/habits/days/${date}`,
+      headers: { cookie },
+      payload: sample(),
+    });
+
+  test('a reminder marks the day not done, which is not the same as unset', async () => {
+    const { app, signIn } = setup();
+    const ann = await signIn('a@example.com', 'ann');
+    await logDay(app, ann, '2026-12-27');
+    await remind(app, '2026-12-28');
+    const day = await app.inject({
+      url: '/api/habits/days/2026-12-28',
+      headers: { cookie: ann },
+    });
+    expect(day.json().day.notDone).toBe(true);
+    expect(dayStatus(day.json().day)).toBe('missed');
+    // The real entry on the 27th keeps the reminders going.
+    await remind(app, '2026-12-29');
+    const inbox = await app.inject({
+      url: '/api/habits/notifications',
+      headers: { cookie: ann },
+    });
+    expect(inbox.json().notifications).toHaveLength(2);
+  });
+
+  test('dismiss and dismiss all take reminders out of the inbox', async () => {
+    const { app, signIn } = setup();
+    const ann = await signIn('a@example.com', 'ann');
+    await logDay(app, ann, '2026-12-26');
+    await remind(app, '2026-12-27');
+    await remind(app, '2026-12-28');
+    const list = async () =>
+      (
+        await app.inject({
+          url: '/api/habits/notifications',
+          headers: { cookie: ann },
+        })
+      ).json().notifications as { id: number }[];
+    const first = (await list())[0];
+    const one = await app.inject({
+      method: 'POST',
+      url: `/api/habits/notifications/${first.id}/dismiss`,
+      headers: { cookie: ann },
+    });
+    expect(one.statusCode).toBe(200);
+    expect(await list()).toHaveLength(1);
+    const all = await app.inject({
+      method: 'POST',
+      url: '/api/habits/notifications/dismiss-all',
+      headers: { cookie: ann },
+    });
+    expect(all.json().dismissed).toBe(1);
+    expect(await list()).toHaveLength(0);
+  });
+
+  test('send emails off still gives the inbox item, with no email', async () => {
+    const { app, mailer, signIn } = setup();
+    const ann = await signIn('a@example.com', 'ann');
+    await logDay(app, ann, '2026-12-27');
+    await app.inject({
+      method: 'PUT',
+      url: '/api/habits/settings',
+      headers: { cookie: ann },
+      payload: { sendEmails: false },
+    });
+    const sent = mailer.outbox.length;
+    const res = await remind(app, '2026-12-28');
+    expect(res.json()).toMatchObject({ reminded: 1, emailed: 0 });
+    expect(mailer.outbox.length).toBe(sent);
+  });
+
+  test('stop tracking stops reminders, and turning it on keeps send emails', async () => {
+    const { app, signIn } = setup();
+    const ann = await signIn('a@example.com', 'ann');
+    const today = londonDate();
+    const put = (payload: object) =>
+      app.inject({
+        method: 'PUT',
+        url: '/api/habits/settings',
+        headers: { cookie: ann },
+        payload,
+      });
+    await put({ sendEmails: false });
+    const off = await put({ tracking: false, resumeOn: '2999-01-01' });
+    expect(off.json()).toMatchObject({
+      tracking: false,
+      resumeOn: '2999-01-01',
+      sendEmails: false,
+    });
+    expect(off.json().pauses[0].start).toBe(today);
+    await logDay(app, ann, today);
+    const tomorrow = new Date(Date.parse(`${today}T00:00:00Z`) + 86_400_000)
+      .toISOString()
+      .slice(0, 10);
+    expect((await remind(app, tomorrow)).json().reminded).toBe(0);
+    const on = await put({ tracking: true });
+    expect(on.json()).toMatchObject({ tracking: true, sendEmails: false });
+    expect(on.json().pauses).toHaveLength(0);
+    expect((await put({ resumeOn: today })).statusCode).toBe(400);
   });
 });

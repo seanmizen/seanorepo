@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
+  dismiss,
+  dismissAll,
   getNotifications,
   markRead,
   type Notification,
@@ -61,27 +63,48 @@ export const InboxPage = ({
     );
   };
 
+  /** Takes a reminder out of the inbox. The day stays "not done". */
+  const drop = async (id: number) => {
+    setItems((list) => (list ?? []).filter((n) => n.id !== id));
+    await dismiss(id).catch(() => undefined);
+  };
+
+  const dropAll = async () => {
+    setItems((list) => (list ?? []).filter((n) => n.kind !== 'reminder'));
+    await dismissAll().catch(() => undefined);
+  };
+
+  const reminders = items?.filter((n) => n.kind === 'reminder').length ?? 0;
   const fresh = items?.filter((n) => !n.read) ?? [];
   const old = items?.filter((n) => n.read) ?? [];
 
   const row = (n: Notification) =>
     n.kind === 'reminder' && n.date ? (
-      <button
-        type="button"
-        className="row-wrap feed-item"
-        key={n.id}
-        onClick={() => openDay(n.date as string)}
-      >
+      <div className="row-wrap feed-item" key={n.id}>
         <span className="avatar alert" aria-hidden="true">
           !
         </span>
         <span className="grow feed-body">
           <b>Nothing logged for {longDate(n.date)}</b>
-          <span className="muted small">
-            {when(n.createdAt)} · Tap to fill it in
+          <span className="muted small">{when(n.createdAt)}</span>
+          <span className="actions">
+            <button
+              type="button"
+              className="pill"
+              onClick={() => openDay(n.date as string)}
+            >
+              Go to →
+            </button>
+            <button
+              type="button"
+              className="pill quiet"
+              onClick={() => drop(n.id)}
+            >
+              Dismiss
+            </button>
           </span>
         </span>
-      </button>
+      </div>
     ) : n.actor ? (
       <div className="row-wrap feed-item" key={n.id}>
         <button
@@ -115,6 +138,13 @@ export const InboxPage = ({
     <main className="page">
       <header className="head">
         <h1>Inbox</h1>
+        {reminders > 1 && (
+          <div className="nav-buttons">
+            <button type="button" className="pill quiet" onClick={dropAll}>
+              Dismiss all days
+            </button>
+          </div>
+        )}
       </header>
       {error && <p className="error hint">Could not load the inbox.</p>}
       {items && items.length === 0 && (
