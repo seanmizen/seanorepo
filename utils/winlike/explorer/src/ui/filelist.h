@@ -120,6 +120,7 @@ public:
     void setMarked(const QString &text); // a new search: its results are bright for a short time
     void setDropRow(const QModelIndex &i) { m_drop = i; viewport()->update(); }
     QModelIndex dropRow() const { return m_drop; }
+    int hotRow() const { return m_hot.row(); } // below the pointer. -1: none
 
 Q_SIGNALS:
     void thumbnailsWanted(const QList<FileInfo> &files, int pixels); // in place of all that it wanted before
@@ -146,7 +147,7 @@ protected:
     void changeEvent(QEvent *e) override;
     void scrollContentsBy(int dx, int dy) override;
     void keyPressEvent(QKeyEvent *e) override;
-    void leaveEvent(QEvent *e) override;
+    bool viewportEvent(QEvent *e) override;
     void timerEvent(QTimerEvent *e) override;
     void selectionChanged(const QItemSelection &on, const QItemSelection &off) override;
     void rowsInserted(const QModelIndex &parent, int first, int last) override;
@@ -214,6 +215,8 @@ private:
     QElapsedTimer m_age;
     bool m_new = false; // no result came yet
     QPersistentModelIndex m_drop;
+    void findHot();
+    std::optional<QPoint> m_hotAt; // the pointer, if a row can light below it
     QPersistentModelIndex m_hot;
     QString m_message;
     bool m_keys = false;
