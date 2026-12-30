@@ -39,6 +39,7 @@ override_dh_auto_install:
 	# Here the theme of our set is ready, so its list has only the name.
 	rm -r $(ICONS)/usr/share/winlike/icons/sets/winlike/pictures
 	sed -i '/^\[places\]/,$$d' $(ICONS)/usr/share/winlike/icons/sets/winlike/list.toml
+	cp fonts/winlike-fonts $(ICONS)/usr/bin/
 	python3 scripts/picture-check.py debian/winlike-icons
 	bash pointers/make-theme.sh debian/winlike-pointers/usr/share/icons/winlike-pointers
 
