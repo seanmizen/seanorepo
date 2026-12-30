@@ -47,6 +47,8 @@ The useful part of it is the disks that are not mounted, and This PC shows those
 | Subject | Windows | Ours | Reason |
 |---|---|---|---|
 | Pointer when a drop does nothing | Arrow | KWin shows a forbidden sign | Linux |
+| Pointer of a drag that moves, copies or links | Arrow | Arrow, from our theme in `pointers/`. The same names have the arrow in all programs, for example `cursor: move` on a web page. Windows shows four arrows there | Linux |
+| Pointer while a title bar moves | Arrow | A closed hand, from KWin | For now |
 | Drop on the desktop | Moves or copies | KDE asks: move, copy or link | Linux |
 
 ## Search

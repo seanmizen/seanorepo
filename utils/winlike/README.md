@@ -139,7 +139,7 @@ but only for the GTK theme Breeze, and it makes them square.
 
 ## Packages
 
-`debian/` makes four packages for Debian 13, on amd64 and arm64:
+`debian/` makes six packages for Debian 13, on amd64 and arm64:
 
 | Package | Contains |
 |---|---|
@@ -148,6 +148,7 @@ but only for the GTK theme Breeze, and it makes them square.
 | `winlike-taskbar` | one more section in the right-click menu of the taskbar |
 | `winlike-decoration` | the title bars, dark and light |
 | `winlike-icons` | our icon set, and the command `winlike-icons` that changes the set |
+| `winlike-pointers` | the usual arrow for a drag. Breeze gives all other pointers |
 
 There are two ways to get them.
 
