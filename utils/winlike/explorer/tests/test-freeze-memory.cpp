@@ -71,9 +71,8 @@ private Q_SLOTS:
                 w->view()->url() == Location::thisPc());
         QCOMPARE(calls(), QString());
         FolderView *v = w->view();
-        QEXPECT_FAIL("", "The types come from the disk on the main thread.", Continue);
         ANSWERS("open a folder", v->open(u(Docs)), v->count() == 5);
-        QCOMPARE(calls(), QString("describe"));
+        QCOMPARE(calls(), QString());
         ANSWERS("sort by name", v->list()->sortByColumn(FileTable::Name, Qt::DescendingOrder), true);
         ANSWERS("sort by date", v->list()->sortByColumn(FileTable::Modified, Qt::AscendingOrder), true);
         ANSWERS("select, and the status bar", v->selectAll(), v->selectedItems().size() == 5 && !w->statusText().isEmpty());

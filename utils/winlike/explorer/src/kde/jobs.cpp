@@ -18,7 +18,7 @@ static QList<FileInfo> infos(const KFileItemList &items)
     return out;
 }
 
-JobTask::JobTask(KJob *job, Kind kind, QObject *owner, std::function<FileInfo()> result, bool hiddenToo)
+JobTask::JobTask(KJob *job, Kind kind, QObject *owner, std::function<QList<FileInfo>()> result, bool hiddenToo)
     : Task(owner)
     , m_job(job)
     , m_kind(kind)
@@ -30,8 +30,8 @@ JobTask::JobTask(KJob *job, Kind kind, QObject *owner, std::function<FileInfo()>
             return;
         }
         const QPointer<JobTask> here(this); // a slot can delete this
-        if (result)
-            Q_EMIT found({result()});
+        if (const QList<FileInfo> files = result ? result() : QList<FileInfo>(); !files.isEmpty())
+            Q_EMIT found(files);
         if (here)
             finish(End::Good);
     });

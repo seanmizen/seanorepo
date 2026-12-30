@@ -25,9 +25,10 @@
 static constexpr int HeaderHeight = 25, RowInset = 14, IconInset = 18, NameInset = 39;
 // The Content view, from the top of a row and from the left of the list. The
 // results have their own columns, and a larger space at the left.
-static constexpr int ContentTextX = 58, ContentResultsX = 29, ContentLineX = 19, ContentLineEnd = 10;
+static constexpr int ContentTextX = 57, ContentResultsX = 29, ContentLineX = 18, ContentLineEnd = 10;
 static constexpr int ContentBase1 = 20, ContentBase2 = 38, ContentBase3 = 21, ContentNameSize = 15;
-static constexpr int ContentDateX = 298; // from the right
+// The date moves with the width of the list. Windows gave 488 of 771, and 560 of 858.
+static constexpr int contentDateX(int width) { return 488 + (width - 771) * 72 / 87; }
 static constexpr double ContentPathX = 387 / 859.0, ContentSizeX = 561 / 859.0;
 
 // The space bar of a disk. It has the same colours in both modes.
@@ -201,11 +202,28 @@ void FileDelegate::paintPicture(QPainter *p, const QRect &r, const QModelIndex &
     if (file.hidden || !file.note.isEmpty())
         p->setOpacity(0.5);
     if (const QPixmap *small = thumbnail ? thumbnail(file) : nullptr) {
-        // All of the picture, in the middle, and never larger than it is.
+        // Never larger than the picture is. It stands at the bottom, as in Windows.
+        const QRect space = r.marginsRemoved(layout.aroundThumbnail);
         const QSizeF own = QSizeF(small->size()) / p->device()->devicePixelRatio();
-        const QSizeF size = own.width() > r.width() || own.height() > r.height() ? own.scaled(r.size(), Qt::KeepAspectRatio) : own;
+        QRectF from(small->rect());
+        QSize size = (own.width() > space.width() || own.height() > space.height() ? own.scaled(space.size(), Qt::KeepAspectRatio) : own).toSize();
+        if (layout.squareThumbnail && own.width() >= space.width() && own.height() >= space.height()) { // the middle of it
+            size = space.size();
+            const QSizeF part = QSizeF(size).scaled(from.size(), Qt::KeepAspectRatio);
+            from = QRectF(QPointF((from.width() - part.width()) / 2, (from.height() - part.height()) / 2), part);
+        }
+        size = size.expandedTo({1, 1});
+        const QRect to(QPoint(space.x() + (space.width() - size.width()) / 2, space.y() + space.height() - size.height()), size);
         p->setRenderHint(QPainter::SmoothPixmapTransform);
-        p->drawPixmap(QRectF(QPointF(r.x() + int((r.width() - size.width()) / 2), r.y() + int((r.height() - size.height()) / 2)), size), *small, QRectF(small->rect()));
+        p->drawPixmap(QRectF(to), *small, from);
+        if (!layout.aroundThumbnail.isNull()) {
+            static constexpr int Shadow[] = {70, 32, 8}; // of 255, from the edge
+            for (int n = 0; n < 3; ++n) {
+                const QColor c(0, 0, 0, Shadow[n]);
+                p->fillRect(to.right() + 1 + n, to.y() + 2 + n, 1, to.height() - 2, c);
+                p->fillRect(to.x() + 2 + n, to.bottom() + 1 + n, to.width() - 1, 1, c);
+            }
+        }
     } else if (const QIcon icon = file.place || !file.folder ? i.data(Qt::DecorationRole).value<QIcon>() : QIcon(); file.place && !icon.isNull()) {
         // The small icons of a theme have one dark colour, so a large one gets smaller.
         p->setRenderHint(QPainter::SmoothPixmapTransform);
@@ -260,7 +278,7 @@ void FileDelegate::paintContent(QPainter *p, const QRect &item, const QModelInde
     // From the left of the list. The highlight starts on the line of the row above.
     const QRect row(item.x() - ViewLayout::Left, item.y() + 1, item.width() + ViewLayout::Left, item.height() - 1);
     const int text = row.x() + ContentTextX + (results ? ContentResultsX : 0), size = row.x() + qRound(row.width() * ContentSizeX);
-    const int path = row.x() + (results ? qRound(row.width() * ContentPathX) : qMax(row.width() / 2, row.width() - ContentDateX));
+    const int path = row.x() + (results ? qRound(row.width() * ContentPathX) : qMax(row.width() / 2, contentDateX(row.width())));
     const QFont normal = p->font();
     QFont large = normal;
     large.setPixelSize(ContentNameSize);
@@ -292,8 +310,10 @@ void FileDelegate::paintContent(QPainter *p, const QRect &item, const QModelInde
         return;
     if (!results) {
         put(path, ContentBase3, row.right() - 8, QStringLiteral("Date modified: "), dateText(file.modified));
-        if (!file.folder)
+        if (!file.folder) {
             put(path, ContentBase2, row.right() - 8, QStringLiteral("Size: "), sizeText(file.size));
+            put(text, ContentBase2, path - 10, QStringLiteral("Type: "), i.siblingAtColumn(FileTable::Type).data().toString());
+        }
         return;
     }
     put(text, ContentBase2, path - 10, QStringLiteral("Date modified: "), dateText(file.modified));
@@ -634,7 +654,6 @@ void FileList::setLook(Look now)
 
     m_delegate->layout = ViewLayout::of(now);
     m_cells.reset();
-    m_hot = QModelIndex();
     m_header->setHidden(!isTable());
     updateGeometries();
     doItemsLayout();
@@ -689,7 +708,8 @@ void FileList::setModel(QAbstractItemModel *model)
     });
     QTreeView::setModel(model);
 }
-int FileList::thumbnailPixels() const { return int(std::ceil(look().picture * devicePixelRatioF())); }
+// A square shows only the middle, so it needs a larger picture.
+int FileList::thumbnailPixels() const { return int(std::ceil(look().picture * (layout().squareThumbnail ? 2 : 1) * devicePixelRatioF())); }
 const FileList::Thumbnail *FileList::thumbnailOf(const FileInfo &file) const
 {
     const Thumbnail *t = m_pictures.object(file.url);
@@ -1275,6 +1295,7 @@ void FileList::moveBox()
 
 void FileList::paintEvent(QPaintEvent *e)
 {
+    findHot(); // the rows can move below a pointer that stands still
     if (isPlain())
         QTreeView::paintEvent(e);
     else
@@ -1330,15 +1351,21 @@ void FileList::paintCells(QPainter *p, const QModelIndex &i, int y) const
         m_delegate->paint(p, cell, i.siblingAtColumn(c));
     }
 }
+void FileList::findHot()
+{
+    const QModelIndex i = m_hotAt ? indexAt(*m_hotAt) : QModelIndex();
+    const int s = m_hotAt ? sectionAt(*m_hotAt) : -1;
+    if (i.row() == m_hot.row() && s == m_hotSection)
+        return;
+    m_hot = i;
+    m_hotSection = s;
+    viewport()->update();
+}
 void FileList::mouseMoveEvent(QMouseEvent *e)
 {
     const QPoint p = e->position().toPoint();
-    const QModelIndex i = m_boxOn ? QModelIndex() : indexAt(p);
-    if (const int s = m_boxOn ? -1 : sectionAt(p); i.row() != m_hot.row() || s != m_hotSection) {
-        m_hotSection = s;
-        m_hot = i;
-        viewport()->update();
-    }
+    m_hotAt = m_boxOn ? std::optional<QPoint>() : p;
+    findHot();
     // After the start of a drag, Qt would select each file below the pointer.
     if (m_press == Press::Dragged && (e->buttons() & m_button))
         return;
@@ -1356,7 +1383,8 @@ void FileList::mouseMoveEvent(QMouseEvent *e)
         // The system takes the mouse now. If a release still comes, it is no click.
         m_press = Press::Dragged;
         setState(NoState);
-        m_hot = QModelIndex();
+        m_hotAt.reset();
+        findHot();
         Q_EMIT dragWanted(m_button == Qt::RightButton); // can take long. This can be deleted
         return;
     }
@@ -1385,12 +1413,13 @@ void FileList::mouseReleaseEvent(QMouseEvent *e)
     if (!m_boxRows.isEmpty())
         selectionModel()->setCurrentIndex(model()->index(m_boxRows.first().first, 0), QItemSelectionModel::NoUpdate);
 }
-void FileList::leaveEvent(QEvent *e)
+bool FileList::viewportEvent(QEvent *e)
 {
-    m_hot = QModelIndex();
-    m_hotSection = -1;
-    viewport()->update();
-    QTreeView::leaveEvent(e);
+    if (e->type() == QEvent::Leave) { // also to the header or the scroll bar
+        m_hotAt.reset();
+        findHot();
+    }
+    return QTreeView::viewportEvent(e);
 }
 void FileList::mouseDoubleClickEvent(QMouseEvent *e)
 {

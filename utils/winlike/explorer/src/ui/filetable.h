@@ -5,6 +5,7 @@
 // It sorts itself. A QSortFilterProxyModel reports each group of new rows
 // alone, and compares names letter by letter, so a large folder needs seconds.
 #pragma once
+#include "details.h"
 #include "files.h"
 #include <QAbstractTableModel>
 #include <QBasicTimer>
@@ -29,7 +30,7 @@ public:
     ~FileTable() override;
     int rowCount(const QModelIndex &p = {}) const override { return p.isValid() ? 0 : int(m_shown.size()); }
     int columnCount(const QModelIndex & = {}) const override { return ColumnCount; }
-    QVariant data(const QModelIndex &i, int role) const override; // reads the type and the icon at the first use
+    QVariant data(const QModelIndex &i, int role) const override; // finds the type and the icon at the first use
     QVariant headerData(int s, Qt::Orientation o, int role) const override;
     Qt::ItemFlags flags(const QModelIndex &i) const override;
     void sort(int column, Qt::SortOrder order) override;
@@ -61,6 +62,9 @@ private:
     struct Row; // a file and its sort keys
     QString text(const Row &row, int column) const;
     const FileInfo &described(const Row &row) const;
+    const FileInfo &read(const Row &row) const; // the same, and asks for what only the file tells
+    void use(const QList<FileInfo> &files); // the answers
+    void forgetRead(Row *row); // it changes or goes
     void makeKey(Row &row) const; // for the column of the order
     bool before(const Row *a, const Row *b) const;
     void show(QList<Row *> rows); // puts them at their places
@@ -77,6 +81,8 @@ private:
     int m_next = 0;
     QList<FileInfo> m_new;
     QBasicTimer m_timer;
+    Details m_details;
+    QMultiHash<QUrl, Row *> m_reading; // the rows that wait for it. Two files can have one URL
     QElapsedTimer m_since; // the last time that new files showed
     mutable QHash<QString, QCollatorSortKey> m_keys; // many files have the same type
 };

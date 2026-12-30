@@ -1,7 +1,9 @@
 // The rules of task.h, on the implementation for Linux.
 #include "kdefiles.h"
+#include "ripgrep.h"
 #include <KIO/PreviewJob>
 #include <QProcess>
+#include <QPushButton>
 #include <QElapsedTimer>
 #include <QStandardPaths>
 #include <QApplication>
@@ -18,6 +20,7 @@
 #include <QDialog>
 #include <QLabel>
 #include <QTest>
+#include <QThread>
 #include <QWidget>
 #include <sys/stat.h>
 
@@ -131,6 +134,67 @@ private Q_SLOTS:
         QTest::qWait(200);
         QCOMPARE(calls, 1);
     }
+    // The lines of an old search never come into a new one, at each moment of the stop.
+    void oldTextSearches()
+    {
+        const QString top = m_home.path() + "/two";
+        for (const char *word : {"old", "new"}) {
+            QVERIFY(QDir().mkpath(top + u'/' + word));
+            for (int i = 0; i < 200; ++i) {
+                QFile f(top + QStringLiteral("/%1/%2.txt").arg(QLatin1String(word)).arg(i));
+                QVERIFY(f.open(QIODevice::WriteOnly) && f.write(QByteArray(word) + " pin\n") > 0);
+            }
+        }
+        QObject owner;
+        for (int wait = 0; wait < 40; wait += 2) {
+            int late = 0;
+            bool stopped = false;
+            QPointer<Task> before = m_files->searchText({.folder = u(top + "/old"), .text = "pin"}, &owner);
+            connect(before, &Task::lines, this, [&] { late += stopped; });
+            connect(before, &Task::done, this, [&] { late += stopped; });
+            QTest::qWait(wait);
+            stopped = true;
+            if (before)
+                before->cancel();
+            QStringList got;
+            bool ended = false;
+            Task *now = m_files->searchText({.folder = u(top + "/new"), .text = "pin"}, &owner);
+            connect(now, &Task::lines, this, [&](const QList<TextMatch> &all) { for (const TextMatch &m : all) got << m.text; });
+            connect(now, &Task::done, this, [&] { ended = true; });
+            QTRY_VERIFY(ended);
+            QCOMPARE(got.size(), 200);
+            QCOMPARE(got.count("new pin"), 200);
+            QCOMPARE(late, 0);
+        }
+    }
+    // A window that is busy gets the lines later, and they do not fill the memory.
+    void textSearchWaits()
+    {
+        const QString top = m_home.path() + "/much";
+        QVERIFY(QDir().mkpath(top));
+        for (int i = 0; i < 100; ++i) {
+            QFile f(top + QStringLiteral("/%1.txt").arg(i));
+            QVERIFY(f.open(QIODevice::WriteOnly) && f.write(QByteArray("pin\n").repeated(100)) > 0);
+        }
+        QObject owner;
+        int lines = 0;
+        qsizetype most = 0;
+        bool ended = false;
+        QHash<QUrl, int> last;
+        Task *t = m_files->searchText({.folder = u(top), .text = "pin", .lines = 100000}, &owner);
+        connect(t, &Task::lines, this, [&](const QList<TextMatch> &all) {
+            most = qMax(most, all.size());
+            lines += int(all.size());
+            for (const TextMatch &m : all) // each line one time, in the order of its file
+                QCOMPARE(m.line, ++last[m.file.url]);
+            QThread::msleep(20);
+        });
+        connect(t, &Task::done, this, [&] { ended = true; });
+        QThread::msleep(400);
+        QTRY_VERIFY(ended);
+        QCOMPARE(lines, 10000);
+        QVERIFY2(most <= Ripgrep::MostReady, qPrintable(QString::number(most)));
+    }
     void ownerEndsAtOnce()
     {
         QWidget owner;
@@ -195,7 +259,12 @@ private Q_SLOTS:
                 return QStringLiteral("no answer");
             FileInfo i = look[0][0].value<QList<FileInfo>>().first();
             const QString fast = m_files->typeFromName(i);
-            m_files->describe(i);
+            if (!m_files->describe(i)) {
+                QSignalSpy read(m_files->readDetails({i}, &owner), &Task::found);
+                if (!read.wait())
+                    return QStringLiteral("no details");
+                i = read[0][0].value<QList<FileInfo>>().first();
+            }
             return fast + QLatin1Char('|') + i.type + QLatin1Char('|') + i.attributes;
         };
         const QString png = QMimeDatabase().mimeTypeForName("image/png").comment(), zip = QMimeDatabase().mimeTypeForName("application/x-compressed-tar").comment();
@@ -291,11 +360,76 @@ private Q_SLOTS:
         QCOMPARE(text("b - Copy (2).tar.gz"), QString("b.tar.gz"));
         QCOMPARE(text("my.folder - Copy (2)/in.txt"), QString("my.folder/in.txt"));
         QCOMPARE(text(".hid - Copy"), QString(".hid"));
+        // One step of Undo and one question for all of them.
+        QTRY_VERIFY(m_files->canUndo());
+        QSet<QWidget *> questions;
+        m_files->undo();
+        auto yes = [&] {
+            for (QWidget *t : QApplication::topLevelWidgets())
+                if (auto *box = qobject_cast<QDialog *>(t); box && box->isVisible() && !questions.contains(box))
+                    for (QPushButton *b : box->findChildren<QPushButton *>())
+                        if (b->isDefault() || b->text().contains("Delete")) {
+                            questions.insert(box);
+                            b->click();
+                            break;
+                        }
+            return !QFileInfo::exists(top + "/a - Copy (2).txt") && !QFileInfo::exists(top + "/b - Copy (2).tar.gz") && !QFileInfo::exists(top + "/my.folder - Copy (2)")
+                && !QFileInfo::exists(top + "/.hid - Copy (2)");
+        };
+        QTRY_VERIFY(yes());
+        QCOMPARE(questions.size(), 1);
+        QCOMPARE(text("a - Copy.txt") + text("my.folder - Copy/in.txt") + text(".hid"), QString("a.txtmy.folder/in.txt.hid"));
         // The name of a link is the real name, without a mark for the screen.
         QCOMPARE(go({turned}, to, DropAction::Link), Task::End::Good);
         QCOMPARE(QFileInfo(to + u'/' + turned + " - Shortcut").symLinkTarget(), top + u'/' + turned);
         QCOMPARE(go({"a.txt"}, to, DropAction::None), Task::End::Failed);
         QCOMPARE(text("a.txt"), QString("a.txt"));
+    }
+    // The window selects the files that the work names.
+    void tellsWhatItMade()
+    {
+        const QString top = m_home.path() + "/tells", to = top + "/to";
+        QVERIFY(QDir().mkpath(top + "/dir/deep") && QDir().mkpath(to));
+        for (const char *n : {"/a.txt", "/b.txt", "/dir/in.txt", "/dir/deep/in.txt"}) {
+            QFile f(top + QLatin1String(n));
+            QVERIFY(f.open(QIODevice::WriteOnly) && f.write(n) > 0);
+        }
+        QWidget owner;
+        const QList<QUrl> files{u(top + "/a.txt"), u(top + "/dir")};
+        auto made = [](Task *task) {
+            auto names = std::make_shared<QStringList>();
+            connect(task, &Task::found, task, [names](const QList<FileInfo> &all) {
+                for (const FileInfo &f : all)
+                    *names << f.name;
+            });
+            QSignalSpy spy(task, &Task::done);
+            if (spy.isEmpty() && !spy.wait())
+                return QString("no end");
+            names->sort();
+            return names->join(u'|');
+        };
+        QCOMPARE(made(m_files->transfer(files, u(to), DropAction::Copy, &owner)), QString("a.txt|dir"));
+        QCOMPARE(made(m_files->transfer(files, u(to), DropAction::Link, &owner)), QString("a.txt - Shortcut|dir - Shortcut"));
+        QCOMPARE(made(m_files->transfer(files, u(top), DropAction::Copy, &owner)), QString("a - Copy.txt|dir - Copy"));
+        QVERIFY(QFileInfo::exists(top + "/dir - Copy/deep/in.txt"));
+        // Ctrl+C and Ctrl+V in one folder make a copy too, and ask nothing.
+        auto put = [&](bool cut) {
+            QList<FileInfo> all;
+            for (const char *n : {"/a.txt", "/b.txt"}) {
+                FileInfo f;
+                f.url = u(top + QLatin1String(n));
+                f.name = f.url.fileName();
+                all << f;
+            }
+            m_files->putInClipboard(all, cut);
+        };
+        put(false);
+        QCOMPARE(made(m_files->paste(u(top), &owner)), QString("a - Copy (2).txt|b - Copy.txt"));
+        QVERIFY(QDir().mkpath(top + "/cut"));
+        put(true);
+        QCOMPARE(made(m_files->paste(u(top + "/cut"), &owner)), QString("a.txt|b.txt"));
+        QVERIFY(!QFileInfo::exists(top + "/a.txt"));
+        QCOMPARE(made(m_files->transfer({u(top + "/cut/a.txt")}, u(top), DropAction::Move, &owner)), QString("a.txt"));
     }
     // The rule cannot see through a link, so the work itself must keep the files.
     void aFolderNeverGoesIntoItself()

@@ -1,7 +1,9 @@
 #include "memoryfiles.h"
 #include <QAction>
 #include <QDropEvent>
+#include <QElapsedTimer>
 #include <QMimeData>
+#include <QPixmap>
 #include <QThread>
 #include <QTimer>
 #include <QWidget>
@@ -374,16 +376,37 @@ Watch *MemoryFiles::watch(const QUrl &folder, QWidget *owner)
     m_watches.append(w);
     return w;
 }
-void MemoryFiles::describe(FileInfo &file) const
+bool MemoryFiles::describe(FileInfo &file) const
 {
     ++const_cast<MemoryFiles *>(this)->described;
-    disk("describe");
     file.type = file.folder ? QStringLiteral("File folder") : file.name.section(u'.', -1).toUpper() + QStringLiteral(" File");
     file.owner = QStringLiteral("Ann");
     file.group = QStringLiteral("staff");
     file.permissions = file.folder ? QStringLiteral("drwxr-xr-x") : QStringLiteral("-rw-r--r--");
     file.linkTo = file.link ? toText(file.target) : QString();
     file.attributes = file.hidden ? QStringLiteral("H") : QString();
+    return !contents.contains(file.name);
+}
+Task *MemoryFiles::readDetails(const QList<FileInfo> &files, QObject *owner) const
+{
+    QStringList names;
+    QList<FileInfo> all = files;
+    for (FileInfo &f : all) {
+        names << f.name;
+        f.type = contents.value(f.name, f.type);
+        QPixmap red(16, 16);
+        red.fill(Qt::red);
+        f.icon = red;
+    }
+    read << names;
+    QElapsedTimer since;
+    since.start();
+    return const_cast<MemoryFiles *>(this)->start(owner, true, [all, since, wait = detailsDelay](Task *t) {
+        if (since.elapsed() < wait)
+            return false;
+        Q_EMIT t->found(all);
+        return true;
+    });
 }
 bool MemoryFiles::isRemote(const QUrl &url) const { return !url.host().isEmpty(); }
 Task *MemoryFiles::searchText(const TextQuery &q, QObject *owner)
@@ -581,12 +604,21 @@ void MemoryFiles::putInClipboard(const QList<FileInfo> &files, bool cut)
     m_cut = cut;
     Q_EMIT clipboardChanged();
 }
+static FileInfo madeAt(const QString &path)
+{
+    FileInfo f;
+    f.url = MemoryFiles::u(path);
+    f.name = f.url.fileName();
+    return f;
+}
 Task *MemoryFiles::paste(const QUrl &folder, QWidget *owner)
 {
     return change(owner, [this, folder, from = m_clipboard, cut = m_cut] {
+        QList<FileInfo> made;
         for (const QString &p : from) {
             const Node n = m_nodes.value(p.toLower());
             const QString to = pathOf(u(pathOf(folder) + Slash + u(p).fileName()));
+            made << madeAt(to);
             if (cut) {
                 move(p, to);
                 m_undo.append([this, p, to] { move(to, p); });
@@ -596,24 +628,26 @@ Task *MemoryFiles::paste(const QUrl &folder, QWidget *owner)
             }
         }
         Q_EMIT undoChanged();
-        return QList<FileInfo>();
+        return made;
     });
 }
 // A link is a file, as the ".lnk" file of Windows.
 Task *MemoryFiles::makeLinks(const QList<QUrl> &places, const QUrl &folder, QWidget *owner)
 {
     return change(owner, [this, places, folder] {
+        QList<FileInfo> made;
         for (const QUrl &place : places) {
             const QString base = pathOf(u(pathOf(folder) + Slash + crumbs(place).last().name + QStringLiteral(" - Shortcut")));
             QString path = base;
             for (int n = 2; has(path); ++n)
                 path = base + QStringLiteral(" (%1)").arg(n);
             put(path);
+            made << madeAt(path);
             m_nodes[path.toLower()].target = place;
             m_undo.append([this, path] { take(path); });
         }
         Q_EMIT undoChanged();
-        return QList<FileInfo>();
+        return made;
     });
 }
 QMimeData *MemoryFiles::dragData(const QList<QUrl> &places)
@@ -646,9 +680,11 @@ Task *MemoryFiles::transfer(const QList<QUrl> &files, const QUrl &folder, DropAc
     if (action == DropAction::Link)
         return makeLinks(files, folder, owner);
     return change(owner, [this, paths, folder, action] {
+        QList<FileInfo> made;
         for (const QString &p : paths) {
             const Node n = m_nodes.value(p.toLower());
             const QString to = pathOf(u(pathOf(folder) + Slash + u(p).fileName()));
+            made << madeAt(to);
             if (action == DropAction::Move) {
                 move(p, to);
                 m_undo.append([this, p, to] { move(to, p); });
@@ -658,7 +694,7 @@ Task *MemoryFiles::transfer(const QList<QUrl> &files, const QUrl &folder, DropAc
             }
         }
         Q_EMIT undoChanged();
-        return QList<FileInfo>();
+        return made;
     });
 }
 void MemoryFiles::dragFiles(const DraggedFiles &files, const QPixmap &picture, const QPoint &hotSpot, QWidget *)
@@ -678,6 +714,7 @@ QMimeData *MemoryFiles::filesData(const QList<QUrl> &files, const QByteArray &mo
     data->setData(QStringLiteral("test/more"), more);
     return data;
 }
+const QObject *MemoryFiles::dataOf(const QDropEvent &event) const { return event.mimeData(); }
 DraggedFiles MemoryFiles::draggedFiles(const QDropEvent &event) const
 {
     const QList<QUrl> urls = QUrl::fromStringList(QString::fromUtf8(event.mimeData()->data(QStringLiteral("test/files"))).split(u'\n', Qt::SkipEmptyParts));

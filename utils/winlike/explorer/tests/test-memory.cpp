@@ -1,4 +1,5 @@
 // The user interface without KDE, on files in memory with the paths of Windows.
+#include "helddrag.h"
 #include "addressbar.h"
 #include "addressrow.h"
 #include "historylist.h"
@@ -18,6 +19,7 @@
 #include "statusbar.h"
 #include "titlebar.h"
 #include "conflictdialog.h"
+#include <QDragLeaveEvent>
 #include <QInputDialog>
 #include <QCheckBox>
 #include <QLabel>
@@ -189,6 +191,41 @@ private Q_SLOTS:
         QTRY_COMPARE(m->running, 0); // no task stays
     }
 
+    // The files change below a pointer that stands still.
+    void theHighlightStaysBelowThePointer()
+    {
+        for (int n = 10; n < 60; ++n)
+            m->put(Docs + QStringLiteral("\\file %1.txt").arg(n));
+        auto w = open(Docs);
+        FileList *l = w->view()->list();
+        QTRY_COMPARE(w->view()->count(), 54);
+        const int row = l->model()->rowCount() - 52; // a.tar
+        auto name = [&](int r) { return l->model()->index(r, 0).data().toString(); };
+        QCOMPARE(name(row), QString("a.tar"));
+        const QRect r = l->rowRect(l->model()->index(row, 0));
+        const QPoint at(r.right() - 3, r.center().y());
+        auto lit = [&](QPoint p) { return l->viewport()->grab().toImage().pixelColor(p) == l->viewport()->grab().toImage().pixelColor(at); };
+        QMouseEvent e(QEvent::MouseMove, at, l->viewport()->mapToGlobal(at), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(l->viewport(), &e);
+        QTRY_COMPARE(l->hotRow(), row);
+        QVERIFY(!lit(at + QPoint(0, 21)));
+
+        auto now = [&] { l->viewport()->grab(); return l->hotRow(); };
+        auto *owner = w.get();
+        const auto file = [&](int i) { return l->model()->index(i, 0).data(FileTable::FileRole).value<FileInfo>(); };
+        m->rename(file(row), "zz.tar", owner); // goes to the end
+        QTRY_VERIFY(name(row) != QString("a.tar"));
+        QCOMPARE(now(), row);
+        m->remove({file(row)}, true, owner); // the next file takes its place
+        QTRY_COMPARE(l->model()->rowCount(), 53);
+        QCOMPARE(now(), row);
+        l->verticalScrollBar()->setValue(21 * 3);
+        QCOMPARE(now(), row + 3);
+        l->verticalScrollBar()->setValue(0);
+        QEvent leave(QEvent::Leave);
+        QApplication::sendEvent(l->viewport(), &leave);
+        QCOMPARE(now(), -1);
+    }
     void windowsPaths_data()
     {
         QTest::addColumn<QString>("text");
@@ -1195,6 +1232,123 @@ private Q_SLOTS:
         QVERIFY(m->calls.filter("drag").isEmpty() && !l->selectionBox().isEmpty());
         QTest::mouseRelease(v, Qt::LeftButton, {}, {30, name(3).y()});
     }
+    void newFilesAreSelected()
+    {
+        for (const char *n : {"\\Desktop\\one.txt", "\\Desktop\\two.txt", "\\Desktop\\Things\\x.txt"})
+            m->put(Ann + QLatin1String(n), "n");
+        const QList<QUrl> from{u(Ann + "\\Desktop\\one.txt"), u(Ann + "\\Desktop\\two.txt")};
+        auto w = open(Docs);
+        FolderView *v = w->view();
+        QTRY_COMPARE(v->count(), 4);
+        auto picked = [&] {
+            QStringList out;
+            for (const FileInfo &f : v->selectedItems())
+                out << f.name;
+            out.sort();
+            return out.join(u'|');
+        };
+        QWidget *area = v->list()->viewport();
+        const QPoint empty(area->width() - 20, area->height() - 20);
+        v->selectName("b.txt");
+        QCOMPARE(picked(), QString("b.txt"));
+        QVERIFY(sendFiles(area, QEvent::Drop, empty, from, Qt::ControlModifier));
+        QTRY_COMPARE(v->count(), 6);
+        QTRY_COMPARE(picked(), QString("one.txt|two.txt"));
+        QCOMPARE(v->list()->currentIndex().data(FileTable::FileRole).value<FileInfo>().name, QString("one.txt"));
+        // A drop into a folder that is not open selects nothing.
+        QVERIFY(sendFiles(area, QEvent::Drop, v->list()->rowRect(v->list()->model()->index(0, 0)).center(), from, Qt::ControlModifier));
+        QTRY_VERIFY(m->has(Docs + "\\Sub 2\\two.txt"));
+        QTRY_COMPARE(m->running, 0);
+        QCOMPARE(picked(), QString("one.txt|two.txt"));
+        // A paste. If the user selects a different file before the end, that one stays.
+        FileInfo thing;
+        thing.url = u(Ann + "\\Desktop\\Things\\x.txt");
+        thing.name = "x.txt";
+        m->putInClipboard({thing}, false);
+        QVERIFY(run(w.get(), "paste"));
+        QTRY_COMPARE(picked(), QString("x.txt"));
+        m->remove(v->selectedItems(), true, w.get());
+        QTRY_COMPARE(v->count(), 6);
+        QVERIFY(run(w.get(), "paste"));
+        v->selectName("b.txt");
+        QTRY_COMPARE(v->count(), 7);
+        QTRY_COMPARE(m->running, 0);
+        QCOMPARE(picked(), QString("b.txt"));
+    }
+    // The pointer stands still at an edge, so the system sends no more moves.
+    void aDragScrollsAtTheEdges()
+    {
+        for (int n = 100; n < 200; ++n)
+            m->put(Docs + QStringLiteral("\\dir %1\\x.txt").arg(n));
+        m->put(Ann + "\\Desktop\\one.txt", "n");
+        auto w = open(Docs);
+        FileList *l = w->view()->list();
+        QTRY_COMPARE(w->view()->count(), 104);
+        QWidget *v = l->viewport();
+        QScrollBar *bar = l->verticalScrollBar();
+        const std::unique_ptr<QMimeData> data(MemoryFiles::filesData({u(Ann + "\\Desktop\\one.txt")}, {}));
+        auto to = [&](QEvent::Type type, QPoint at) {
+            QDragEnterEvent enter(at, Qt::CopyAction | Qt::MoveAction, data.get(), Qt::LeftButton, Qt::NoModifier);
+            QDragMoveEvent move(at, Qt::CopyAction | Qt::MoveAction, data.get(), Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(v, type == QEvent::DragEnter ? &enter : &move);
+        };
+        const int x = l->visualRect(l->model()->index(0, 0)).left() + 40, h = v->height();
+        to(QEvent::DragEnter, {x, h / 2});
+        to(QEvent::DragMove, {x, h - HeldDrag::Edge - 1});
+        QTest::qWait(HeldDrag::Pause * 4);
+        QCOMPARE(bar->value(), 0);
+        to(QEvent::DragMove, {x, h - 3});
+        const int row = l->dropRow().row();
+        QTRY_VERIFY(bar->value() > 200);
+        to(QEvent::DragMove, {x, h / 2}); // away from the edge
+        const int at = bar->value();
+        QTest::qWait(HeldDrag::Pause * 4);
+        QCOMPARE(bar->value(), at);
+        to(QEvent::DragMove, {x, h - 3});
+        QTRY_COMPARE(bar->value(), bar->maximum());
+        // The row that lights is the one below the pointer now.
+        QCOMPARE(l->dropRow().row(), l->indexAt({x, h - 3}).data(FileTable::FileRole).value<FileInfo>().folder ? l->indexAt({x, h - 3}).row() : -1);
+        QVERIFY(l->dropRow().row() != row);
+        to(QEvent::DragMove, {x, 2});
+        QTRY_COMPARE(bar->value(), 0);
+        QCOMPARE(l->dropRow().row(), 0);
+        to(QEvent::DragMove, {x, h - 3});
+        QTRY_VERIFY(bar->value() > 0);
+        QDragLeaveEvent leave;
+        QApplication::sendEvent(v, &leave);
+        const int end = bar->value();
+        QTest::qWait(HeldDrag::Pause * 4);
+        QCOMPARE(bar->value(), end);
+    }
+    void aDragOpensAFolderInTheNavigationPane()
+    {
+        m->put(Ann + "\\Desktop\\one.txt", "n");
+        auto w = open(Docs);
+        NavPane *n = w->findChild<NavPane *>();
+        const int docs = int(n->shownNames().lastIndexOf("Documents"));
+        QVERIFY(docs > 0 && !n->shownNames().contains("Sub 2"));
+        const QList<QUrl> from{u(Ann + "\\Desktop\\one.txt")};
+        const QPoint on = n->rowRect(docs).center(), other = n->rowRect(docs - 1).center();
+        QElapsedTimer t;
+        sendFiles(n->viewport(), QEvent::DragEnter, on, from);
+        QTest::qWait(NavPane::OpenDelay / 2);
+        sendFiles(n->viewport(), QEvent::DragMove, other, from); // the time starts again
+        sendFiles(n->viewport(), QEvent::DragMove, on, from);
+        t.start();
+        QTest::qWait(NavPane::OpenDelay / 2);
+        sendFiles(n->viewport(), QEvent::DragMove, on + QPoint(3, 0), from); // a small move on the same row does not
+        QVERIFY(!n->shownNames().contains("Sub 2"));
+        QTRY_VERIFY(n->shownNames().contains("Sub 2"));
+        QVERIFY2(t.elapsed() >= NavPane::OpenDelay * 9 / 10 && t.elapsed() < NavPane::OpenDelay * 14 / 10, qPrintable(QString::number(t.elapsed())));
+        QTest::qWait(NavPane::OpenDelay * 5 / 4);
+        QVERIFY(n->shownNames().contains("Sub 2")); // it does not close again
+        const qsizetype rows = n->shownNames().size();
+        sendFiles(n->viewport(), QEvent::DragMove, other, from);
+        QDragLeaveEvent leave;
+        QApplication::sendEvent(n->viewport(), &leave);
+        QTest::qWait(NavPane::OpenDelay * 5 / 4);
+        QCOMPARE(n->shownNames().size(), rows);
+    }
     void dropsOfFiles()
     {
         m->put(Ann + "\\Desktop\\new.txt", "n");
@@ -1575,7 +1729,7 @@ private Q_SLOTS:
 
         FileList *l = w->view()->list();
         // The first row starts at 7. A highlight starts one line higher.
-        QCOMPARE(l->visualRect(l->model()->index(0, 0)), QRect(15, 6, l->viewport()->width() - 15, 49));
+        QCOMPARE(l->visualRect(l->model()->index(0, 0)), QRect(14, 6, l->viewport()->width() - 14, 49));
         QCOMPARE(l->visualRect(l->model()->index(1, 0)).y(), 54);
         auto image = [&] { return l->viewport()->grab(l->look() == Looks::Content ? QRect(0, 7, -1, -1) : QRect(0, 0, -1, -1)).toImage(); };
         auto is = [](const QImage &im, int x, int y, QRgb c) { near(im.pixelColor(x, y), QColor(c), 2); };
@@ -1586,9 +1740,9 @@ private Q_SLOTS:
         is(im, 100, 4, 0xffab00);
         is(im, 100, 6, dark ? 0xa68c0d : 0xffe566);
         for (int y : {47, 95}) {
-            is(im, 19, y, 0xdcdcdc);
+            is(im, 18, y, 0xdcdcdc);
             is(im, right - 11, y, 0xdcdcdc);
-            is(im, 18, y, dark ? 0x202020 : 0xffffff);
+            is(im, 17, y, dark ? 0x202020 : 0xffffff);
             is(im, right - 10, y, dark ? 0x202020 : 0xffffff);
         }
         is(im, 100, 143, dark ? 0x202020 : 0xffffff); // no line after the last row
@@ -1601,8 +1755,8 @@ private Q_SLOTS:
         is(im, 100, 25, dark ? 0x202020 : 0xffffff);
         l->selectionModel()->select(l->model()->index(1, 0), QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
         im = image();
-        is(im, 15, 60, dark ? 0x3c3c3c : 0x99d1ff);
-        is(im, 16, 60, dark ? 0x777777 : 0xcce8ff);
+        is(im, 14, 60, dark ? 0x3c3c3c : 0x99d1ff);
+        is(im, 15, 60, dark ? 0x777777 : 0xcce8ff);
         is(im, right - 1, 60, dark ? 0x3c3c3c : 0x99d1ff);
         is(im, 30, 47, dark ? 0xadadad : 0x84bcea); // on the line of the row above
         shot(w.get(), dark ? "content-dark" : "content-light");
@@ -1726,9 +1880,9 @@ private Q_SLOTS:
         QCOMPARE(a->role(), QAccessible::RadioButton);
         QVERIFY(a->state().checked && !bar->largeIcons()->toolTip().isEmpty());
 
-        // Seven files in a row, 120 from one to the next. The keys follow them.
+        // Seven files in a row. The scroll bar takes 17, so they are 118 apart and not 120.
         QVERIFY(l->header()->isHidden());
-        QCOMPARE(l->visualRect(l->model()->index(8, 0)), QRect(135, 6 + 117, 105, 116));
+        QCOMPARE(l->visualRect(l->model()->index(8, 0)), QRect(132, 6 + 117, 105, 116));
         const int n = 7;
         l->setFocus();
         l->setCurrentIndex(l->model()->index(0, 0));
@@ -1771,17 +1925,17 @@ private Q_SLOTS:
         l = w->view()->list();
         QTRY_VERIFY(l->names()->markAge >= FileDelegate::MarkHold + FileDelegate::MarkFade);
         const QImage im = l->viewport()->grab().toImage();
-        near(im.pixelColor(7 + 120 + 40, 104), QColor(0xfffd00)); // the capture: y 194 of the window
-        near(im.pixelColor(7 + 120 + 40, 119), QColor(0xfffd00));
-        near(im.pixelColor(7 + 120 + 25, 112), QColor(0xfffd00)); // and x 378
-        near(im.pixelColor(7 + 120 + 40, 103), QColor(dark ? 0x202020 : 0xffffff));
+        near(im.pixelColor(4 + 120 + 40, 104), QColor(0xfffd00)); // the capture: y 194 of the window
+        near(im.pixelColor(4 + 120 + 40, 119), QColor(0xfffd00));
+        near(im.pixelColor(4 + 120 + 25, 112), QColor(0xfffd00)); // and x 378, without a scroll bar
+        near(im.pixelColor(4 + 120 + 40, 103), QColor(dark ? 0x202020 : 0xffffff));
         shot(w.get(), dark ? "large-results-dark" : "large-results-light");
         // The editor is below the picture.
         l->setCurrentIndex(l->model()->index(1, 0));
         QVERIFY(run(w.get(), "rename"));
         QLineEdit *edit = nullptr;
         QTRY_VERIFY((edit = l->viewport()->findChild<QLineEdit *>()));
-        QTRY_COMPARE(edit->geometry(), QRect(135, 101, 105, 21));
+        QTRY_COMPARE(edit->geometry(), QRect(132, 101, 105, 21));
         QTest::keyClick(edit, Qt::Key_Escape);
         // Both choices stay.
         auto later = open("D:\\Many");
@@ -1941,7 +2095,7 @@ private Q_SLOTS:
             m->putFolder(QString("D:\\Alpha\\") + name);
         for (const char *name : {"data.csv", "needle one.txt", "notes.txt"})
             m->put(QString("D:\\Alpha\\") + name, "123456789");
-        const QRect fourth[] = {{15, 283, 271, 276}, {375, 6, 105, 116}, {243, 6, 74, 68}, {324, 27, 308, 20}, {15, 69, 0, 20}, {}, {15, 62, 250, 52}, {15, 150, 844, 49}};
+        const QRect fourth[] = {{14, 283, 271, 276}, {374, 6, 105, 116}, {242, 6, 74, 68}, {323, 27, 308, 20}, {14, 69, 0, 20}, {}, {14, 62, 250, 52}, {14, 150, 845, 49}};
         for (bool dark : {true, false}) {
             auto w = open("D:\\Alpha", dark);
             w->resize(1086, 633);

@@ -322,7 +322,11 @@ private Q_SLOTS:
         QCOMPARE(all.size(), 2);
         QWidget owner;
         for (FileInfo &f : all) {
-            m_files->describe(f); // the type and the icon do not open it
+            if (!m_files->describe(f)) { // the type and the icon do not open it
+                QSignalSpy read(m_files->readDetails({f}, &owner), &Task::found);
+                QVERIFY(read.wait());
+                f = read[0][0].value<QList<FileInfo>>().first();
+            }
             for (const bool own : {true, false}) {
                 FileInfo x = f;
                 if (!own)

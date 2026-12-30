@@ -28,7 +28,8 @@ public:
     Task *look(const QUrl &url, QWidget *owner) override;
     Task *list(const QUrl &folder, bool hidden, QObject *owner) override;
     Watch *watch(const QUrl &folder, QWidget *owner) override;
-    void describe(FileInfo &file) const override;
+    bool describe(FileInfo &file) const override;
+    Task *readDetails(const QList<FileInfo> &files, QObject *owner) const override;
     Task *thumbnails(const QList<FileInfo> &files, int pixels, bool network, QObject *owner) override;
     QString typeFromName(const FileInfo &file) const override;
     bool isRemote(const QUrl &url) const override;
@@ -67,6 +68,7 @@ public:
     Task *transfer(const QList<QUrl> &files, const QUrl &folder, DropAction action, QWidget *owner) override;
     void dragFiles(const DraggedFiles &files, const QPixmap &picture, const QPoint &hotSpot, QWidget *source) override;
     DraggedFiles draggedFiles(const QDropEvent &event) const override;
+    const QObject *dataOf(const QDropEvent &event) const override;
     static QMimeData *filesData(const DraggedFiles &files); // what dragFiles() gives to each program
     static QMimeData *dragData(const QList<QUrl> &places); // what drag() gives to each program
 

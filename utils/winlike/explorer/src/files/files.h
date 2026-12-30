@@ -93,7 +93,13 @@ public:
     virtual Task *look(const QUrl &url, QWidget *owner) = 0; // found() has one file: this one
     virtual Task *list(const QUrl &folder, bool hidden, QObject *owner) = 0; // one time. No questions to the user
     virtual Watch *watch(const QUrl &folder, QWidget *owner) = 0;
-    virtual void describe(FileInfo &file) const = 0; // fills the type, the icon, the attributes, the owner and the place of a link
+    // Fills the attributes, the owner, the place of a link, and the type and the icon
+    // that the name gives. It never waits for a disk. False: only the file itself has the
+    // correct type and icon, because its name does not say, or because it is a link.
+    // The icon is a plain one then, and readDetails() has the correct one.
+    virtual bool describe(FileInfo &file) const = 0;
+    // For files after describe(). found() has them with the correct type and icon, in parts.
+    virtual Task *readDetails(const QList<FileInfo> &files, QObject *owner) const = 0;
     // The type that the name gives, without a look at the disk, so it is fast for
     // 40,000 files. Empty if the name does not say.
     // Small pictures of what is in the files, at most `pixels` wide and high, in
@@ -159,6 +165,7 @@ public:
     virtual Task *transfer(const QList<QUrl> &files, const QUrl &folder, DropAction action, QWidget *owner) = 0;
     virtual void dragFiles(const DraggedFiles &files, const QPixmap &picture, const QPoint &hotSpot, QWidget *source) = 0; // as drag()
     virtual DraggedFiles draggedFiles(const QDropEvent &event) const = 0; // of each program. Empty: this drag holds none
+    virtual const QObject *dataOf(const QDropEvent &event) const = 0; // lives as long as what the drag holds
 
     // Links, and drags of places. A place is a folder or one of location.h.
     // The system chooses the kind of link and a free name, "Downloads - Shortcut".

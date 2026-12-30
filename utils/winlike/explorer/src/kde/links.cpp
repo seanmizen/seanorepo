@@ -18,7 +18,6 @@
 #include <QDrag>
 #include <QDropEvent>
 #include <QMimeData>
-#include <QMimeDatabase>
 #include <QPixmap>
 #include <QPointer>
 #include <QStandardPaths>
@@ -38,32 +37,50 @@ QUrl placeInLink(const QUrl &file)
     return Location::isVirtual(url) ? url : QUrl();
 }
 
+// A new file, for a list that knows its folder. The name is enough.
+static FileInfo madeAt(const QUrl &url)
+{
+    FileInfo f;
+    f.url = url;
+    f.name = url.fileName();
+    return f;
+}
+void joinFolders(KIO::CopyJob *job, const QUrl &folder, const Files &files)
+{
+    const QList<QUrl> from = job->srcUrls();
+    job->setWriteIntoExistingDirectories(std::none_of(from.cbegin(), from.cend(), [&](const QUrl &u) { return Location::normal(files.parentOf(u)) == Location::normal(folder); }));
+}
+void noteFiles(KIO::CopyJob *job, const QUrl &folder, const std::shared_ptr<QList<FileInfo>> &made)
+{
+    auto note = [made, folder = folder.adjusted(QUrl::StripTrailingSlash)](const QUrl &to) {
+        const QUrl url = to.adjusted(QUrl::StripTrailingSlash);
+        if (url.adjusted(QUrl::RemoveFilename | QUrl::StripTrailingSlash) == folder)
+            made->append(madeAt(url));
+    };
+    QObject::connect(job, &KIO::CopyJob::copyingDone, job, [note](KIO::Job *, const QUrl &, const QUrl &to) { note(to); });
+    QObject::connect(job, &KIO::CopyJob::copyingLinkDone, job, [note](KIO::Job *, const QUrl &, const QString &, const QUrl &to) { note(to); });
+}
 namespace {
-// One new file after the other: a link to each place, or a copy of each file. For
-// each it looks for a free name, as Windows: "Downloads - Shortcut",
-// "Downloads - Shortcut (2)", "notes - Copy.txt", "notes - Copy (2).txt", ...
-class NewNamesJob : public KCompositeJob
+// One link after the other. For each it looks for a free name, as Windows:
+// "Downloads - Shortcut", "Downloads - Shortcut (2)", ...
+class LinksJob : public KCompositeJob
 {
 public:
-    enum What { Links, Copies };
-    NewNamesJob(What what, const QList<Crumb> &places, const QUrl &folder, QWidget *window)
-        : m_what(what)
-        , m_places(places)
+    LinksJob(const QList<Crumb> &places, const QUrl &folder, QWidget *window)
+        : m_places(places)
         , m_folder(folder)
     {
         KJobWidgets::setWindow(this, window);
     }
     void start() override { next(); }
+    QString errorString() const override { return m_message; }
+    QList<FileInfo> made() const { return m_made; }
 
 protected:
     void slotResult(KJob *job) override
     {
         removeSubjob(job);
-        if (m_step == Source) {
-            // A folder has no end such as ".txt". If this fails, the copy gives the error.
-            m_isFolder = !job->error() && static_cast<KIO::StatJob *>(job)->statResult().isDir();
-            look();
-        } else if (m_step == Make) {
+        if (m_making) {
             if (job->error()) {
                 setError(job->error());
                 setErrorText(job->errorText());
@@ -71,6 +88,7 @@ protected:
                 emitResult();
                 return;
             }
+            m_made.append(madeAt(target()));
             m_places.removeFirst();
             m_number = 1;
             next();
@@ -78,35 +96,20 @@ protected:
             make();
         } else {
             ++m_number;
-            look();
+            next();
         }
     }
-
-public:
-    QString errorString() const override { return m_message; }
 
 private:
     bool isVirtual() const { return Location::isVirtual(m_places.first().url); }
     QUrl target() const
     {
-        QString name = m_places.first().name, end;
+        QString name = m_places.first().name;
         name.replace(QLatin1Char('/'), QLatin1Char('-'));
-        if (m_what == Copies && !m_isFolder) { // the number goes before ".txt" and before ".tar.gz"
-            if (const QString known = QMimeDatabase().suffixForFileName(name); !known.isEmpty())
-                end = QLatin1Char('.') + known;
-            else if (const qsizetype dot = name.lastIndexOf(QLatin1Char('.')); dot > 0)
-                end = name.mid(dot);
-            if (end.size() < name.size() && name.endsWith(end, Qt::CaseInsensitive)) {
-                end = name.right(end.size());
-                name.chop(end.size());
-            } else {
-                end.clear();
-            }
-        }
-        name += m_what == Links ? QStringLiteral(" - Shortcut") : QStringLiteral(" - Copy");
+        name += QStringLiteral(" - Shortcut");
         if (m_number > 1)
             name += QStringLiteral(" (%1)").arg(m_number);
-        return childOf(m_folder, name + (m_what == Links && isVirtual() ? QStringLiteral(".desktop") : end));
+        return childOf(m_folder, isVirtual() ? name + QStringLiteral(".desktop") : name);
     }
     void run(KIO::Job *job)
     {
@@ -115,47 +118,35 @@ private:
     }
     void next()
     {
-        if (m_places.isEmpty()) {
+        m_making = false;
+        if (m_places.isEmpty())
             emitResult();
-            return;
-        }
-        if (m_what == Copies) {
-            m_step = Source;
-            run(KIO::stat(m_places.first().url, KIO::StatJob::SourceSide, KIO::StatBasic, KIO::HideProgressInfo));
-        } else {
-            look();
-        }
-    }
-    void look()
-    {
-        m_step = Name;
-        run(KIO::stat(target(), KIO::StatJob::DestinationSide, KIO::StatNoDetails, KIO::HideProgressInfo));
+        else
+            run(KIO::stat(target(), KIO::StatJob::DestinationSide, KIO::StatNoDetails, KIO::HideProgressInfo));
     }
     void make()
     {
-        m_step = Make;
-        const QUrl to = target();
+        m_making = true;
+        const QUrl to = target(), from = m_places.first().url;
         auto *undo = KIO::FileUndoManager::self();
-        if (m_what == Copies || !isVirtual()) {
-            auto *job = m_what == Copies ? KIO::copyAs(m_places.first().url, to) : KIO::linkAs(m_places.first().url, to, KIO::HideProgressInfo);
-            if (m_what == Links)
-                job->setUiDelegate(nullptr); // the task gives the error, and KDE asks nothing
+        if (!isVirtual()) {
+            auto *job = KIO::linkAs(from, to, KIO::HideProgressInfo);
+            job->setUiDelegate(nullptr); // the task gives the error, and KDE asks nothing
             undo->recordCopyJob(job);
             run(job);
             return;
         }
         const QString text = QStringLiteral("[Desktop Entry]\nType=Link\nName=%1\nURL=%2\nIcon=%3\n")
-                                 .arg(m_places.first().name, m_places.first().url.toString(), m_places.first().url == Location::recycleBin() ? QStringLiteral("user-trash") : QStringLiteral("sexplorer"));
+                                 .arg(m_places.first().name, from.toString(), from == Location::recycleBin() ? QStringLiteral("user-trash") : QStringLiteral("sexplorer"));
         auto *job = KIO::storedPut(text.toUtf8(), to, -1, KIO::HideProgressInfo);
         undo->recordJob(KIO::FileUndoManager::Put, {}, to, job);
         run(job);
     }
-    const What m_what;
     QList<Crumb> m_places;
     QUrl m_folder;
     int m_number = 1;
-    enum { Source, Name, Make } m_step = Name;
-    bool m_isFolder = false;
+    bool m_making = false; // else it looks at a name
+    QList<FileInfo> m_made;
     QString m_message;
 };
 
@@ -169,8 +160,8 @@ Task *KdeFiles::makeLinks(const QList<QUrl> &places, const QUrl &folder, QWidget
     QList<Crumb> all;
     for (const QUrl &u : places)
         all.append({Location::isVirtual(u) || u.fileName().isEmpty() ? crumbs(u).last().name : u.fileName(), u});
-    auto *job = new NewNamesJob(NewNamesJob::Links, all, folder, owner->window());
-    auto *task = new JobTask(job, JobTask::Change, owner);
+    auto *job = new LinksJob(all, folder, owner->window());
+    auto *task = new JobTask(job, JobTask::Change, owner, [job] { return job->made(); });
     QMetaObject::invokeMethod(job, &KJob::start, Qt::QueuedConnection);
     return task;
 }
@@ -220,23 +211,14 @@ Task *KdeFiles::transfer(const QList<QUrl> &files, const QUrl &folder, DropActio
             return new RefusedTask(why, owner);
     if (files.isEmpty() || action == DropAction::None)
         return new RefusedTask({}, owner);
-    const QUrl to = Location::normal(folder);
-    const bool here = std::all_of(files.cbegin(), files.cend(), [&](const QUrl &u) { return Location::normal(parentOf(u)) == to; });
-    if (here && action == DropAction::Copy) {
-        QList<Crumb> all;
-        for (const QUrl &u : files)
-            all.append({u.fileName(), u});
-        auto *job = new NewNamesJob(NewNamesJob::Copies, all, folder, owner->window());
-        auto *task = new JobTask(job, JobTask::Change, owner);
-        QMetaObject::invokeMethod(job, &KJob::start, Qt::QueuedConnection);
-        return task;
-    }
     auto *job = action == DropAction::Move ? KIO::move(files, folder) : KIO::copy(files, folder);
-    job->setWriteIntoExistingDirectories(true);
+    joinFolders(job, folder, *this);
     Asking::attach(job, this, owner->window());
     KJobWidgets::setWindow(job, owner->window());
     KIO::FileUndoManager::self()->recordCopyJob(job);
-    return new JobTask(job, JobTask::Change, owner);
+    const auto made = std::make_shared<QList<FileInfo>>();
+    noteFiles(job, folder, made);
+    return new JobTask(job, JobTask::Change, owner, [made] { return *made; });
 }
 QMimeData *KdeFiles::filesData(const DraggedFiles &files)
 {
@@ -270,6 +252,7 @@ void KdeFiles::dragFiles(const DraggedFiles &files, const QPixmap &picture, cons
     // The target does the work, and we never delete a file after a drag.
     drag->exec(Qt::CopyAction | Qt::MoveAction | Qt::LinkAction, Qt::CopyAction);
 }
+const QObject *KdeFiles::dataOf(const QDropEvent &event) const { return event.mimeData(); }
 DraggedFiles KdeFiles::draggedFiles(const QDropEvent &event) const
 {
     const QMimeData *data = event.mimeData();

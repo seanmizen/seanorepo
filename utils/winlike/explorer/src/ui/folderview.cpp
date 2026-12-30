@@ -1,5 +1,6 @@
 #include "folderview.h"
 #include "draglabel.h"
+#include "helddrag.h"
 #include "dropping.h"
 #include "filelist.h"
 #include "filetable.h"
@@ -73,6 +74,7 @@ FolderView::FolderView(Files *files, QWidget *parent)
     auto check = [this] {
         if (!m_pendingName.isEmpty())
             selectName(m_pendingName);
+        selectMade();
         Q_EMIT countChanged();
     };
     for (FileTable *m : m_tables) {
@@ -148,7 +150,13 @@ void FolderView::setUpList(FileList *list)
     list->viewport()->installEventFilter(this);
 
     connect(list, &QTreeView::activated, this, &FolderView::activate);
-    connect(list->selectionModel(), &QItemSelectionModel::selectionChanged, this, &FolderView::selectionChanged);
+    connect(list->selectionModel(), &QItemSelectionModel::selectionChanged, this, [this] {
+        if (!m_selecting) {
+            ++m_choices;
+            m_made.clear();
+        }
+        Q_EMIT selectionChanged();
+    });
     connect(list, &QWidget::customContextMenuRequested, this, [this, list](QPoint p) {
         const bool onFile = list->isOnFile(p);
         if (!onFile)
@@ -305,10 +313,15 @@ bool FolderView::dragEvent(FileList *list, QEvent *e)
 {
     if (e->type() == QEvent::DragLeave) {
         list->setDropRow({});
+        HeldDrag::of(list)->end();
         DragLabel::end(this);
         return true;
     }
     auto *drop = static_cast<QDropEvent *>(e);
+    if (e->type() == QEvent::Drop)
+        HeldDrag::of(list)->end();
+    else
+        HeldDrag::of(list)->at(drop, m_files->dataOf(*drop));
     const QList<QUrl> places = m_files->draggedPlaces(*drop);
     const QPoint p = drop->position().toPoint();
     const QModelIndex i = list->indexAt(p);
@@ -461,6 +474,7 @@ void FolderView::show(const QUrl &url)
     m_url = url;
     m_pendingName.clear();
     m_pendingEdit = false;
+    m_made.clear();
     delete m_watch;
     m_table->clear();
     m_tables[size_t(Kind::Bin)]->clear();
@@ -581,6 +595,38 @@ void FolderView::selectName(const QString &name)
             QMetaObject::invokeMethod(this, &FolderView::rename, Qt::QueuedConnection);
         return;
     }
+}
+
+void FolderView::selectResult(Task *work, const QUrl &folder)
+{
+    connect(work, &Task::found, this, [this, folder, before = m_choices](const QList<FileInfo> &files) {
+        if (Location::normal(m_url) != Location::normal(folder) || kind() != Kind::Folder || m_choices != before || m_list->isEditing())
+            return;
+        for (const FileInfo &f : files)
+            m_made.insert(f.name);
+        m_firstMade = true;
+        selectMade();
+    });
+}
+void FolderView::selectMade()
+{
+    if (m_made.isEmpty())
+        return;
+    QItemSelection now;
+    for (int r = 0; r < m_table->rowCount(); ++r)
+        if (m_made.remove(m_table->at(r).name))
+            now.select(m_table->index(r, 0), m_table->index(r, m_table->columnCount() - 1));
+    if (now.isEmpty())
+        return;
+    m_selecting = true;
+    const bool first = std::exchange(m_firstMade, false);
+    m_list->selectionModel()->select(now, first ? QItemSelectionModel::ClearAndSelect : QItemSelectionModel::Select);
+    if (first) {
+        const QModelIndex i = now.first().topLeft();
+        m_list->selectionModel()->setCurrentIndex(i, QItemSelectionModel::NoUpdate);
+        m_list->scrollTo(i);
+    }
+    m_selecting = false;
 }
 
 void FolderView::activate(const QModelIndex &index)
@@ -731,7 +777,7 @@ void FolderView::copy(bool cut)
 void FolderView::paste()
 {
     if (m_files->clipboardHasFiles() && !Location::isVirtual(m_url) && !isSearch())
-        m_files->paste(m_url, this);
+        selectResult(m_files->paste(m_url, this), m_url);
 }
 void FolderView::remove(bool permanently)
 {

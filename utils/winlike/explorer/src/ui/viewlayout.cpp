@@ -61,15 +61,17 @@ ViewLayout ViewLayout::of(Look look)
     case View::Content:
         l.step = {0, 48};
         l.item = {0, 49}; // it covers the line of the row above
-        l.pictureAt = {4, 9};
+        l.pictureAt = {4, 7};
         l.nameAt = {43, 5};
         break;
     case View::Tiles:
         l.step = {254, 56};
         l.item = {250, 52};
         l.pictureAt = {4, 2};
-        l.nameAt = {56, 2};
-        l.nameSpace = 190;
+        l.nameAt = {57, 2};
+        l.nameSpace = 189;
+        l.aroundThumbnail = {0, 0, 3, 5};
+        l.squareThumbnail = true;
         break;
     case View::Details: // QTreeView draws it. Only the selection box uses this
         l.step = l.item = {0, 21};
@@ -91,12 +93,14 @@ ViewLayout ViewLayout::of(Look look)
         break;
     case View::Icons: {
         // Measured for three sizes. The others are on the lines between them.
-        struct { int size, item, step; } a{48, 74, 76}, b{96, 105, 120};
+        struct { int size, item; } a{48, 74}, b{96, 105};
         if (size > 96)
-            a = b, b = {256, 271, 275};
+            a = b, b = {256, 271};
         auto between = [&](int x, int y) { return size <= a.size ? x : x + (y - x) * (size - a.size) / (b.size - a.size); };
         l.item = {between(a.item, b.item), size + 20};
-        l.step = {between(a.step, b.step), size + 21}; // a row with a long name is higher
+        l.step = {l.item.width() + 1, size + 21}; // a row with a long name is higher
+        l.shared = true;
+        l.aroundThumbnail = size < 96 ? QMargins(1, 1, 4, 3) : QMargins(2, 2, 4, 4);
         l.pictureAt = {(l.item.width() - size) / 2, 2};
         l.nameAt = {4, size + 2};
         l.nameLines = 2;
@@ -136,8 +140,10 @@ Cells::Cells(const ViewLayout &l, int files, QSize all, int bar, bool marked, co
                 break;
             continue;
         }
-        const int wide = l.step.width();
-        perLine = wide ? qMax(1, (space.width() - l.left + wide - l.item.width()) / wide) : 1;
+        const int wide = l.step.width(), room = space.width() - l.left;
+        perLine = !wide ? 1 : qMax(1, (l.shared ? room : room + wide - l.item.width()) / wide);
+        if (l.shared)
+            layout.step.setWidth(qMax(wide, room / perLine));
         size = {space.width(), l.top + lines() * l.step.height()};
         if (l.nameLines > 1) {
             const int fits = l.nameWidth(l.item.width(), marked);

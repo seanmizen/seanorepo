@@ -9,6 +9,7 @@
 #include "files.h"
 #include "palette.h"
 #include <functional>
+#include <QSet>
 #include <QPersistentModelIndex>
 #include <QPointer>
 #include <QWidget>
@@ -71,6 +72,9 @@ public:
     void selectNone();
     void invertSelection();
     void selectName(const QString &name); // now, or when the file appears
+    // Selects the files that this work makes in the folder, if the user is still
+    // there, and did not select others in the meantime.
+    void selectResult(Task *work, const QUrl &folder);
 
     // File actions. The system does the work, shows the progress and allows Undo.
     void openSelected();
@@ -135,6 +139,10 @@ private:
     bool m_extensions = true;
     QString m_pendingName;
     bool m_pendingEdit = false;
+    void selectMade();
+    QSet<QString> m_made; // the names from selectResult() that are not there yet
+    bool m_firstMade = false, m_selecting = false;
+    int m_choices = 0; // of the user
     void edit(int row);
     void makeNew(const QString &name, const std::function<Task *(const QString &)> &make);
     void renameAll(const QString &typed);

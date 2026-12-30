@@ -92,29 +92,52 @@ private Q_SLOTS:
     }
 
     // The rectangles that Windows gave for a folder of six files, from the left
-    // and the top of the list (859 x 519).
+    // and the top of the list (858 x 519).
     void placesOfWindows_data()
     {
         QTest::addColumn<int>("look");
         QTest::addColumn<int>("row");
         QTest::addColumn<QRect>("place");
         auto add = [](const char *name, int look, int row, QRect r) { QTest::addRow("%s %d", name, row) << look << row << r; };
-        add("extra large", 0, 2, {565, 6, 271, 276});
-        add("extra large", 0, 3, {15, 283, 271, 276});
-        add("large", 1, 5, {615, 6, 105, 116});
-        add("medium", 2, 5, {395, 6, 74, 68});
-        add("small", 3, 3, {324, 27, 308, 20});
-        add("list", 4, 5, {15, 111, 103, 20});
-        add("tiles", 6, 2, {523, 6, 250, 52});
-        add("tiles", 6, 3, {15, 62, 250, 52});
-        add("content", 7, 5, {15, 246, 844, 49});
+        add("extra large", 0, 2, {564, 6, 271, 276});
+        add("extra large", 0, 3, {14, 283, 271, 276});
+        add("large", 1, 5, {614, 6, 105, 116});
+        add("medium", 2, 5, {394, 6, 74, 68});
+        add("small", 3, 3, {323, 27, 308, 20});
+        add("list", 4, 5, {14, 111, 103, 20});
+        add("tiles", 6, 2, {522, 6, 250, 52});
+        add("tiles", 6, 3, {14, 62, 250, 52});
+        add("content", 7, 5, {14, 246, 844, 49});
     }
     void placesOfWindows()
     {
         QFETCH(int, look);
         QFETCH(int, row);
-        const Cells c(ViewLayout::of(NamedLooks[look].look), 6, {859, 519}, 17, false, [](int, int) { return 60 + 17; });
+        const Cells c(ViewLayout::of(NamedLooks[look].look), 6, {858, 519}, 17, false, [](int, int) { return 60 + 17; });
         QTEST(c.item(row), "place");
+    }
+    // A folder of 22 files in a list of 788 x 427. The files of a row share the
+    // width, so they are not as far apart as in the wider list.
+    void otherWidthOfWindows()
+    {
+        const auto cells = [](int look) { return Cells(ViewLayout::of(NamedLooks[look].look), 22, {788, 427}, 17, false, [](int, int) { return 60; }); };
+        QCOMPARE(cells(0).item(1), QRect(392, 6, 271, 276));
+        QCOMPARE(cells(0).perLine, 2);
+        QCOMPARE(cells(1).item(6), QRect(662, 6, 105, 116));
+        QCOMPARE(cells(1).item(7), QRect(14, 123, 105, 116));
+        QCOMPARE(cells(2).item(9), QRect(707, 6, 74, 68));
+        QCOMPARE(cells(2).perLine, 10);
+        QCOMPARE(cells(3).item(1), QRect(323, 6, 308, 20));
+        QCOMPARE(cells(6).item(3), QRect(268, 62, 250, 52));
+        QCOMPARE(cells(7).item(1), QRect(14, 54, 757, 49));
+    }
+    void sizes()
+    {
+        QCOMPARE(sizeText(900), "900 bytes");
+        QCOMPARE(sizeText(3000), "2.92 KB");
+        QCOMPARE(sizeText(7200000), "6.86 MB");
+        QCOMPARE(sizeText(1024), "1.00 KB");
+        QCOMPARE(sizeText(24500), "23.9 KB");
     }
     // This PC on Windows: 7 folders and 4 disks. The space is 858 x 519.
     void sectionsOfWindows_data()
@@ -313,10 +336,10 @@ private Q_SLOTS:
     }
     void nameLinesOfATile()
     {
-        const QRect tile(15, 62, 250, 52);
+        const QRect tile(14, 62, 250, 52);
         QCOMPARE(ViewLayout::tileLine(tile, 0, 1).y(), 71); // a folder
         for (int n : {0, 1, 2})
-            QCOMPARE(ViewLayout::tileLine(tile, n, 3), QRect(71, 64 + 16 * n, 190, 15));
+            QCOMPARE(ViewLayout::tileLine(tile, n, 3), QRect(71, 64 + 16 * n, 189, 15));
     }
     // The search for the files in a rectangle must find what a look at each file
     // finds, in each view and for each scroll bar.
@@ -605,6 +628,137 @@ private Q_SLOTS:
         QCOMPARE(t.at(0).name.section(u' ', 0, 0), QString("0"));
         QCOMPARE(t.at(39999).name.section(u' ', 0, 0), QString("39999"));
         QVERIFY2(m.described < 200, qPrintable(QString::number(m.described))); // only what shows
+    }
+
+    // Only the file tells the type. The row shows a plain one until the answer comes.
+    void typesComeLater()
+    {
+        MemoryFiles m;
+        m.contents = {{"a", "Picture"}, {"b", "Music"}, {"c", "Film"}};
+        m.detailsDelay = 50;
+        FileTable t(&m, false, nullptr);
+        FileList l(nullptr);
+        l.setModel(&t);
+        l.resize(800, 600);
+        const auto type = [&](int row) { return t.index(row, FileTable::Type).data().toString(); };
+        const FileInfo a = file("C:\\x\\a", 1), b = file("C:\\x\\b", 2), c = file("C:\\x\\c", 3), d = file("C:\\x\\d.txt", 4);
+        t.sort(FileTable::Name, Qt::AscendingOrder);
+        t.set({a, b, c, d});
+        QSignalSpy changed(&t, &QAbstractItemModel::dataChanged);
+        l.show();
+        const QString plain = type(0);
+        QVERIFY(plain != "Picture" && type(1) != "Music" && type(2) != "Film");
+        QCOMPARE(type(3), QString("TXT File"));
+        QTRY_COMPARE(type(0), QString("Picture"));
+        QCOMPARE(type(1), QString("Music"));
+        QCOMPARE(type(2), QString("Film"));
+        QVERIFY(!t.at(0).icon.isNull());
+        QCOMPARE(m.read, QList<QStringList>({{"a", "b", "c"}})); // one question for all, and none for d.txt
+        QCOMPARE(changed.size(), 1);
+
+        // A file that changes keeps its old type until the new answer comes.
+        m.contents["a"] = "Book";
+        FileInfo now = a;
+        now.size = 100;
+        t.change({{a.url, now}});
+        QCOMPARE(type(0), QString("Picture"));
+        QTRY_COMPARE(m.read.size(), 2);
+        // It changes again, and the answer to the old question is wrong now.
+        m.contents["a"] = "Letter";
+        now.size = 200;
+        t.change({{a.url, now}});
+        QTest::qWait(1);
+        QStringList seen;
+        QTRY_VERIFY((seen << type(0)).last() == "Letter");
+        QVERIFY(!seen.contains("Book"));
+
+        // Rows go while the question is open, one of them and then all.
+        now = b;
+        now.size = 5;
+        t.change({{b.url, now}, {c.url, c}});
+        type(1);
+        type(2);
+        const qsizetype asked = m.read.size();
+        QTRY_COMPARE(m.read.size(), asked + 1);
+        t.remove({b.url});
+        QTest::qWait(100);
+        QCOMPARE(t.rowCount(), 3);
+        QCOMPARE(type(1), QString("Film"));
+        t.change({{c.url, c}});
+        type(1);
+        QTRY_COMPARE(m.read.size(), asked + 2);
+        changed.clear();
+        t.clear();
+        QTest::qWait(100);
+        QCOMPARE(changed.size(), 0);
+    }
+    void typesOnlyForWhatShows()
+    {
+        MemoryFiles m;
+        QList<FileInfo> files;
+        for (int i = 0; i < 5000; ++i) {
+            const QString name = QStringLiteral("n%1").arg(i);
+            files << file("C:\\x\\" + name, 1);
+            m.contents[name] = "Picture";
+        }
+        FileTable t(&m, false, nullptr);
+        FileList l(nullptr);
+        l.setModel(&t);
+        l.resize(800, 600);
+        l.show();
+        t.set(files);
+        for (int c : {FileTable::Type, FileTable::Owner, FileTable::Attributes, FileTable::LinkTarget, FileTable::Name})
+            l.sortByColumn(c, Qt::AscendingOrder);
+        l.grab();
+        QTRY_COMPARE(t.index(0, FileTable::Type).data().toString(), QString("Picture"));
+        QTest::qWait(50);
+        qsizetype all = 0;
+        for (const QStringList &names : m.read)
+            all += names.size();
+        QVERIFY2(all < 200, qPrintable(QString::number(all)));
+    }
+    // The answer does not write into the box with the new name.
+    void typeComesDuringARename()
+    {
+        MemoryFiles m;
+        m.contents = {{"a", "Picture"}};
+        m.detailsDelay = 200;
+        FileTable t(&m, false, nullptr);
+        FileList l(nullptr);
+        l.setModel(&t);
+        l.resize(800, 600);
+        l.show();
+        t.set({file("C:\\x\\a", 1)});
+        l.setCurrentIndex(t.index(0, 0));
+        l.edit(t.index(0, 0));
+        QLineEdit *edit = nullptr;
+        QTRY_VERIFY((edit = l.viewport()->findChild<QLineEdit *>()));
+        edit->setText("half a na");
+        QVERIFY(t.index(0, FileTable::Type).data().toString() != "Picture");
+        QTRY_COMPARE(t.index(0, FileTable::Type).data().toString(), QString("Picture"));
+        QCOMPARE(edit->text(), QString("half a na"));
+    }
+    void iconsOfTextResultsComeLater()
+    {
+        MemoryFiles m;
+        m.contents = {{"a", "Script"}};
+        TextResults r(&m, nullptr);
+        const FileInfo a = file("C:\\x\\a", 1);
+        r.clear(MemoryFiles::u("C:\\x"));
+        r.add({{a, 1, "one", {}}});
+        QSignalSpy changed(&r, &QAbstractItemModel::dataChanged);
+        const QModelIndex i = r.find(a.url);
+        i.data(Qt::DecorationRole);
+        QTRY_VERIFY(!i.data(Qt::DecorationRole).value<QIcon>().isNull());
+        QCOMPARE(m.read.size(), 1);
+        QCOMPARE(changed.size(), 1);
+        // The search ends before the answer.
+        r.clear(MemoryFiles::u("C:\\x"));
+        r.add({{a, 1, "one", {}}});
+        r.find(a.url).data(Qt::DecorationRole);
+        r.clear();
+        QTest::qWait(50);
+        QCOMPARE(r.files(), 0);
     }
 
     void foldersAreCompact()

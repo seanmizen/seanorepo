@@ -36,6 +36,9 @@ The useful part of it is the disks that are not mounted, and This PC shows those
 | Keep both files | In a second window | In the first window | Choice |
 | Questions during a copy | At the end of the copy | When the copy comes to the file | For now |
 | Recycle Bin on the desktop | A special icon. Desktop icon settings shows or hides it | A normal link. The menu of the taskbar makes or deletes it | Choice |
+| Type of a file in the Content view | Only for some types. Others have authors or a length there | For each file | For now |
+| Name of a type | From the program that opens it: "Microsoft Excel Worksheet" | From the list of Linux: "Excel 2007 spreadsheet" | Linux |
+| A file with no extension | "File", with an empty page | Linux reads its start, and shows the type | Linux |
 | Thumbnail of a folder | Shows some files in it | A plain folder | For now |
 | Thumbnails on the network | On by default | Off. The option is in Options, View | Choice |
 | Undo of Restore | Yes | No | For now |
@@ -47,6 +50,8 @@ The useful part of it is the disks that are not mounted, and This PC shows those
 | Subject | Windows | Ours | Reason |
 |---|---|---|---|
 | Pointer when a drop does nothing | Arrow | KWin shows a forbidden sign | Linux |
+| Pointer of a drag that moves, copies or links | Arrow | Arrow, from our theme in `pointers/`. The same names have the arrow in all programs, for example `cursor: move` on a web page. Windows shows four arrows there | Linux |
+| Pointer while a title bar moves | Arrow | A closed hand, from KWin | For now |
 | Drop on the desktop | Moves or copies | KDE asks: move, copy or link | Linux |
 
 ## Search

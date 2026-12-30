@@ -41,7 +41,7 @@ PACKAGES=(
     kde-plasma-desktop kwin-wayland kwin-common sddm plasma-systemmonitor
     dolphin kde-spectacle ark kio-extras ffmpegthumbs kdegraphics-thumbnailers
     baloo6 fsearch ripgrep featherpad
-    fonts-open-sans locales wget
+    fonts-open-sans breeze-cursor-theme locales wget network-manager plasma-nm
 )
 missing=()
 for p in "${PACKAGES[@]}"; do
@@ -113,12 +113,19 @@ if ! grep -qx 'XKBLAYOUT="\?gb"\?' /etc/default/keyboard 2> /dev/null; then
     changed "system keyboard layout"
 fi
 
+# The network. The Debian installer keeps the network card for itself, and then the
+# desktop cannot show or change the connection. It has an effect after a restart.
+# Without NetworkManager, the card would have no connection then.
+if [ "$(systemctl is-enabled NetworkManager 2> /dev/null)" = enabled ]; then
+    while read -r line; do changed "$line"; done < <(sudo python3 "$HERE/network-to-desktop.py")
+fi
+
 #------------------------------------------------------------------------------
 # 3. Backup and the Recycle Bin, one time only
 #------------------------------------------------------------------------------
 if [ ! -e "$STATE/backup" ]; then
     mkdir -p "$STATE/backup"
-    for f in kdeglobals kwinrc kxkbrc kglobalshortcutsrc baloofilerc dolphinrc plasma-org.kde.plasma.desktop-appletsrc plasmashellrc; do
+    for f in kdeglobals kwinrc kcminputrc kxkbrc kglobalshortcutsrc baloofilerc dolphinrc plasma-org.kde.plasma.desktop-appletsrc plasmashellrc; do
         [ ! -f "$CONFIG/$f" ] || cp -p "$CONFIG/$f" "$STATE/backup/"
     done
     changed "saved your KDE config files in $STATE/backup"
@@ -203,6 +210,15 @@ if [ "$(command -v winlike-icons)" != /usr/bin/winlike-icons ] && [ "$(readlink 
     mkdir -p "$HOME/.local/bin"
     ln -sfn "$ICONS" "$HOME/.local/bin/winlike-icons"
     changed "the command winlike-icons in ~/.local/bin"
+fi
+# Pointers: Breeze, but a drag has the usual arrow. This selects the theme one time,
+# and only in place of the default of KDE. A different choice of the user stays.
+# X11 programs do not look in ~/.local/share/icons.
+while read -r line; do changed "$line"; done < <(bash "$HERE/../pointers/make-theme.sh" "$HOME/.icons/winlike-pointers")
+if [ ! -e "$STATE/pointers-set" ]; then
+    now="$(kreadconfig6 --file kcminputrc --group Mouse --key cursorTheme)"
+    [ "${now:-breeze_cursors}" != breeze_cursors ] || setting kcminputrc Mouse cursorTheme winlike-pointers
+    touch "$STATE/pointers-set"
 fi
 # Title bars. The theme is two sets of pictures, one dark and one light. KWin
 # cannot change the set when the colours change, so this takes the set for the

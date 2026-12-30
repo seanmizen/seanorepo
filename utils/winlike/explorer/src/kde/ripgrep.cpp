@@ -11,8 +11,16 @@
 #include <QRegularExpression>
 #include <QStandardPaths>
 #include <QThread>
+#include <atomic>
+#include <cerrno>
+#include <condition_variable>
+#include <cstring>
+#include <fcntl.h>
+#include <functional>
+#include <mutex>
 #include <sys/resource.h>
 #include <sys/syscall.h>
+#include <thread>
 #include <unistd.h>
 
 QString Ripgrep::program() { return QStandardPaths::findExecutable(QStringLiteral("rg")); }
@@ -23,11 +31,75 @@ const QStringList &Ripgrep::systemFolders()
     return all;
 }
 
+// What the thread and the task share. The thread can wait for a disk that never
+// answers, so nobody waits for the thread. It keeps this until it ends.
+struct Ripgrep::Link {
+    std::atomic<bool> stop = false;
+    std::mutex lock; // for all below
+    std::condition_variable room;
+    Ripgrep *task; // null: nobody wants the lines
+    QList<TextMatch> ready;
+    bool told = false, ended = false;
+
+    // These two run in the thread. A wait here fills the pipe, and then ripgrep waits too.
+    void give(QList<TextMatch> &part)
+    {
+        std::unique_lock l(lock);
+        room.wait(l, [&] { return stop || ready.size() + part.size() <= MostReady; });
+        if (stop || part.isEmpty())
+            return;
+        ready += std::exchange(part, {});
+        tell();
+    }
+    void end()
+    {
+        const std::lock_guard l(lock);
+        ended = true;
+        if (!stop)
+            tell();
+    }
+
+private:
+    void tell()
+    {
+        if (!std::exchange(told, true))
+            QMetaObject::invokeMethod(task, &Ripgrep::take, Qt::QueuedConnection);
+    }
+};
+
+namespace {
+// Reads the output of ripgrep, and makes the lines. It runs in its own thread.
+class Reader
+{
+public:
+    Reader(const TextQuery &query, int pipe)
+        : m_query(query)
+        , m_pipe(pipe)
+    {
+    }
+    void run(const std::atomic<bool> &stop, const std::function<void(QList<TextMatch> &)> &give);
+
+private:
+    void take(const QByteArray &json);
+    bool isHidden(const QString &path);
+    const TextQuery m_query;
+    const int m_pipe;
+    int m_count = 0;
+    QList<TextMatch> m_out;
+    FileInfo m_file;
+    bool m_fileIsHidden = false;
+    QByteArray m_part; // of a line that did not end yet
+    bool m_skip = false; // until the end of that line
+    QHash<QString, QSet<QString>> m_hidden; // by folder
+};
+}
+
 Ripgrep::Ripgrep(const TextQuery &query, QObject *owner)
     : Task(owner)
-    , m_query(query)
     , m_rg(new QProcess)
+    , m_link(std::make_shared<Link>())
 {
+    m_link->task = this;
     // Fixed text, not a pattern. "--" ends the options, so the text can start
     // with "-". No shell reads it.
     QStringList args{QStringLiteral("--no-config"), QStringLiteral("--json"), QStringLiteral("--fixed-strings"), QStringLiteral("--smart-case"),
@@ -50,28 +122,44 @@ Ripgrep::Ripgrep(const TextQuery &query, QObject *owner)
     args << QStringLiteral("--") << query.text << query.folder.toLocalFile();
     m_rg->setStandardInputFile(QProcess::nullDevice());
     m_rg->setStandardErrorFile(QProcess::nullDevice());
-    connect(m_rg, &QProcess::readyReadStandardOutput, this, &Ripgrep::read);
-    connect(m_rg, &QProcess::finished, this, [this] {
-        const QPointer<Ripgrep> here(this); // a slot can delete this
-        read();
-        if (here)
-            finish(End::Good);
-    });
+    connect(m_rg, &QProcess::started, this, &Ripgrep::endIfDone);
     // It can fail during start(), which is before the owner has the task.
     connect(m_rg, &QProcess::errorOccurred, this, [this](QProcess::ProcessError e) {
         if (e == QProcess::FailedToStart)
             finish(End::Failed, m_rg->errorString());
     }, Qt::QueuedConnection);
     m_rg->setWorkingDirectory(QStringLiteral("/"));
-    m_rg->setChildProcessModifier([] {
+    // Our own pipe, because QProcess would read it on this thread, and without a limit.
+    int pipe[2];
+    if (pipe2(pipe, O_CLOEXEC) != 0) {
+        const QString why = QString::fromLocal8Bit(std::strerror(errno));
+        QMetaObject::invokeMethod(this, [this, why] { finish(End::Failed, why); }, Qt::QueuedConnection);
+        return;
+    }
+    m_rg->setStandardOutputFile(QProcess::nullDevice());
+    m_rg->setChildProcessModifier([out = pipe[1]] {
+        dup2(out, STDOUT_FILENO);
         setpriority(PRIO_PROCESS, 0, 19);
         syscall(SYS_ioprio_set, 1, 0, (2 << 13) | 7); // this process, best effort, the last level
     });
     m_rg->start(program(), args, QIODevice::ReadOnly);
+    close(pipe[1]); // now the pipe ends when ripgrep ends
+    std::thread([link = m_link, query, in = pipe[0]] {
+        Reader(query, in).run(link->stop, [&](QList<TextMatch> &part) { link->give(part); });
+        close(in);
+        link->end();
+    }).detach();
 }
 Ripgrep::~Ripgrep() { stop(); }
 void Ripgrep::stop()
 {
+    {
+        const std::lock_guard l(m_link->lock);
+        m_link->stop = true;
+        m_link->task = nullptr;
+        m_link->ready.clear();
+    }
+    m_link->room.notify_all();
     QProcess *p = std::exchange(m_rg, nullptr);
     if (!p)
         return;
@@ -82,6 +170,32 @@ void Ripgrep::stop()
         connect(p, &QProcess::finished, p, &QObject::deleteLater);
         p->kill();
     }
+}
+void Ripgrep::take()
+{
+    QList<TextMatch> now;
+    {
+        const std::lock_guard l(m_link->lock);
+        if (m_link->stop)
+            return;
+        now = std::exchange(m_link->ready, {});
+        m_link->told = false;
+        m_allRead = m_link->ended;
+    }
+    m_link->room.notify_all();
+    const QPointer<Ripgrep> here(this); // a slot can delete this
+    if (!now.isEmpty())
+        Q_EMIT lines(now);
+    if (here)
+        endIfDone();
+}
+void Ripgrep::endIfDone()
+{
+    // The pipe also ends if ripgrep does not start. Then errorOccurred() gives the reason.
+    if (!m_allRead || !m_rg || m_rg->state() == QProcess::Starting || m_rg->error() == QProcess::FailedToStart)
+        return;
+    stop();
+    finish(End::Good);
 }
 
 // ripgrep gives text that is not UTF-8 as base64.
@@ -102,34 +216,39 @@ static QByteArray firstMatches(const QByteArray &json)
     const qsizetype end = at < 0 ? -1 : json.indexOf('}', at);
     return end < 0 ? json : json.first(end + 1) + "]}}";
 }
-void Ripgrep::read()
+void Reader::run(const std::atomic<bool> &stop, const std::function<void(QList<TextMatch> &)> &give)
 {
     static constexpr qsizetype Longest = 32 * 1024 * 1024;
-    QList<TextMatch> out;
-    while (m_rg && m_rg->bytesAvailable() > 0 && m_count < m_query.lines) {
-        // We look for the end only in the new part. A line can come in many parts.
-        const QByteArray now = m_rg->readLine(1024 * 1024);
-        const bool ends = now.endsWith('\n');
-        if (!m_skip)
-            m_part += now;
-        if (!m_skip && (ends || m_part.size() > Longest)) {
-            take(firstMatches(std::exchange(m_part, {})), &out);
-            m_skip = true;
+    QByteArray block(64 * 1024, Qt::Uninitialized); // as much as a pipe holds
+    while (!stop && m_count < m_query.lines) {
+        const ssize_t n = read(m_pipe, block.data(), size_t(block.size()));
+        if (n < 0 && errno == EINTR)
+            continue;
+        if (n <= 0)
+            break;
+        for (qsizetype at = 0; at < n && !stop && m_count < m_query.lines;) {
+            // We look for the end only in the new part. A line can come in many parts.
+            const void *end = std::memchr(block.constData() + at, '\n', size_t(n - at));
+            const qsizetype next = end ? static_cast<const char *>(end) - block.constData() + 1 : n;
+            if (!m_skip)
+                m_part.append(block.constData() + at, next - at);
+            at = next;
+            if (!m_skip && (end || m_part.size() > Longest)) {
+                take(firstMatches(std::exchange(m_part, {})));
+                m_skip = true;
+                if (m_out.size() >= Ripgrep::MostReady)
+                    give(m_out);
+            }
+            if (end)
+                m_skip = false;
         }
-        if (ends)
-            m_skip = false;
-    }
-    const QPointer<Ripgrep> here(this);
-    if (!out.isEmpty())
-        Q_EMIT lines(out);
-    if (here && m_count >= m_query.lines && m_rg) {
-        stop();
-        finish(End::Good);
+        if (!m_out.isEmpty())
+            give(m_out);
     }
 }
 // The file ".hidden" of a folder hides names, and ripgrep does not know it. The
 // folder view and the search for names obey it.
-bool Ripgrep::isHidden(const QString &path)
+bool Reader::isHidden(const QString &path)
 {
     const QString top = m_query.folder.toLocalFile();
     for (QString p = path; p.size() > top.size();) {
@@ -144,7 +263,7 @@ bool Ripgrep::isHidden(const QString &path)
     }
     return false;
 }
-void Ripgrep::take(const QByteArray &json, QList<TextMatch> *out)
+void Reader::take(const QByteArray &json)
 {
     const QJsonObject o = QJsonDocument::fromJson(json).object();
     if (o[QLatin1String("type")].toString() != QLatin1String("match"))
@@ -187,6 +306,6 @@ void Ripgrep::take(const QByteArray &json, QList<TextMatch> *out)
         if (a >= 0 && b <= m.text.size())
             m.at.append({a, b - a});
     }
-    out->append(m);
+    m_out.append(m);
     ++m_count;
 }
