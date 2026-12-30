@@ -27,7 +27,7 @@ def stanzas(text: str) -> list[list[str]]:
     groups: list[list[str]] = [[]]
     for line in text.splitlines(keepends=True):
         word = (line.split() or [""])[0]
-        # A comment belongs to the lines below it.
+        # A comment is its own group. main() removes it with the lines directly below it.
         if word.startswith(START) or word.startswith("#") or not word:
             groups.append([])
         groups[-1].append(line)
@@ -96,9 +96,13 @@ def main() -> None:
         with os.fdopen(os.open(to, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
             f.write(wifi_file(card, wifi))
     for file, groups in parts.items():
-        new = ""
+        new, comment = "", ""
         for g in groups:
             words = g[0].split()
+            if words and words[0].startswith("#"):
+                comment += "".join(g)
+                continue
+            above, comment = comment, ""
             if words and words[0] == "iface" and words[1:2] and words[1] in ours:
                 continue
             if words and (words[0] == "auto" or words[0].startswith("allow-")):
@@ -107,7 +111,8 @@ def main() -> None:
                     continue
                 if rest != words[1:]:
                     g = [" ".join([words[0], *rest]) + "\n", *g[1:]]
-            new += "".join(g)
+            new += above + "".join(g)
+        new += comment
         if new != file.read_text():
             backup = root / "etc/network" / f"{file.name}.before-winlike"  # not in interfaces.d: ifupdown reads that folder
             if not backup.exists():
