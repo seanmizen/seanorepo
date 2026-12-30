@@ -189,6 +189,41 @@ private Q_SLOTS:
         QTRY_COMPARE(m->running, 0); // no task stays
     }
 
+    // The files change below a pointer that stands still.
+    void theHighlightStaysBelowThePointer()
+    {
+        for (int n = 10; n < 60; ++n)
+            m->put(Docs + QStringLiteral("\\file %1.txt").arg(n));
+        auto w = open(Docs);
+        FileList *l = w->view()->list();
+        QTRY_COMPARE(w->view()->count(), 54);
+        const int row = l->model()->rowCount() - 52; // a.tar
+        auto name = [&](int r) { return l->model()->index(r, 0).data().toString(); };
+        QCOMPARE(name(row), QString("a.tar"));
+        const QRect r = l->rowRect(l->model()->index(row, 0));
+        const QPoint at(r.right() - 3, r.center().y());
+        auto lit = [&](QPoint p) { return l->viewport()->grab().toImage().pixelColor(p) == l->viewport()->grab().toImage().pixelColor(at); };
+        QMouseEvent e(QEvent::MouseMove, at, l->viewport()->mapToGlobal(at), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(l->viewport(), &e);
+        QTRY_COMPARE(l->hotRow(), row);
+        QVERIFY(!lit(at + QPoint(0, 21)));
+
+        auto now = [&] { l->viewport()->grab(); return l->hotRow(); };
+        auto *owner = w.get();
+        const auto file = [&](int i) { return l->model()->index(i, 0).data(FileTable::FileRole).value<FileInfo>(); };
+        m->rename(file(row), "zz.tar", owner); // goes to the end
+        QTRY_VERIFY(name(row) != QString("a.tar"));
+        QCOMPARE(now(), row);
+        m->remove({file(row)}, true, owner); // the next file takes its place
+        QTRY_COMPARE(l->model()->rowCount(), 53);
+        QCOMPARE(now(), row);
+        l->verticalScrollBar()->setValue(21 * 3);
+        QCOMPARE(now(), row + 3);
+        l->verticalScrollBar()->setValue(0);
+        QEvent leave(QEvent::Leave);
+        QApplication::sendEvent(l->viewport(), &leave);
+        QCOMPARE(now(), -1);
+    }
     void windowsPaths_data()
     {
         QTest::addColumn<QString>("text");

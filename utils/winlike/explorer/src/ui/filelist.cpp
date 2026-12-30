@@ -570,7 +570,6 @@ void FileList::setLook(Look now)
 
     m_delegate->layout = ViewLayout::of(now);
     m_cells.reset();
-    m_hot = QModelIndex();
     m_header->setHidden(!isTable());
     updateGeometries();
     doItemsLayout();
@@ -1211,6 +1210,7 @@ void FileList::moveBox()
 
 void FileList::paintEvent(QPaintEvent *e)
 {
+    findHot(); // the rows can move below a pointer that stands still
     if (isPlain())
         QTreeView::paintEvent(e);
     else
@@ -1266,15 +1266,21 @@ void FileList::paintCells(QPainter *p, const QModelIndex &i, int y) const
         m_delegate->paint(p, cell, i.siblingAtColumn(c));
     }
 }
+void FileList::findHot()
+{
+    const QModelIndex i = m_hotAt ? indexAt(*m_hotAt) : QModelIndex();
+    const int s = m_hotAt ? sectionAt(*m_hotAt) : -1;
+    if (i.row() == m_hot.row() && s == m_hotSection)
+        return;
+    m_hot = i;
+    m_hotSection = s;
+    viewport()->update();
+}
 void FileList::mouseMoveEvent(QMouseEvent *e)
 {
     const QPoint p = e->position().toPoint();
-    const QModelIndex i = m_boxOn ? QModelIndex() : indexAt(p);
-    if (const int s = m_boxOn ? -1 : sectionAt(p); i.row() != m_hot.row() || s != m_hotSection) {
-        m_hotSection = s;
-        m_hot = i;
-        viewport()->update();
-    }
+    m_hotAt = m_boxOn ? std::optional<QPoint>() : p;
+    findHot();
     // After the start of a drag, Qt would select each file below the pointer.
     if (m_press == Press::Dragged && (e->buttons() & m_button))
         return;
@@ -1292,7 +1298,8 @@ void FileList::mouseMoveEvent(QMouseEvent *e)
         // The system takes the mouse now. If a release still comes, it is no click.
         m_press = Press::Dragged;
         setState(NoState);
-        m_hot = QModelIndex();
+        m_hotAt.reset();
+        findHot();
         Q_EMIT dragWanted(m_button == Qt::RightButton); // can take long. This can be deleted
         return;
     }
@@ -1321,12 +1328,13 @@ void FileList::mouseReleaseEvent(QMouseEvent *e)
     if (!m_boxRows.isEmpty())
         selectionModel()->setCurrentIndex(model()->index(m_boxRows.first().first, 0), QItemSelectionModel::NoUpdate);
 }
-void FileList::leaveEvent(QEvent *e)
+bool FileList::viewportEvent(QEvent *e)
 {
-    m_hot = QModelIndex();
-    m_hotSection = -1;
-    viewport()->update();
-    QTreeView::leaveEvent(e);
+    if (e->type() == QEvent::Leave) { // also to the header or the scroll bar
+        m_hotAt.reset();
+        findHot();
+    }
+    return QTreeView::viewportEvent(e);
 }
 void FileList::mouseDoubleClickEvent(QMouseEvent *e)
 {
