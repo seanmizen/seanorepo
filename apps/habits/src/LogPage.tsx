@@ -11,6 +11,7 @@ import {
   habitDone,
   habitLogged,
   habitRest,
+  habitState,
   LIFTS,
   todayKey,
 } from './day';
@@ -343,7 +344,6 @@ export const LogPage = ({
       </div>
       <div className="group">
         {HABITS.map((h) => {
-          const done = habitDone(day, h);
           return (
             <div className="row-wrap" key={h}>
               <button
@@ -352,7 +352,7 @@ export const LogPage = ({
                 aria-expanded={open[h]}
                 onClick={() => setOpen((o) => ({ ...o, [h]: !o[h] }))}
               >
-                <HabitIcon habit={h} done={done} rest={habitRest(day, h)} />
+                <HabitIcon state={habitState(day, h)} />
                 <span className="grow">{HABIT_INFO[h].name}</span>
                 <span className="muted">{summary(day, h)}</span>
                 <span className="chev">
@@ -365,8 +365,8 @@ export const LogPage = ({
         })}
       </div>
       <p className="footnote">
-        A coloured square means done, and a grey moon means a rest day. Tap a
-        row to log it.
+        Green means done, yellow means half done, and a grey moon means a rest
+        day. Tap a row to log it.
       </p>
     </main>
   );

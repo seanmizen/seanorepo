@@ -9,6 +9,7 @@ import {
   type Habit,
   habitDone,
   habitRest,
+  habitState,
   todayKey,
 } from './day';
 import { Chevron, HABIT_INFO, HabitIcon } from './habits';
@@ -191,12 +192,7 @@ export const CalendarPage = ({ date, days, load, openDay }: Props) => {
       <div className="group">
         {HABITS.map((h) => (
           <div className="row static" key={h}>
-            <HabitIcon
-              habit={h}
-              done={habitDone(selDay, h)}
-              rest={habitRest(selDay, h)}
-              size={22}
-            />
+            <HabitIcon state={habitState(selDay, h)} size={22} />
             <span className="grow">{HABIT_INFO[h].name}</span>
             <span className="muted">{detail(selDay, h)}</span>
           </div>

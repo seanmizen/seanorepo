@@ -1,27 +1,65 @@
-import type { Habit } from './day';
+import type { ReactNode } from 'react';
+import type { Habit, HabitState } from './day';
 
-/** The name and the colour of each habit. The colours are the iOS system colours. */
-export const HABIT_INFO: Record<Habit, { name: string; color: string }> = {
-  gym: { name: 'Gym', color: 'var(--red)' },
-  run: { name: 'Run', color: 'var(--green)' },
-  minoxidil: { name: 'Minoxidil', color: 'var(--orange)' },
-  floss: { name: 'Flossing', color: 'var(--teal)' },
-  creatine: { name: 'Creatine', color: 'var(--purple)' },
+/** The name of each habit. */
+export const HABIT_INFO: Record<Habit, { name: string }> = {
+  gym: { name: 'Gym' },
+  run: { name: 'Run' },
+  minoxidil: { name: 'Minoxidil' },
+  floss: { name: 'Flossing' },
+  creatine: { name: 'Creatine' },
 };
 
 /**
- * The square at the left of a habit: its colour with a tick when done, grey
- * with a moon on a rest day, an outline when not logged.
+ * The square at the left of a habit. It uses the colours of the calendar:
+ * green with a tick when done, yellow with a dash when half done (one of two
+ * ticks), grey with a moon on a rest day, and an outline when not logged.
  */
+const LOOK: Record<HabitState, { bg: string; border: string; mark: string }> = {
+  done: { bg: 'var(--green)', border: 'var(--green)', mark: '#fff' },
+  partial: {
+    bg: 'var(--partial-bg)',
+    border: 'var(--orange)',
+    mark: 'var(--partial-fg)',
+  },
+  rest: { bg: 'var(--rest)', border: 'var(--rest)', mark: '#fff' },
+  none: { bg: 'transparent', border: 'var(--outline)', mark: 'transparent' },
+};
+
+const MARK: Record<HabitState, ReactNode> = {
+  done: (
+    <path
+      d="M5 12l5 5 9-10"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="3"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  ),
+  partial: (
+    <path
+      d="M6 12h12"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="3"
+      strokeLinecap="round"
+    />
+  ),
+  rest: (
+    <path
+      d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"
+      fill="currentColor"
+    />
+  ),
+  none: null,
+};
+
 export const HabitIcon = ({
-  habit,
-  done,
-  rest = false,
+  state,
   size = 30,
 }: {
-  habit: Habit;
-  done: boolean;
-  rest?: boolean;
+  state: HabitState;
   size?: number;
 }) => (
   <span
@@ -29,46 +67,19 @@ export const HabitIcon = ({
     style={{
       width: size,
       height: size,
-      background: done
-        ? HABIT_INFO[habit].color
-        : rest
-          ? 'var(--rest)'
-          : 'transparent',
-      borderColor: done
-        ? HABIT_INFO[habit].color
-        : rest
-          ? 'var(--rest)'
-          : 'var(--outline)',
+      background: LOOK[state].bg,
+      borderColor: LOOK[state].border,
+      color: LOOK[state].mark,
     }}
   >
-    {!done && rest && (
+    {state !== 'none' && (
       <svg
         width={size * 0.53}
         height={size * 0.53}
         viewBox="0 0 24 24"
         aria-hidden="true"
       >
-        <path
-          d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"
-          fill="#fff"
-        />
-      </svg>
-    )}
-    {done && (
-      <svg
-        width={size * 0.53}
-        height={size * 0.53}
-        viewBox="0 0 24 24"
-        aria-hidden="true"
-      >
-        <path
-          d="M5 12l5 5 9-10"
-          fill="none"
-          stroke="#fff"
-          strokeWidth="3"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
+        {MARK[state]}
       </svg>
     )}
   </span>

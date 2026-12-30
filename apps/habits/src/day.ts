@@ -64,6 +64,18 @@ export const habitRest = (d: Day, h: Habit): boolean =>
 export const habitLogged = (d: Day, h: Habit): boolean =>
   habitDone(d, h) || habitRest(d, h);
 
+export type HabitState = 'done' | 'partial' | 'rest' | 'none';
+
+/** The state of one habit on a day. Partial: one of the two ticks of minoxidil or flossing. */
+export const habitState = (d: Day, h: Habit): HabitState => {
+  if (h === 'minoxidil' || h === 'floss') {
+    const t = d[h];
+    return t.am && t.pm ? 'done' : t.am || t.pm ? 'partial' : 'none';
+  }
+  if (habitDone(d, h)) return 'done';
+  return habitRest(d, h) ? 'rest' : 'none';
+};
+
 export type DayStatus = 'full' | 'partial' | 'empty';
 
 /**
