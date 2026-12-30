@@ -2,14 +2,15 @@
 #include "files.h"
 #include <KIO/CopyJob>
 #include <KIO/JobUiDelegate>
+#include <QMimeDatabase>
 #include <QWidget>
 
 namespace {
 class Delegate : public KIO::JobUiDelegate
 {
 public:
-    Delegate(QWidget *window, QObject *asking)
-        : JobUiDelegate(KJobUiDelegate::AutoHandlingEnabled, window, {asking})
+    Delegate(KJobUiDelegate::Flags errors, QWidget *window, QObject *asking)
+        : JobUiDelegate(errors, window, {asking})
     {
     }
 };
@@ -22,15 +23,19 @@ Asking::Asking(Files *files, QWidget *window)
 }
 void Asking::attach(KIO::CopyJob *job, Files *files, QWidget *window)
 {
-    if (files->onConflict)
-        job->setUiDelegate(new Delegate(window, new Asking(files, window)));
+    // The window that has our question shows the errors of KDE too.
+    job->setUiDelegate(new Delegate(files->onConflict ? KJobUiDelegate::AutoHandlingEnabled : KJobUiDelegate::AutoHandlingDisabled, window, new Asking(files, window)));
 }
 void Asking::askUserRename(KJob *job, const QString &title, const QUrl &src, const QUrl &dest, KIO::RenameDialog_Options options, KIO::filesize_t sizeSrc,
                            KIO::filesize_t sizeDest, const QDateTime &ctimeSrc, const QDateTime &ctimeDest, const QDateTime &mtimeSrc, const QDateTime &mtimeDest)
 {
     // A name that we made is taken too, so try the next one.
     if (dest == m_tried)
-        return keepBoth(job, m_wanted);
+        return tryNext(job);
+    // KDE offers no other answer than a new name here, so we need not ask.
+    const auto *copy = qobject_cast<KIO::CopyJob *>(job);
+    if ((options & KIO::RenameDialog_OverwriteItself) && copy && copy->operationMode() == KIO::CopyJob::Copy)
+        return keepBoth(job, dest, Name::Copy, options & KIO::RenameDialog_SourceIsDirectory);
     // Two normal files only. KDE knows how to ask about all the rest, for example a
     // folder and a file with one name.
     const bool two = (options & KIO::RenameDialog_Overwrite) && !(options & (KIO::RenameDialog_SourceIsDirectory | KIO::RenameDialog_DestIsDirectory | KIO::RenameDialog_OverwriteItself));
@@ -71,17 +76,31 @@ void Asking::askUserRename(KJob *job, const QString &title, const QUrl &src, con
         Q_EMIT here->askUserRenameResult(KIO::Result_Cancel, dest, work);
     });
 }
-// "a (2).txt", as Windows. The job looks if that name is free, and else it asks again.
-void Asking::keepBoth(KJob *job, const QUrl &wanted)
+void Asking::keepBoth(KJob *job, const QUrl &wanted, Name kind, bool folder)
 {
-    if (wanted != m_wanted) {
-        m_wanted = wanted;
-        m_number = 1;
+    m_folder = wanted.adjusted(QUrl::StripTrailingSlash).adjusted(QUrl::RemoveFilename);
+    m_base = wanted.adjusted(QUrl::StripTrailingSlash).fileName();
+    m_end.clear();
+    if (!folder) { // the number goes before ".txt", and in the name of a copy before ".tar.gz" too
+        const QString known = kind == Name::Copy ? QMimeDatabase().suffixForFileName(m_base) : QString();
+        const qsizetype dot = m_base.lastIndexOf(QLatin1Char('.')), length = !known.isEmpty() ? known.size() + 1 : dot > 0 ? m_base.size() - dot : 0;
+        if (length < m_base.size()) {
+            m_end = m_base.right(length);
+            m_base.chop(length);
+        }
     }
-    const QString name = wanted.fileName();
-    const qsizetype dot = name.lastIndexOf(QLatin1Char('.')), end = dot > 0 ? name.size() - dot : 0;
-    m_tried = wanted.adjusted(QUrl::RemoveFilename);
-    m_tried.setPath(m_tried.path() + name.chopped(end) + QStringLiteral(" (%1)").arg(++m_number) + name.right(end));
+    m_number = 1;
+    if (kind == Name::Copy) {
+        m_base += QStringLiteral(" - Copy");
+        m_number = 0;
+    }
+    tryNext(job);
+}
+// The job looks if that name is free, and else it asks again.
+void Asking::tryNext(KJob *job)
+{
+    m_tried = m_folder;
+    m_tried.setPath(m_folder.path() + m_base + (++m_number > 1 ? QStringLiteral(" (%1)").arg(m_number) : QString()) + m_end);
     // Never inside the question of the job.
     QMetaObject::invokeMethod(this, [this, work = QPointer<KJob>(job), to = m_tried] {
         if (work)

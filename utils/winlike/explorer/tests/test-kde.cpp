@@ -2,6 +2,7 @@
 #include "kdefiles.h"
 #include <KIO/PreviewJob>
 #include <QProcess>
+#include <QPushButton>
 #include <QElapsedTimer>
 #include <QStandardPaths>
 #include <QApplication>
@@ -291,11 +292,76 @@ private Q_SLOTS:
         QCOMPARE(text("b - Copy (2).tar.gz"), QString("b.tar.gz"));
         QCOMPARE(text("my.folder - Copy (2)/in.txt"), QString("my.folder/in.txt"));
         QCOMPARE(text(".hid - Copy"), QString(".hid"));
+        // One step of Undo and one question for all of them.
+        QTRY_VERIFY(m_files->canUndo());
+        QSet<QWidget *> questions;
+        m_files->undo();
+        auto yes = [&] {
+            for (QWidget *t : QApplication::topLevelWidgets())
+                if (auto *box = qobject_cast<QDialog *>(t); box && box->isVisible() && !questions.contains(box))
+                    for (QPushButton *b : box->findChildren<QPushButton *>())
+                        if (b->isDefault() || b->text().contains("Delete")) {
+                            questions.insert(box);
+                            b->click();
+                            break;
+                        }
+            return !QFileInfo::exists(top + "/a - Copy (2).txt") && !QFileInfo::exists(top + "/b - Copy (2).tar.gz") && !QFileInfo::exists(top + "/my.folder - Copy (2)")
+                && !QFileInfo::exists(top + "/.hid - Copy (2)");
+        };
+        QTRY_VERIFY(yes());
+        QCOMPARE(questions.size(), 1);
+        QCOMPARE(text("a - Copy.txt") + text("my.folder - Copy/in.txt") + text(".hid"), QString("a.txtmy.folder/in.txt.hid"));
         // The name of a link is the real name, without a mark for the screen.
         QCOMPARE(go({turned}, to, DropAction::Link), Task::End::Good);
         QCOMPARE(QFileInfo(to + u'/' + turned + " - Shortcut").symLinkTarget(), top + u'/' + turned);
         QCOMPARE(go({"a.txt"}, to, DropAction::None), Task::End::Failed);
         QCOMPARE(text("a.txt"), QString("a.txt"));
+    }
+    // The window selects the files that the work names.
+    void tellsWhatItMade()
+    {
+        const QString top = m_home.path() + "/tells", to = top + "/to";
+        QVERIFY(QDir().mkpath(top + "/dir/deep") && QDir().mkpath(to));
+        for (const char *n : {"/a.txt", "/b.txt", "/dir/in.txt", "/dir/deep/in.txt"}) {
+            QFile f(top + QLatin1String(n));
+            QVERIFY(f.open(QIODevice::WriteOnly) && f.write(n) > 0);
+        }
+        QWidget owner;
+        const QList<QUrl> files{u(top + "/a.txt"), u(top + "/dir")};
+        auto made = [](Task *task) {
+            auto names = std::make_shared<QStringList>();
+            connect(task, &Task::found, task, [names](const QList<FileInfo> &all) {
+                for (const FileInfo &f : all)
+                    *names << f.name;
+            });
+            QSignalSpy spy(task, &Task::done);
+            if (spy.isEmpty() && !spy.wait())
+                return QString("no end");
+            names->sort();
+            return names->join(u'|');
+        };
+        QCOMPARE(made(m_files->transfer(files, u(to), DropAction::Copy, &owner)), QString("a.txt|dir"));
+        QCOMPARE(made(m_files->transfer(files, u(to), DropAction::Link, &owner)), QString("a.txt - Shortcut|dir - Shortcut"));
+        QCOMPARE(made(m_files->transfer(files, u(top), DropAction::Copy, &owner)), QString("a - Copy.txt|dir - Copy"));
+        QVERIFY(QFileInfo::exists(top + "/dir - Copy/deep/in.txt"));
+        // Ctrl+C and Ctrl+V in one folder make a copy too, and ask nothing.
+        auto put = [&](bool cut) {
+            QList<FileInfo> all;
+            for (const char *n : {"/a.txt", "/b.txt"}) {
+                FileInfo f;
+                f.url = u(top + QLatin1String(n));
+                f.name = f.url.fileName();
+                all << f;
+            }
+            m_files->putInClipboard(all, cut);
+        };
+        put(false);
+        QCOMPARE(made(m_files->paste(u(top), &owner)), QString("a - Copy (2).txt|b - Copy.txt"));
+        QVERIFY(QDir().mkpath(top + "/cut"));
+        put(true);
+        QCOMPARE(made(m_files->paste(u(top + "/cut"), &owner)), QString("a.txt|b.txt"));
+        QVERIFY(!QFileInfo::exists(top + "/a.txt"));
+        QCOMPARE(made(m_files->transfer({u(top + "/cut/a.txt")}, u(top), DropAction::Move, &owner)), QString("a.txt"));
     }
     // The rule cannot see through a link, so the work itself must keep the files.
     void aFolderNeverGoesIntoItself()

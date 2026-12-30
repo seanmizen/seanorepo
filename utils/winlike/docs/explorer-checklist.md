@@ -140,6 +140,7 @@ and to be checked before we call the list complete.
 | Columns that need an indexer: Authors, Tags, Title and others | Planned |
 | Drag of a place: makes a link or a pin | Done |
 | Drag and drop of files | Done |
+| Drag: scrolls at an edge, opens folders in the navigation pane, selects the new files | Done |
 | Navigation pane: Quick access, This PC, Network, open and close folders | Done |
 | Navigation pane: pin, unpin, change the order | Done |
 | Navigation pane: options | Planned |

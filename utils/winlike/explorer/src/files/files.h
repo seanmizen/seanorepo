@@ -159,6 +159,7 @@ public:
     virtual Task *transfer(const QList<QUrl> &files, const QUrl &folder, DropAction action, QWidget *owner) = 0;
     virtual void dragFiles(const DraggedFiles &files, const QPixmap &picture, const QPoint &hotSpot, QWidget *source) = 0; // as drag()
     virtual DraggedFiles draggedFiles(const QDropEvent &event) const = 0; // of each program. Empty: this drag holds none
+    virtual const QObject *dataOf(const QDropEvent &event) const = 0; // lives as long as what the drag holds
 
     // Links, and drags of places. A place is a folder or one of location.h.
     // The system chooses the kind of link and a free name, "Downloads - Shortcut".
