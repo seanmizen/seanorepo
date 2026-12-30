@@ -12,6 +12,7 @@ Build-Depends:
  libkf6kio-dev (>= 6.13),
  libkf6solid-dev (>= 6.13),
  libkf6windowsystem-dev (>= 6.13),
+ libplasma-dev (>= 6.3),
  ninja-build,
  python3:any,
  qt6-base-dev (>= 6.8),
@@ -38,6 +39,14 @@ Architecture: any
 Depends: kde-style-breeze, ${misc:Depends}, ${shlibs:Depends}
 Description: Qt style that draws menus as in Windows 10
  This style draws the menus of Qt and KDE programs. Breeze draws all the rest.
+
+Package: winlike-taskbar
+Architecture: any
+Depends: plasma-workspace, ${misc:Depends}, ${shlibs:Depends}
+Recommends: plasma-systemmonitor, sexplorer
+Description: more entries in the right-click menu of the KDE taskbar
+ The menu keeps all entries of KDE. One new section has System Monitor, Show
+ Desktop, and the link to the Recycle Bin on the desktop.
 
 Package: winlike-icons
 Architecture: all

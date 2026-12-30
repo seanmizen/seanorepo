@@ -66,7 +66,6 @@ private:
     void fillNew(QMenu *menu);
     // Quick access is one list for all windows. These two change it for all.
     void changePins(const QList<QUrl> &urls);
-    void putBinEntry(QMenu *menu);
     void setPins(const QList<QUrl> &urls);
     void changeToolbar(const QStringList &ids); // of all windows
     void showOptions();

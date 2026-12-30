@@ -436,16 +436,13 @@ private Q_SLOTS:
         QVERIFY(m->pictured.isEmpty());
         QVERIFY(!l->hasThumbnail(u(dir + "\\p000.png")));
     }
-    // Windows hides the bin in the pane. On the desktop it is a normal link.
+    // Windows hides the bin in the pane.
     void whereTheBinIs()
     {
-        const QString link = "C:\\Users\\Ann\\Desktop\\Recycle Bin - Shortcut";
         auto w = open(Docs);
         auto tick = [&](const char *text) -> int {
             QMenu menu;
             w->fillNavMenu(&menu);
-            QSignalSpy looked(m.get(), &Files::binOnDesktopChanged);
-            looked.wait();
             for (QAction *a : menu.actions())
                 if (a->text() == QLatin1String(text))
                     return a->isChecked();
@@ -463,18 +460,6 @@ private Q_SLOTS:
         QVERIFY(run(w.get(), "navBin"));
         QCOMPARE(w->navPane()->shownNames().last(), QString("Network"));
         w->navPane()->grab();
-
-        QCOMPARE(tick("Recycle Bin on desktop"), 0);
-        QVERIFY(run(w.get(), "binOnDesktop"));
-        QTRY_VERIFY(m->has(link));
-        QCOMPARE(tick("Recycle Bin on desktop"), 1);
-        m->take(link); // by the user, on the desktop
-        QCOMPARE(tick("Recycle Bin on desktop"), 0);
-        QVERIFY(run(w.get(), "binOnDesktop"));
-        QTRY_VERIFY(m->has(link));
-        QCOMPARE(tick("Recycle Bin on desktop"), 1);
-        QVERIFY(run(w.get(), "binOnDesktop"));
-        QTRY_VERIFY(!m->has(link));
     }
     void recycleBin()
     {
@@ -516,7 +501,7 @@ private Q_SLOTS:
         w->fillMenu(&one, true, false);
         QCOMPARE(texts(one), QString("Restore|-|Cut|-|Delete|-|Properties"));
         w->fillMenu(&none, false, false);
-        QVERIFY2(texts(none).contains("|-|Empty Recycle Bin|Restore all items|-|Recycle Bin on desktop|-|"), qPrintable(texts(none)));
+        QVERIFY2(texts(none).contains("|-|Empty Recycle Bin|Restore all items|-|"), qPrintable(texts(none)));
         // Other places can change now, and the bin stays.
         Q_EMIT m->placesChanged();
         QCOMPARE(v->count(), 4);
