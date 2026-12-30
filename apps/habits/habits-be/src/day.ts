@@ -1,0 +1,87 @@
+/**
+ * One day of the log, and its check. The frontend has the same type in
+ * apps/habits/src/day.ts.
+ */
+
+const GROUPS = ['Chest', 'Core', 'Push', 'Pull', 'Legs', 'CrossFit'] as const;
+const LIFTS = ['bench', 'squat', 'deadlift'] as const;
+
+type Group = (typeof GROUPS)[number];
+type Lift = (typeof LIFTS)[number];
+type Ticks = { am: boolean; pm: boolean };
+
+type Day = {
+  gym: { minutes: number; groups: Group[] };
+  /** A 1RM attempt in kg, only on a day with an attempt. Null: none. */
+  oneRepMax: Record<Lift, number | null>;
+  runKm: number;
+  minoxidil: Ticks;
+  floss: Ticks;
+  creatineScoops: number;
+};
+
+const emptyDay = (): Day => ({
+  gym: { minutes: 0, groups: [] },
+  oneRepMax: { bench: null, squat: null, deadlift: null },
+  runKm: 0,
+  minoxidil: { am: false, pm: false },
+  floss: { am: false, pm: false },
+  creatineScoops: 0,
+});
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** True for a real calendar date in the form YYYY-MM-DD. */
+const isDate = (s: unknown): s is string => {
+  if (typeof s !== 'string' || !DATE.test(s)) return false;
+  const d = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+};
+
+const isObj = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+
+const num = (v: unknown, max: number): number | null =>
+  typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= max ? v : null;
+
+const ticks = (v: unknown): Ticks | null =>
+  isObj(v) && typeof v.am === 'boolean' && typeof v.pm === 'boolean'
+    ? { am: v.am, pm: v.pm }
+    : null;
+
+/** The day in `v`, or null when a field is missing or out of range. */
+const parseDay = (v: unknown): Day | null => {
+  if (!isObj(v) || !isObj(v.gym) || !isObj(v.oneRepMax)) return null;
+  const minutes = num(v.gym.minutes, 24 * 60);
+  const groupsIn = v.gym.groups;
+  if (minutes === null || !Array.isArray(groupsIn)) return null;
+  if (!groupsIn.every((g) => GROUPS.includes(g as Group))) return null;
+  const groups = GROUPS.filter((g) => groupsIn.includes(g));
+  const oneRepMax = emptyDay().oneRepMax;
+  for (const lift of LIFTS) {
+    const kg = v.oneRepMax[lift];
+    if (kg === null || kg === undefined) continue;
+    const n = num(kg, 1000);
+    if (n === null) return null;
+    oneRepMax[lift] = n;
+  }
+  const runKm = num(v.runKm, 500);
+  const creatineScoops = num(v.creatineScoops, 50);
+  const minoxidil = ticks(v.minoxidil);
+  const floss = ticks(v.floss);
+  if (runKm === null || creatineScoops === null || !minoxidil || !floss) {
+    return null;
+  }
+  if (!Number.isInteger(creatineScoops)) return null;
+  return {
+    gym: { minutes, groups },
+    oneRepMax,
+    runKm,
+    minoxidil,
+    floss,
+    creatineScoops,
+  };
+};
+
+export { emptyDay, GROUPS, isDate, LIFTS, parseDay };
+export type { Day, Group, Lift, Ticks };

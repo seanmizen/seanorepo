@@ -135,6 +135,11 @@ test_cloudflared() {
   test_endpoint "http://localhost:4131/api/house/public" "Public data" || ((failed++))
   test_endpoint "http://localhost:4131/api/house/dashboard" "Dashboard needs a token" 401 || ((failed++))
 
+  echo -e "\n${YELLOW}habits.seanmizen.com${NC}"
+  test_endpoint "http://localhost:4140" "Page" || ((failed++))
+  test_endpoint "http://localhost:4140/manifest.webmanifest" "Manifest" || ((failed++))
+  test_endpoint "http://localhost:4141/api/habits/health" "Backend API" || ((failed++))
+
   echo -e "\n${YELLOW}seansconverter.com${NC}"
   test_endpoint "http://localhost:4050" "Frontend" || ((failed++))
   test_endpoint "http://localhost:4051/api/health" "Backend API" || ((failed++))

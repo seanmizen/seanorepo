@@ -68,6 +68,7 @@ The service keeps the runs for 30 days. The API gives the last 48 runs of each j
 | Job | Schedule | What it does |
 |---|---|---|
 | `obell-uptime` | `*/5 * * * *` | Fetches obell.dev. Sends one email when the site goes down, and one when it comes back. A down is an HTTP status that is not 2xx, a network error, or no answer in 15 s. |
+| `habits-reminder` | `0 12 * * *` | Asks habits-be (`HABITS_API_URL`) whether yesterday (London) has an entry in habits.seanmizen.com. When it has none, sends one email with a link to that day. A failed call is an `error` run and sends no email. |
 | `obell-snapshot` | `0 * * * *` | Fetches obell.dev, and compares it with the last snapshot. A change is a `notice`, and its detail is a unified diff. The job also sends one email with the diff. The first snapshot sends no email. |
 
 ## Run it
@@ -92,6 +93,7 @@ Then open http://localhost:4000/cron (the port that `yarn sean` prints).
 | `SMTP_HOST` | `smtp.gmail.com` | `email.ts` | The SMTP server. |
 | `SMTP_PORT` | `587` | `email.ts` | `465` uses TLS from the start. Each other port uses STARTTLS. |
 | `EMAIL_FROM_NAME` | `seanmizen.com cron` | `email.ts` | The display name of the sender. |
+| `HABITS_API_URL` | `http://habits-backend:4141` | `jobs/habits-reminder.ts` | The habits backend. In prod both containers are on the `edge` network. |
 | `CRON_EMAIL_TO` | unset | `email.ts` | The address that gets each email. Necessary when `SMTP_PASS` has a value. |
 
 When `SMTP_PASS` has a value and `SMTP_USER` or `CRON_EMAIL_TO` has none, the
