@@ -37,6 +37,34 @@ describe('day', () => {
   });
 });
 
+describe('guitar and singing', () => {
+  test('a day saved before them reads as 0 minutes', () => {
+    const old = { ...sample() } as Record<string, unknown>;
+    delete old.guitarMinutes;
+    delete old.singingMinutes;
+    const d = parseDay(old);
+    expect(d?.guitarMinutes).toBe(0);
+    expect(d?.singingMinutes).toBe(0);
+  });
+
+  test('practice alone counts as an entry for the cron job', async () => {
+    const { app } = setup();
+    await app.inject({
+      method: 'PUT',
+      url: '/api/habits/days/2026-12-29',
+      payload: { ...emptyDay(), singingMinutes: 20 },
+    });
+    const res = await app.inject({
+      url: '/api/habits/internal/logged?date=2026-12-29',
+    });
+    expect(res.json().logged).toBe(true);
+  });
+
+  test('refuses negative minutes', () => {
+    expect(parseDay({ ...sample(), guitarMinutes: -10 })).toBeNull();
+  });
+});
+
 describe('rest days', () => {
   test('a day saved before the rest flags reads as no rest', () => {
     const old = {

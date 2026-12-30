@@ -25,6 +25,8 @@ export type Day = {
   minoxidil: Ticks;
   floss: Ticks;
   creatineScoops: number;
+  guitarMinutes: number;
+  singingMinutes: number;
 };
 
 export const emptyDay = (): Day => ({
@@ -35,10 +37,20 @@ export const emptyDay = (): Day => ({
   minoxidil: { am: false, pm: false },
   floss: { am: false, pm: false },
   creatineScoops: 0,
+  guitarMinutes: 0,
+  singingMinutes: 0,
 });
 
-/** The five habits. A habit is done when it has an entry that is not a rest. */
-export const HABITS = ['gym', 'run', 'minoxidil', 'floss', 'creatine'] as const;
+/** The habits. A habit is done when it has an entry that is not a rest. */
+export const HABITS = [
+  'gym',
+  'run',
+  'minoxidil',
+  'floss',
+  'creatine',
+  'guitar',
+  'singing',
+] as const;
 export type Habit = (typeof HABITS)[number];
 
 export const habitDone = (d: Day, h: Habit): boolean => {
@@ -53,6 +65,10 @@ export const habitDone = (d: Day, h: Habit): boolean => {
       return d.floss.am || d.floss.pm;
     case 'creatine':
       return d.creatineScoops > 0;
+    case 'guitar':
+      return d.guitarMinutes > 0;
+    case 'singing':
+      return d.singingMinutes > 0;
   }
 };
 
@@ -81,7 +97,8 @@ export type DayStatus = 'full' | 'partial' | 'empty';
 /**
  * The colour of a day in the calendar (REQ-HABITS-004). Full: a gym session
  * or a run (one rest day is fine, two are not), creatine, and both ticks of
- * minoxidil and flossing. Partial: some entry, a rest day too. Empty: no
+ * minoxidil and flossing. Guitar and singing do not change green. Partial:
+ * some entry, a rest day too. Empty: no
  * entry.
  */
 export const dayStatus = (d: Day | undefined): DayStatus => {

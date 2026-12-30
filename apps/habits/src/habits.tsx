@@ -8,6 +8,8 @@ export const HABIT_INFO: Record<Habit, { name: string }> = {
   minoxidil: { name: 'Minoxidil' },
   floss: { name: 'Flossing' },
   creatine: { name: 'Creatine' },
+  guitar: { name: 'Guitar' },
+  singing: { name: 'Singing' },
 };
 
 /**

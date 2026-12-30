@@ -62,7 +62,8 @@ his iPhone. The log holds health data, so only Sean can read it.
   grey when the day has no entry.
 - **Rationale:** Sean wants to see gaps at a glance. He trains each day, gym
   or run. One rest day keeps a day green. A rest day for both makes it
-  orange.
+  orange. Guitar and singing practice are entries, and they do not change
+  green.
 - **Verification:** Inspection — `apps/habits/src/day.ts` (`dayStatus`)
 - **Relations:** none
 

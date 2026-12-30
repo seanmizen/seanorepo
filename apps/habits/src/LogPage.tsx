@@ -63,6 +63,10 @@ const summary = (d: Day, h: Habit): string => {
       return ticksText(d.floss);
     case 'creatine':
       return `${d.creatineScoops} scoop${d.creatineScoops === 1 ? '' : 's'}`;
+    case 'guitar':
+      return `${d.guitarMinutes} min`;
+    case 'singing':
+      return `${d.singingMinutes} min`;
   }
 };
 
@@ -97,6 +101,8 @@ export const LogPage = ({
     minoxidil: false,
     floss: false,
     creatine: false,
+    guitar: false,
+    singing: false,
   });
   // The strip shows 7 days. It ends 3 days after the open day, or today.
   const stripEnd = addDays(date, 3) > today ? today : addDays(date, 3);
@@ -282,6 +288,50 @@ export const LogPage = ({
         />
       </div>
     ),
+    guitar: (
+      <div className="sub-row">
+        <span>Time</span>
+        <Stepper
+          value={`${day.guitarMinutes} min`}
+          onDown={() =>
+            set((d) => ({
+              ...d,
+              guitarMinutes: Math.max(0, d.guitarMinutes - 10),
+            }))
+          }
+          onUp={() =>
+            set((d) => ({
+              ...d,
+              guitarMinutes: Math.min(600, d.guitarMinutes + 10),
+            }))
+          }
+          labelDown="Guitar: 10 minutes less"
+          labelUp="Guitar: 10 minutes more"
+        />
+      </div>
+    ),
+    singing: (
+      <div className="sub-row">
+        <span>Time</span>
+        <Stepper
+          value={`${day.singingMinutes} min`}
+          onDown={() =>
+            set((d) => ({
+              ...d,
+              singingMinutes: Math.max(0, d.singingMinutes - 10),
+            }))
+          }
+          onUp={() =>
+            set((d) => ({
+              ...d,
+              singingMinutes: Math.min(600, d.singingMinutes + 10),
+            }))
+          }
+          labelDown="Singing: 10 minutes less"
+          labelUp="Singing: 10 minutes more"
+        />
+      </div>
+    ),
   };
 
   const strip = Array.from({ length: 7 }, (_, i) => addDays(stripStart, i));
@@ -337,7 +387,9 @@ export const LogPage = ({
       </div>
 
       <div className="section-label">
-        <span>{doneCount} OF 5 LOGGED</span>
+        <span>
+          {doneCount} OF {HABITS.length} LOGGED
+        </span>
         <output className={saveState === 'error' ? 'error' : undefined}>
           {saveText[saveState]}
         </output>
