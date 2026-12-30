@@ -127,6 +127,15 @@ Firefox, GTK and Flatpak programs do not use this style.
 have. `winlike-icons use NAME` changes them at once. `setup.sh` keeps your choice.
 [icons/README.md](icons/README.md) tells how to get the Windows set, and how to add a set.
 
+`fonts/winlike-fonts` gives all programs Segoe UI, from a Windows that you have. The font
+belongs to Microsoft, so it stays on your computer and is never in this repository. Without
+it, winlike uses Open Sans.
+
+```bash
+fonts/winlike-fonts take /mnt/c/Windows   # in WSL, or from a disk with Windows
+fonts/winlike-fonts use segoe             # and "use default" goes back
+```
+
 ## Title bars
 
 `decoration/` contains our title bar theme for KWin, dark and light. `setup.sh`

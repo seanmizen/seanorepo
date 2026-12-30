@@ -4,8 +4,9 @@ These numbers come from a real Windows 10 (22H2, 100% scaling), measured with
 [`measure/capture-explorer.ps1`](../measure/capture-explorer.ps1). The captures
 are not in this repository, because they contain Microsoft artwork.
 
-**The rule:** geometry and colours match exactly. Text does not: Segoe UI is
-not free, and Linux draws letters differently.
+**The rule:** geometry and colours match exactly. Text matches only if you use
+Segoe UI from your own Windows (`fonts/winlike-fonts`). It is not free, so we do
+not have it, and Linux draws letters a little differently.
 
 All sizes are in pixels. `x` and `y` start at the top left of the window.
 

@@ -1,0 +1,136 @@
+#!/usr/bin/env python3
+"""winlike-fonts: the text of the desktop in Segoe UI, from a Windows that you have.
+
+Where: on the winlike desktop, as your normal user. It never needs root.
+Usage: winlike-fonts take WINDOWS   copies Segoe UI from the folder Windows (or its folder Fonts)
+       winlike-fonts use segoe      Segoe UI for all programs, with the coloured smoothing of Windows
+       winlike-fonts use default    your fonts from before
+       winlike-fonts current        the font of the desktop
+
+Segoe UI belongs to Microsoft. It stays on your computer: never publish it, and never
+put it in a git repository. scripts/picture-check.py stops a commit or a package with it.
+
+A program that is open can need a new start to show the change.
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+HOME = Path.home()
+DATA = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share")
+CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config")
+STATE = Path(os.environ.get("XDG_STATE_HOME") or HOME / ".local/state") / "winlike/fonts-before.json"
+OURS = DATA / "fonts/winlike-windows"
+SMOOTH = CONFIG / "fontconfig/conf.d/50-winlike-segoe.conf"
+# Light, semilight, normal, semibold, bold and black, and those that lean.
+FILES = ("segoeuil.ttf", "seguili.ttf", "segoeuisl.ttf", "seguisli.ttf", "segoeui.ttf", "segoeuii.ttf",
+         "seguisb.ttf", "seguisbi.ttf", "segoeuib.ttf", "segoeuiz.ttf", "seguibl.ttf", "seguibli.ttf")
+NEEDED = "segoeui.ttf"
+# Windows 10 has 9 points for all of these.
+SEGOE = "Segoe UI,9,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"
+KEYS = (("General", "font"), ("General", "menuFont"), ("General", "toolBarFont"), ("General", "smallestReadableFont"), ("WM", "activeFont"))
+SMOOTHING = """<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+<!-- winlike-fonts made this file, and removes it. Smoothing as in Windows (ClearType). -->
+<fontconfig>
+  <match target="font">
+    <test name="family" compare="eq"><string>Segoe UI</string></test>
+    <edit name="antialias" mode="assign"><bool>true</bool></edit>
+    <edit name="hinting" mode="assign"><bool>true</bool></edit>
+    <edit name="hintstyle" mode="assign"><const>hintfull</const></edit>
+    <edit name="rgba" mode="assign"><const>rgb</const></edit>
+    <edit name="lcdfilter" mode="assign"><const>lcddefault</const></edit>
+  </match>
+</fontconfig>
+"""
+
+
+def inside(folder: Path) -> dict[str, Path]:
+    """The files of a folder. Windows does not look at capital letters, but Linux does."""
+    try:
+        return {p.name.lower(): p for p in folder.iterdir()}
+    except OSError:
+        return {}
+
+
+def in_git(folder: Path) -> bool:
+    return any((p / ".git").exists() for p in (folder, *folder.parents) if p != HOME)
+
+
+def take(source: Path) -> None:
+    fonts = inside(source)
+    if NEEDED not in fonts and "fonts" in fonts:
+        fonts = inside(fonts["fonts"])
+    if NEEDED not in fonts:
+        sys.exit(f"winlike-fonts: {source} has no {NEEDED}. Give the folder Windows, for example /mnt/c/Windows")
+    if in_git(OURS):
+        sys.exit(f"winlike-fonts: {OURS} is in a git repository, and these files must not be in one")
+    OURS.mkdir(parents=True, exist_ok=True)
+    found = [n for n in FILES if n in fonts]
+    for name in found:
+        shutil.copyfile(fonts[name], OURS / name)
+    subprocess.run(["fc-cache", str(OURS)], check=True)
+    print(f"winlike-fonts: {len(found)} files. Now run: winlike-fonts use segoe")
+
+
+def read(group: str, key: str) -> str:
+    got = subprocess.run(["kreadconfig6", "--file", "kdeglobals", "--group", group, "--key", key], capture_output=True, text=True, check=True)
+    return got.stdout.strip()
+
+
+def write(group: str, key: str, value: str) -> None:
+    # --notify: the programs that are open take the font now.
+    end = [value] if value else ["--delete"]
+    subprocess.run(["kwriteconfig6", "--notify", "--file", "kdeglobals", "--group", group, "--key", key, *end], check=True)
+
+
+def tell() -> None:
+    """KDE sends this after a change of the fonts in System Settings."""
+    subprocess.run(["dbus-send", "--session", "--type=signal", "/KDEPlatformTheme", "org.kde.KDEPlatformTheme.refreshFonts"], check=False, stderr=subprocess.DEVNULL)
+
+
+def use_segoe() -> None:
+    if not (OURS / NEEDED).exists():
+        sys.exit("winlike-fonts: Segoe UI is not here. First run: winlike-fonts take WINDOWS")
+    now = {f"{g}/{k}": read(g, k) for g, k in KEYS}
+    if not STATE.exists():
+        STATE.parent.mkdir(parents=True, exist_ok=True)
+        STATE.write_text(json.dumps(now, indent=1))
+    SMOOTH.parent.mkdir(parents=True, exist_ok=True)
+    SMOOTH.write_text(SMOOTHING)
+    for g, k in KEYS:
+        write(g, k, SEGOE)
+    tell()
+
+
+def use_default() -> None:
+    before = json.loads(STATE.read_text()) if STATE.exists() else {}
+    for g, k in KEYS:
+        if read(g, k) == SEGOE:  # a font that you chose after that stays
+            write(g, k, before.get(f"{g}/{k}", ""))
+    STATE.unlink(missing_ok=True)
+    SMOOTH.unlink(missing_ok=True)
+    tell()
+
+
+def main() -> None:
+    match sys.argv[1:]:
+        case ["take", folder]:
+            take(Path(folder))
+        case ["use", "segoe"]:
+            use_segoe()
+        case ["use", "default"]:
+            use_default()
+        case ["current"]:
+            print(read("General", "font").split(",")[0] or "the font of KDE")
+        case ["-h" | "--help"]:
+            print(__doc__)
+        case _:
+            sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main()

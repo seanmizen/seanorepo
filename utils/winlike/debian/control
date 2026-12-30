@@ -62,7 +62,8 @@ Suggests: python3-fonttools, python3-pefile, python3-pil
 Description: icon theme in the style of Windows 10
  Folders, files, disks, drives and commands for file managers, the desktop
  and file dialogs. Breeze gives all other icons. The command winlike-icons
- changes between this theme, the icons of KDE and other sets.
+ changes between this theme, the icons of KDE and other sets. The command
+ winlike-fonts uses the fonts of a Windows that you have. It has no fonts.
 
 Package: winlike-decoration
 Architecture: all
