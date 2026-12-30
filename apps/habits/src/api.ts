@@ -1,13 +1,75 @@
-import type { Day } from './day';
+import type { Day, DayStatus } from './day';
 
 /**
- * The calls to habits-be. Cloudflare Access signs Sean in before the page
- * loads, and the browser sends the Access cookie with each call.
+ * The calls to habits-be. The session is an HttpOnly cookie that the
+ * browser sends with each call (REQ-HABITS-006).
  */
 
-const check = async (res: Response) => {
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+const call = async <T>(
+  path: string,
+  init: { method?: string; body?: unknown } = {},
+): Promise<T> => {
+  const res = await fetch(`/api/habits${path}`, {
+    method: init.method ?? 'GET',
+    credentials: 'same-origin',
+    headers:
+      init.body === undefined
+        ? undefined
+        : { 'content-type': 'application/json' },
+    body: init.body === undefined ? undefined : JSON.stringify(init.body),
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new ApiError(res.status, json.error ?? `HTTP ${res.status}`);
+  }
+  return json as T;
+};
+
+export type Me = {
+  email: string;
+  username: string | null;
+  name: string | null;
+};
+export type PublicUser = { username: string; name: string };
+
+/** The part of a day that followers see (REQ-HABITS-008). */
+export type SharedDay = Pick<
+  Day,
+  'gym' | 'oneRepMax' | 'runKm' | 'runRest' | 'guitarMinutes' | 'singingMinutes'
+> & { status: DayStatus };
+
+export type Profile = {
+  user: PublicUser;
+  followers: number;
+  following: number;
+  isYou: boolean;
+  youFollow: boolean;
+  followsYou: boolean;
+  days: { date: string; day: SharedDay }[];
+};
+
+export type Feed = {
+  from: string;
+  to: string;
+  people: { user: PublicUser; days: { date: string; day: SharedDay }[] }[];
+};
+
+export type Notification = {
+  id: number;
+  kind: 'reminder' | 'follow';
+  actor: (PublicUser & { followedBack: boolean }) | null;
+  date: string | null;
+  createdAt: number;
+  read: boolean;
 };
 
 export const fetchRange = async (
@@ -15,20 +77,43 @@ export const fetchRange = async (
   to: string,
 ): Promise<{ date: string; day: Day }[]> =>
   (
-    await check(
-      await fetch(`/api/habits/days?from=${from}&to=${to}`, {
-        credentials: 'same-origin',
-      }),
+    await call<{ days: { date: string; day: Day }[] }>(
+      `/days?from=${from}&to=${to}`,
     )
   ).days;
 
 export const saveDay = async (date: string, day: Day): Promise<void> => {
-  await check(
-    await fetch(`/api/habits/days/${date}`, {
-      method: 'PUT',
-      credentials: 'same-origin',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(day),
-    }),
-  );
+  await call(`/days/${date}`, { method: 'PUT', body: day });
 };
+
+export const getMe = () => call<{ user: Me | null; unread: number }>('/me');
+
+export const askCode = (email: string) =>
+  call<{ sent: true; devCode?: string }>('/auth/code', {
+    method: 'POST',
+    body: { email },
+  });
+
+export const verifyCode = (email: string, code: string) =>
+  call<{ user: Me }>('/auth/verify', { method: 'POST', body: { email, code } });
+
+export const signOut = () => call('/auth/sign-out', { method: 'POST' });
+
+export const setProfile = (username: string, name: string) =>
+  call<{ user: Me }>('/me', { method: 'PUT', body: { username, name } });
+
+export const getProfile = (username: string, from: string, to: string) =>
+  call<Profile>(`/users/${encodeURIComponent(username)}?from=${from}&to=${to}`);
+
+export const setFollow = (username: string, on: boolean) =>
+  call<{ following: boolean }>(
+    `/users/${encodeURIComponent(username)}/follow`,
+    { method: on ? 'PUT' : 'DELETE' },
+  );
+
+export const getFeed = (to: string) => call<Feed>(`/feed?to=${to}`);
+
+export const getNotifications = () =>
+  call<{ notifications: Notification[] }>('/notifications');
+
+export const markRead = () => call('/notifications/read', { method: 'POST' });

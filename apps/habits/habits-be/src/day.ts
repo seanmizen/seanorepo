@@ -11,7 +11,7 @@ type Lift = (typeof LIFTS)[number];
 type Ticks = { am: boolean; pm: boolean };
 
 type Day = {
-  /** rest: Sean chose not to train that day. It counts as an entry. */
+  /** rest: the user chose not to train that day. It counts as an entry. */
   gym: { minutes: number; groups: Group[]; rest: boolean };
   /** A 1RM attempt in kg, only on a day with an attempt. Null: none. */
   oneRepMax: Record<Lift, number | null>;
@@ -103,5 +103,61 @@ const parseDay = (v: unknown): Day | null => {
   };
 };
 
-export { emptyDay, GROUPS, isDate, LIFTS, parseDay };
-export type { Day, Group, Lift, Ticks };
+type DayStatus = 'full' | 'partial' | 'empty';
+
+/**
+ * The colour of the day (REQ-HABITS-004). The frontend has the same rule in
+ * apps/habits/src/day.ts (dayStatus). The feed sends it, so that a follower
+ * sees the colour and not the private habits.
+ */
+const dayStatus = (d: Day): DayStatus => {
+  const trained = d.gym.minutes > 0 || d.gym.groups.length > 0 || d.runKm > 0;
+  const any =
+    trained ||
+    d.gym.rest ||
+    d.runRest ||
+    d.minoxidil.am ||
+    d.minoxidil.pm ||
+    d.floss.am ||
+    d.floss.pm ||
+    d.creatineScoops > 0 ||
+    d.guitarMinutes > 0 ||
+    d.singingMinutes > 0 ||
+    LIFTS.some((l) => d.oneRepMax[l] !== null);
+  if (!any) return 'empty';
+  const all =
+    trained &&
+    d.minoxidil.am &&
+    d.minoxidil.pm &&
+    d.floss.am &&
+    d.floss.pm &&
+    d.creatineScoops > 0;
+  return all ? 'full' : 'partial';
+};
+
+/**
+ * The part of a day that followers can see (REQ-HABITS-008): training,
+ * practice and the colour. Minoxidil, flossing and creatine stay private.
+ */
+type SharedDay = {
+  gym: Day['gym'];
+  oneRepMax: Day['oneRepMax'];
+  runKm: number;
+  runRest: boolean;
+  guitarMinutes: number;
+  singingMinutes: number;
+  status: DayStatus;
+};
+
+const sharedDay = (d: Day): SharedDay => ({
+  gym: d.gym,
+  oneRepMax: d.oneRepMax,
+  runKm: d.runKm,
+  runRest: d.runRest,
+  guitarMinutes: d.guitarMinutes,
+  singingMinutes: d.singingMinutes,
+  status: dayStatus(d),
+});
+
+export { dayStatus, emptyDay, GROUPS, isDate, LIFTS, parseDay, sharedDay };
+export type { Day, DayStatus, Group, Lift, SharedDay, Ticks };

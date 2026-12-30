@@ -1,7 +1,8 @@
 # REQ-HABITS — the daily habit log
 
-Sean logs his daily habits at habits.seanmizen.com, from the home screen of
-his iPhone. The log holds health data, so only Sean can read it.
+Sean and his friends log their daily habits at habits.seanmizen.com, from
+the home screen of an iPhone. The log holds health data, so each user can
+read and change only their own log, and followers see only a part of it.
 
 ---
 
@@ -19,18 +20,18 @@ his iPhone. The log holds health data, so only Sean can read it.
 - **Verification:** Inspection — `apps/habits/habits-be/src/db.ts`
 - **Relations:** none
 
-## REQ-HABITS-002 — Only Sean can read or change the log
+## REQ-HABITS-002 — A user can read and change only their own log
 
 - **Status:** active
 - **Source:** sean
 - **Origin:** #1500
 - **Type:** constraint
 - **Priority:** P1
-- **Statement:** Each data route of the habits backend shall refuse a
-  request that has no valid Cloudflare Access JWT.
-- **Rationale:** The log holds health data. Cloudflare Access covers all of
-  habits.seanmizen.com (`infra/cloudflare/access.tf`), and this check stops
-  a request that did not come through Access.
+- **Statement:** Each data route of the habits backend shall read and
+  change only the log of the user of the session.
+- **Rationale:** The log holds health data. More than one person uses the
+  app (REQ-HABITS-006). Before the accounts, Cloudflare Access let only Sean
+  in.
 - **Verification:** Test — `apps/habits/habits-be/src/habits.test.ts`
 - **Relations:** none
 
@@ -67,17 +68,76 @@ his iPhone. The log holds health data, so only Sean can read it.
 - **Verification:** Inspection — `apps/habits/src/day.ts` (`dayStatus`)
 - **Relations:** none
 
-## REQ-HABITS-005 — The cron job can ask if a day has an entry
+## REQ-HABITS-005 — Only the cron job can start the reminder
 
 - **Status:** active
 - **Source:** sean
 - **Origin:** #1500
 - **Type:** functional
 - **Priority:** P2
-- **Statement:** The habits backend shall tell a caller on the Docker
-  network whether a day has an entry, and give no other data on that route.
+- **Statement:** The habits backend shall accept the reminder call only from
+  a caller on the Docker network, and give no user data on that route.
 - **Rationale:** At 12:00 London time the cron job `habits-reminder`
-  (`apps/cron/src/jobs/habits-reminder.ts`) emails `CRON_EMAIL_TO` when the
-  day before has no entry. The address stays out of git.
+  (`apps/cron/src/jobs/habits-reminder.ts`) calls the route. A call through
+  the tunnel could send emails to each user.
+- **Verification:** Test — `apps/habits/habits-be/src/habits.test.ts`
+- **Relations:** none
+
+## REQ-HABITS-006 — Sign-in with an emailed code, and no password
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1526
+- **Type:** functional
+- **Priority:** P1
+- **Statement:** The habits backend shall sign a user in with a 6-digit code
+  that it emails, and keep the session for a year from its last use.
+- **Rationale:** Sean wants email sign-in as in `inside`, with "remember
+  me" on. The home-screen app on an iPhone does not share cookies with
+  Safari, so a link alone cannot sign it in. The user types the code. A code
+  works once, for 15 minutes, and stops after 5 wrong tries.
+- **Verification:** Test — `apps/habits/habits-be/src/habits.test.ts`
+- **Relations:** none
+
+## REQ-HABITS-007 — A shared link offers a follow
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1526
+- **Type:** functional
+- **Priority:** P2
+- **Statement:** The page `/users/<username>?add` shall ask a signed-in user
+  who does not follow that user "Add <name> as a friend?".
+- **Rationale:** Friends add each other with a link. A follow goes one way,
+  so the other user follows back separately.
+- **Verification:** Inspection — `apps/habits/src/ProfilePage.tsx`
+- **Relations:** none
+
+## REQ-HABITS-008 — Followers see only training, practice and the colour
+
+- **Status:** active
+- **Source:** claude
+- **Origin:** #1526
+- **Type:** constraint
+- **Priority:** P1
+- **Statement:** The feed and the user page shall give only gym, run, 1RM,
+  guitar, singing and the colour of each day, and never the email address.
+- **Rationale:** Minoxidil, flossing and creatine are personal care, not
+  something to share with friends. Sean can change this choice.
+- **Verification:** Test — `apps/habits/habits-be/src/habits.test.ts`
+- **Relations:** none
+
+## REQ-HABITS-009 — A missed day gives an inbox item and an email
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1526
+- **Type:** functional
+- **Priority:** P2
+- **Statement:** At the noon reminder, the habits backend shall give each
+  user with no entry for yesterday, and with an entry in the 30 days before
+  it, one inbox item and one email for that day.
+- **Rationale:** Sean wants the late reminders and the follows in a
+  notifications tab. A user who stopped logging gets no more emails.
 - **Verification:** Test — `apps/habits/habits-be/src/habits.test.ts`
 - **Relations:** none

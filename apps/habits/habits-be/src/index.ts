@@ -1,20 +1,27 @@
-import { createAccessVerifier } from './access';
+import { createAccounts } from './accounts';
 import { buildApp } from './app';
 import { createDayStore, openDatabase } from './db';
 import { readEnv } from './env';
+import { offMailer, smtpMailer } from './mail';
 
 const env = readEnv();
-const days = createDayStore(openDatabase(env.dbPath));
-const access = env.access ? createAccessVerifier(env.access) : null;
+const db = openDatabase(env.dbPath);
+const days = createDayStore(db);
+const accounts = createAccounts(db);
+const mailer = env.smtp ? smtpMailer(env.smtp) : offMailer();
 const app = buildApp({
   days,
-  access,
-  devAuth: env.devAuth,
+  accounts,
+  mailer,
+  siteUrl: env.siteUrl,
+  ownerEmail: env.ownerEmail,
+  devCodes: env.devCodes,
+  secureCookie: env.secureCookie,
   logLevel: env.logLevel,
 });
 
 app.log.info(
-  `Access ${access ? 'on' : env.devAuth ? 'off (HABITS_DEV_AUTH)' : 'not set: the data routes answer 503'}`,
+  `email ${mailer.on ? 'on' : 'off'}${env.devCodes ? ', sign-in codes in the answer (HABITS_DEV_CODES)' : ''}`,
 );
 
 try {

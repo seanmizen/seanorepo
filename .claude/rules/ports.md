@@ -49,7 +49,7 @@ use their host ports. See `infra/edge/README.md`.
 | 4110 | thirty.seanmizen.com (apps/thirty, a static page). On the LAN edge the page has no WebGPU (plain HTTP), so it uses the CPU. |
 | 4120 | timelapse.seanmizen.com (apps/timelapse, the static Expo web build). On the LAN edge the page has no webcam (plain HTTP). |
 | 4130 / 4131 | home.seanmizen.com FE / BE (apps/house, the house panel). Not on the LAN edge: the device tokens need HTTPS. |
-| 4140 / 4141 | habits.seanmizen.com FE / BE (apps/habits, the habit log). Not on the LAN edge: Cloudflare Access covers it. The BE is on the `edge` network as `habits-backend`, for the cron job habits-reminder. |
+| 4140 / 4141 | habits.seanmizen.com FE / BE (apps/habits, the habit log). Not on the LAN edge: the tunnel only. Users sign in by email. The BE is on the `edge` network as `habits-backend`, for the cron job habits-reminder. |
 
 ### Add a service
 

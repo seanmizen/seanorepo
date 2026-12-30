@@ -117,8 +117,8 @@ ingress:
     service: http://localhost:4130
 
   # habits.seanmizen.com - Ports 4140 (FE, the page) / 4141 (BE,
-  # habits-be). Cloudflare Access covers the whole hostname
-  # (infra/cloudflare/access.tf).
+  # habits-be). No Cloudflare Access: habits-be signs users in by email
+  # (REQ-HABITS-006).
   - hostname: habits.seanmizen.com
     path: /api/*
     service: http://localhost:4141
