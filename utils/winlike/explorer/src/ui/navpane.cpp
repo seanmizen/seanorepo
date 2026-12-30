@@ -1,3 +1,4 @@
+#include "helddrag.h"
 #include "navpane.h"
 #include "draglabel.h"
 #include "dropping.h"
@@ -38,6 +39,12 @@ NavPane::NavPane(Files *files, QWidget *parent)
     setAccessibleName(QStringLiteral("Navigation pane"));
     usePlainStyle(this);
     layoutRows();
+    m_openTimer.setSingleShot(true);
+    m_openTimer.setInterval(OpenDelay);
+    connect(&m_openTimer, &QTimer::timeout, this, [this] {
+        if (NavNode *n = std::exchange(m_waiting, nullptr))
+            toggle(n);
+    });
     connect(m_files, &Files::placesChanged, this, &NavPane::showPlaces);
 }
 NavPane::~NavPane() = default;
@@ -199,6 +206,8 @@ void NavPane::layoutRows()
     };
     walk(walk, &m_root);
     m_hot = -1;
+    m_waiting = nullptr;
+    m_openTimer.stop();
     verticalScrollBar()->setPageStep(viewport()->height());
     verticalScrollBar()->setSingleStep(RowHeight);
     verticalScrollBar()->setRange(0, qMax(0, y - viewport()->height()));
@@ -288,6 +297,7 @@ void NavPane::load(NavNode *n)
         };
         fill(fill, &m_root);
         layoutRows();
+        HeldDrag::of(this)->again(); // the row below a drag can be a different one
     });
 }
 void NavPane::toggle(NavNode *n)
@@ -475,9 +485,20 @@ NavPane::Drop NavPane::dropAt(QPoint p, bool canPin) const
     return d;
 }
 void NavPane::dragEnterEvent(QDragEnterEvent *e) { dragMoveEvent(e); }
+void NavPane::openSoon(QPoint p)
+{
+    const int i = rowAt(p);
+    NavNode *n = i < 0 || m_rows[i].node->leaf || m_rows[i].node->expanded ? nullptr : m_rows[i].node;
+    if (n == m_waiting)
+        return;
+    m_waiting = n;
+    n ? m_openTimer.start() : m_openTimer.stop();
+}
 void NavPane::dragMoveEvent(QDragMoveEvent *e)
 {
     const QPoint p = e->position().toPoint();
+    HeldDrag::of(this)->at(e, m_files->dataOf(*e));
+    openSoon(p);
     if (const DraggedFiles files = m_files->draggedFiles(*e); !files.isEmpty()) {
         filesOver(e, files);
         return;
@@ -504,6 +525,9 @@ void NavPane::dragMoveEvent(QDragMoveEvent *e)
 void NavPane::endDrop()
 {
     m_dropRow = m_insertY = -1;
+    HeldDrag::of(this)->end();
+    m_waiting = nullptr;
+    m_openTimer.stop();
     DragLabel::end(this);
     viewport()->update();
 }

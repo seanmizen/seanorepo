@@ -136,7 +136,7 @@ Task *KdeFiles::look(const QUrl &url, QWidget *owner)
     return new JobTask(job, JobTask::Read, owner, [job, url] {
         FileInfo f = infoOf(KFileItem(job->statResult(), url));
         f.url = url; // some network places give their own
-        return f;
+        return QList{f};
     });
 }
 Task *KdeFiles::list(const QUrl &folder, bool hidden, QObject *owner)
@@ -391,7 +391,7 @@ Task *KdeFiles::rename(const FileInfo &file, const QString &name, QWidget *owner
         KFileItem item = itemOf(file);
         item.setUrl(target);
         item.setName(target.fileName());
-        return infoOf(item);
+        return QList{infoOf(item)};
     });
 }
 namespace {
@@ -522,13 +522,15 @@ Task *KdeFiles::paste(const QUrl &folder, QWidget *owner)
         return refuse(why, owner);
     auto *job = KIO::paste(QApplication::clipboard()->mimeData(), folder);
     KJobWidgets::setWindow(job, owner->window());
-    connect(job, &KIO::PasteJob::copyJobStarted, job, [this, window = QPointer<QWidget>(owner->window())](KIO::CopyJob *c) {
-        c->setWriteIntoExistingDirectories(true);
+    const auto made = std::make_shared<QList<FileInfo>>();
+    connect(job, &KIO::PasteJob::copyJobStarted, job, [this, folder, made, window = QPointer<QWidget>(owner->window())](KIO::CopyJob *c) {
+        joinFolders(c, folder, *this);
         if (window)
             Asking::attach(c, this, window);
         KIO::FileUndoManager::self()->recordCopyJob(c);
+        noteFiles(c, folder, made);
     });
-    return new JobTask(job, JobTask::Change, owner);
+    return new JobTask(job, JobTask::Change, owner, [made] { return *made; });
 }
 bool KdeFiles::canUndo() const { return KIO::FileUndoManager::self()->isUndoAvailable(); }
 void KdeFiles::undo()

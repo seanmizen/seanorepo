@@ -5,6 +5,7 @@
 #include "drop.h"
 #include "files.h"
 #include "palette.h"
+#include <QTimer>
 #include <QAbstractScrollArea>
 #include <QUrl>
 #include <memory>
@@ -43,6 +44,9 @@ public:
     QRect rowRect(int i) const;
     QRect arrowRect(int i) const;
     int currentRow() const;
+    // Not measured. Microsoft gives no number. Firefox takes this one as the usual
+    // time of Windows, and the trees of other makers do too.
+    static constexpr int OpenDelay = 1000; // ms
     int insertLine() const { return m_insertY; } // -1: none
 
 Q_SIGNALS:
@@ -86,6 +90,7 @@ private:
     void layoutRows();
     void go(int row);
     void endDrop();
+    void openSoon(QPoint p);
     Drop dropAt(QPoint p, bool canPin) const;
     void filesOver(QDropEvent *e, const DraggedFiles &files);
     bool isPin(const NavNode *n) const { return n->parent == m_quick; }
@@ -101,6 +106,8 @@ private:
     int m_hot = -1, m_down = -1, m_dropRow = -1, m_insertY = -1;
     QPoint m_downAt;
     bool m_inside = false;
+    QTimer m_openTimer; // a drag opens the closed folder that it stays on
+    NavNode *m_waiting = nullptr;
     QUrl m_current;
     const WindowPalette *m_pal = &WindowPalette::dark();
 };

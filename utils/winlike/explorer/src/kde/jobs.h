@@ -15,7 +15,7 @@ public:
     enum Kind { Read, Change };
     // `result` runs when the job ends well, and its files go to found().
     // `hiddenToo` is for the list of a folder.
-    JobTask(KJob *job, Kind kind, QObject *owner, std::function<FileInfo()> result = {}, bool hiddenToo = true);
+    JobTask(KJob *job, Kind kind, QObject *owner, std::function<QList<FileInfo>()> result = {}, bool hiddenToo = true);
     ~JobTask() override;
 
 protected:

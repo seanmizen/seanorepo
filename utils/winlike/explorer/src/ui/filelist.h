@@ -100,6 +100,7 @@ public:
     QModelIndex firstVisible() const;
     void scrollSoThat(const QModelIndex &i, QPoint isAt);
     bool isOnFile(QPoint p) const;
+    bool isEditing() const { return state() == EditingState; }
     // The headers of the sections. A chosen one has all its files selected, and
     // the keys work on it. -1: none.
     int sectionAt(QPoint p) const;

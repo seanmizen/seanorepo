@@ -355,10 +355,21 @@ Ours:
   plus to it. The plus covers a part of our sign. A cursor theme of winlike can
   repair this.
 - Where a drop does nothing, KWin shows a forbidden sign. Windows shows the arrow.
-- Each copy in its own folder is one step of Undo.
+- A copy and paste in one folder makes "notes - Copy.txt" too, and asks nothing.
+- One drop is one step of Undo, also for many copies in their own folder. A drop
+  that makes more than one link has one step for each link.
 - A drag with a file whose name is not valid text does not start. A message tells why.
-- We do not select the copy after a drop yet. A drag near an edge does not scroll
-  yet, and a folder in the navigation pane does not open during a drag yet.
+- After a drop or a paste, the new files are selected, and the list goes to the first
+  one. If the user selects a different file before the end, that selection stays.
+
+| Drag that stays at one place | Value | From |
+|---|---|---|
+| Edge of a list or of the navigation pane where it scrolls | 11 px | `DD_DEFSCROLLINSET` of the Windows SDK |
+| Time to the first step, and between two steps | 50 ms | `DD_DEFSCROLLDELAY`, `DD_DEFSCROLLINTERVAL` |
+| One step | One line of the scroll bar | Ours |
+| Time until a closed folder in the navigation pane opens | 1000 ms | Not measured. Firefox has this value for Windows |
+
+The folder stays open after the drag. A folder in the list does not open.
 
 ## Columns
 
