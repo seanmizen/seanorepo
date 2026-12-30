@@ -280,14 +280,6 @@ void MainWindow::addCommands()
             Q_EMIT m_commands->changed();
         },
         [] { return true; }, [this] { return m_nav->showsBin(); });
-    add("binOnDesktop", "Recycle Bin on desktop", {},
-        [this] {
-            connect(m_files->putBinOnDesktop(!m_files->binOnDesktop(), this), &Task::done, this, [this](Task::End end, const QString &error) {
-                if (end == Task::End::Failed)
-                    showError(error);
-            });
-        },
-        [] { return true; }, [this] { return m_files->binOnDesktop(); });
     add("newFolder", "New folder", {Qt::CTRL | Qt::SHIFT | Qt::Key_N}, [this] { view()->newFolder(); }, [this, real] { return real() && !view()->isSearch(); });
     add("properties", "Properties", {Qt::ALT | Qt::Key_Return}, [this] { view()->properties(); }, [real, there] { return real() || there(); });
     add("eject", "Eject", {}, [this] { view()->eject(); }, [this, one] { return one() && view()->selectedItems().first().ejects; });
@@ -529,23 +521,12 @@ void MainWindow::fillNew(QMenu *menu)
     for (const FileInfo &f : m_files->templates())
         add(f.icon, f.label, [this, f] { view()->newFile(f); });
 }
-// The user can delete the link in each program, so the tick waits for a new look.
-void MainWindow::putBinEntry(QMenu *menu)
-{
-    const Command *c = m_commands->find(QStringLiteral("binOnDesktop"));
-    QAction *a = menu->addAction(c->text, this, [this] { m_commands->run(QStringLiteral("binOnDesktop")); });
-    a->setCheckable(true);
-    a->setChecked(c->checked());
-    connect(m_files, &Files::binOnDesktopChanged, a, [this, a] { a->setChecked(m_files->binOnDesktop()); });
-    m_files->lookForBinOnDesktop();
-}
 void MainWindow::fillNavMenu(QMenu *menu)
 {
     const Command *c = m_commands->find(QStringLiteral("navBin"));
     QAction *a = menu->addAction(c->text, this, [this] { m_commands->run(QStringLiteral("navBin")); });
     a->setCheckable(true);
     a->setChecked(c->checked());
-    putBinEntry(menu);
 }
 void MainWindow::showMenu(QPoint global, bool onFile)
 {
@@ -628,8 +609,6 @@ void MainWindow::fillMenu(QMenu *menu, bool onFile, bool more)
         if (view()->kind() == Kind::Bin) {
             put("emptyBin");
             put("restoreAll");
-            menu->addSeparator();
-            putBinEntry(menu);
             menu->addSeparator();
         }
         put("paste");

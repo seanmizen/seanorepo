@@ -129,13 +129,14 @@ explorer() {
     vm_ssh 'rm -rf -- new-source winlike-explorer'
     push "$HERE/../../explorer" new-source/sexplorer
     push "$HERE/../../style" new-source/winlike-style
+    push "$HERE/../../taskbar" new-source/winlike-taskbar
     vm_ssh 'set -e
-        dpkg-query -W rsync ripgrep libkf6kio-dev ninja-build g++ cmake extra-cmake-modules > /dev/null 2>&1 ||
-            sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -q rsync ripgrep cmake g++ ninja-build qt6-base-dev libkf6kio-dev extra-cmake-modules
+        dpkg-query -W rsync ripgrep libkf6kio-dev ninja-build g++ cmake extra-cmake-modules libplasma-dev > /dev/null 2>&1 ||
+            sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -q rsync ripgrep cmake g++ ninja-build qt6-base-dev libkf6kio-dev extra-cmake-modules libplasma-dev
         # Two worktrees can have different versions of a file, and the newer one
         # can have the older date. So compare the content, and give a file that
         # changed the date of now. --delete removes a file that moved.
-        for d in sexplorer winlike-style; do
+        for d in sexplorer winlike-style winlike-taskbar; do
             rsync -rlp --checksum --delete --exclude="/build*/" "new-source/$d/" "$d/"
         done
         rm -rf -- new-source
@@ -145,11 +146,13 @@ explorer() {
         # A look at the clock takes 30 us in this VM, and 0.2 us on a computer.
         WINLIKE_SLOW=4 ctest --test-dir build -j "$(nproc)" --output-on-failure
         sudo cmake --install build > /dev/null
-        cd ../winlike-style
-        cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr > /dev/null
-        cmake --build build
-        ctest --test-dir build --output-on-failure
-        sudo cmake --install build' < /dev/null
+        for d in winlike-style winlike-taskbar; do
+            cd "../$d"
+            cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr > /dev/null
+            cmake --build build
+            ctest --test-dir build --output-on-failure
+            sudo cmake --install build
+        done' < /dev/null
     vm_ssh 'bash -s' < "$HERE/../rename-explorer.sh"
     pin
 }

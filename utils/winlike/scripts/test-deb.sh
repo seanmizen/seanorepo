@@ -14,7 +14,7 @@ export DEBIAN_FRONTEND=noninteractive
 fail() { echo "FAIL: $*" >&2; exit 1; }
 ok() { echo "ok: $*"; }
 install() { apt-get install -y -q --no-install-recommends "$@" > /tmp/apt.log 2>&1 || { tail -30 /tmp/apt.log; fail "apt-get install $*"; }; }
-names=(sexplorer winlike-style winlike-decoration winlike-icons)
+names=(sexplorer winlike-style winlike-taskbar winlike-decoration winlike-icons)
 
 (cd "$DIR" && sha256sum --quiet -c SHA256SUMS) || fail "checksums"
 ok "checksums"
@@ -37,11 +37,11 @@ mkdir -p /usr/share/applications
 echo stray > /usr/share/applications/winlike-explorer.desktop
 
 apt-get update -q > /dev/null
-install "$old/sexplorer.deb" "$old/winlike-style.deb" "$old/winlike-decoration.deb" "$old/winlike-icons.deb"
+install "$old/sexplorer.deb" "$old/winlike-style.deb" "$old/winlike-taskbar.deb" "$old/winlike-decoration.deb" "$old/winlike-icons.deb"
 cmp -s /usr/bin/sexplorer <(echo stray) && fail "the package did not replace the file of cmake --install"
 ok "install over the files of cmake --install"
 
-install "$DIR"/sexplorer_*.deb "$DIR"/winlike-style_*.deb "$DIR"/winlike-decoration_*.deb "$DIR"/winlike-icons_*.deb
+install "$DIR"/sexplorer_*.deb "$DIR"/winlike-style_*.deb "$DIR"/winlike-taskbar_*.deb "$DIR"/winlike-decoration_*.deb "$DIR"/winlike-icons_*.deb
 for n in "${names[@]}"; do
     [ "$(dpkg-query -W -f '${Version}' "$n")" = "$(dpkg-deb -f "$DIR/$n"_*.deb Version)" ] || fail "$n has the wrong version"
     [ ! -e "/usr/share/$n/only-in-old" ] || fail "the upgrade left a file of $n"

@@ -180,6 +180,16 @@ desktop_menu plugin
 for entry in _context _open_terminal _display_settings configure; do desktop_menu "$entry" true; done
 for entry in _add\ panel _lock_screen _logout _run_command _wallpaper 'add widgets' 'configure shortcuts' \
     'manage activities' remove; do desktop_menu "$entry" false; done
+# The menu of the taskbar: the one of KDE, and one section of ours. If our plugin
+# is gone, the plugin of KDE comes back. A different plugin is a choice of the user.
+plugin=org.kde.contextmenu
+! ls /usr/lib/*/qt6/plugins/plasma/containmentactions/winlike.taskbarmenu.so > /dev/null 2>&1 || plugin=winlike.taskbarmenu
+taskbar=(--file plasma-org.kde.plasma.desktop-appletsrc --group ActionPlugins --group 1 --key 'RightButton;NoModifier')
+now="$(kreadconfig6 "${taskbar[@]}")"
+if [ "$now" != "$plugin" ] && [[ "${now:-org.kde.contextmenu}" =~ ^(org\.kde\.contextmenu|winlike\.taskbarmenu)$ ]]; then
+    kwriteconfig6 "${taskbar[@]}" "$plugin"
+    changed "taskbar menu: $plugin"
+fi
 # Our style draws the menus. Without it, Breeze stays.
 if ls /usr/lib/*/qt6/plugins/styles/winlike.so > /dev/null 2>&1; then
     setting kdeglobals KDE widgetStyle winlike

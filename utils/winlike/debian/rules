@@ -1,5 +1,5 @@
 #!/usr/bin/make -f
-# One source, two CMake projects. The tests are a part of the build.
+# One source, three CMake projects. The tests are a part of the build.
 export DEB_BUILD_MAINT_OPTIONS = hardening=+all
 export LC_ALL = C.UTF-8
 
@@ -9,19 +9,23 @@ export LC_ALL = C.UTF-8
 override_dh_auto_configure:
 	dh_auto_configure -Dexplorer -Bobj/explorer
 	dh_auto_configure -Dstyle -Bobj/style
+	dh_auto_configure -Dtaskbar -Bobj/taskbar
 
 override_dh_auto_build:
 	dh_auto_build -Dexplorer -Bobj/explorer
 	dh_auto_build -Dstyle -Bobj/style
+	dh_auto_build -Dtaskbar -Bobj/taskbar
 
 CTEST = ctest --output-on-failure $(patsubst parallel=%,-j%,$(filter parallel=%,$(DEB_BUILD_OPTIONS)))
 override_dh_auto_test:
 	$(CTEST) --test-dir obj/explorer
 	$(CTEST) --test-dir obj/style
+	$(CTEST) --test-dir obj/taskbar
 
 override_dh_auto_install:
 	dh_auto_install -Dexplorer -Bobj/explorer --destdir=debian/sexplorer
 	dh_auto_install -Dstyle -Bobj/style --destdir=debian/winlike-style
+	dh_auto_install -Dtaskbar -Bobj/taskbar --destdir=debian/winlike-taskbar
 	python3 icons/make-theme.py debian/winlike-icons/usr/share/icons/winlike
 
 override_dh_auto_clean:

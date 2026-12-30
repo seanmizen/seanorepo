@@ -418,9 +418,23 @@ and Date modified, in this order. The widths are ours.
 - Restore all items and Empty Recycle Bin are in the menu of the empty part.
 - The navigation pane hides the bin by default, as Windows. The menu of the empty
   part of the pane shows it.
-- On the desktop, the bin is a normal link that the user can delete. The entry
-  "Recycle Bin on desktop" makes or deletes it. Its tick comes from a look at the
-  desktop. `setup.sh` makes the link on the first run only.
+- On the desktop, the bin is a normal link that the user can delete. The menu of the
+  taskbar makes or deletes it. `setup.sh` makes the link on the first run only.
+
+## Menu of the taskbar
+
+A right click on the taskbar shows the menu of KDE, complete and in its order. Below
+it is one section of ours. All that we add goes in this section.
+
+| Entry | Effect |
+|---|---|
+| System Monitor | Starts the program for processes. The entry has the name of that program |
+| Show Desktop | Hides all windows, or shows them again |
+| Recycle Bin on Desktop | Makes the link, or deletes each link to the bin. The tick comes from a look at the desktop |
+
+An entry does not show if its program is not installed. The settings of the taskbar are
+in the entry of KDE, "Show Panel Configuration". The plugin in `taskbar/` loads the
+plugin of KDE and gives it each call, so a new entry of KDE shows too.
 
 ## Copies and conflicts
 
