@@ -594,6 +594,10 @@ What makes the difference:
   for each file, also for each file that a search of names only passes.
 - `ripgrep` was not the slow part: 640 ms of processor time. It has the lowest
   priority now, and half of the processors, for a slow disk or a small computer.
+- A thread reads the output of `ripgrep`, makes the lines and looks up their files.
+  The main thread gets complete lines, at most 500 at a time. If it is busy, the
+  search waits. A stop does not wait for the thread, so a disk that never answers
+  does not matter. No line of an old search shows in a new one.
 
 ## The eight views
 

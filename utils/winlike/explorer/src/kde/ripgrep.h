@@ -1,8 +1,8 @@
-// The text in the files of a folder, from the program ripgrep.
+// The text in the files of a folder, from the program ripgrep. A thread reads its
+// output and looks up the files. This object only gives the complete lines.
 #pragma once
 #include "files.h"
-#include <QHash>
-#include <QSet>
+#include <memory>
 class QProcess;
 
 class Ripgrep : public Task
@@ -13,20 +13,16 @@ public:
     ~Ripgrep() override;
     static QString program(); // empty: not installed
     static const QStringList &systemFolders();
+    static constexpr int MostReady = 500; // lines that wait for the main thread. With more, the search waits
 
 protected:
     void stop() override;
 
 private:
-    void read();
-    void take(const QByteArray &json, QList<TextMatch> *out);
-    bool isHidden(const QString &path);
-    TextQuery m_query;
-    int m_count = 0;
-    FileInfo m_file;
-    bool m_fileIsHidden = false;
+    struct Link;
+    void take(); // the lines that are ready
+    void endIfDone();
+    bool m_allRead = false; // the thread gave all
     QProcess *m_rg;
-    QByteArray m_part; // of a line that did not end yet
-    bool m_skip = false; // until the end of that line
-    QHash<QString, QSet<QString>> m_hidden; // by folder
+    std::shared_ptr<Link> m_link;
 };
