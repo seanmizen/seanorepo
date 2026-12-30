@@ -1476,7 +1476,7 @@ private Q_SLOTS:
         QStringList all;
         for (int r = 0; r < d->list()->count(); ++r)
             all << d->list()->item(r)->text();
-        QCOMPARE(all, QStringList({"Name", "Date modified", "Type", "Size", "Attributes", "Date accessed", "Date created", "File extension", "Folder", "Folder path", "Link target", "Owner"}));
+        QCOMPARE(all, QStringList({"Name", "Date modified", "Type", "Size", "Attributes", "Date accessed", "Date created", "File extension", "Folder", "Folder path", "Group", "Link target", "Owner", "Permissions"}));
         auto state = [&] {
             QString s;
             for (const char *b : {"Move Up", "Move Down", "Show", "Hide"})
@@ -1489,10 +1489,10 @@ private Q_SLOTS:
         shot(d, "columns-dialog");
         d->button("Hide")->click();
         QCOMPARE(state(), QString("1110 144"));
-        d->list()->setCurrentRow(11); // Owner
-        QCOMPARE(state(), QString("1010 120"));
+        d->list()->setCurrentRow(12); // Owner
+        QCOMPARE(state(), QString("1110 120"));
         d->button("Show")->click();
-        for (int i = 0; i < 10; ++i)
+        for (int i = 0; i < 11; ++i)
             d->button("Move Up")->click();
         d->width()->selectAll();
         QTest::keyClicks(d->width(), "99");

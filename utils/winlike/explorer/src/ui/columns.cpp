@@ -10,6 +10,7 @@
 namespace {
 struct Known { int column; const char *id, *name; int width; };
 // First the standard order of Windows, then the alphabet, as in its dialog.
+// Windows does not have Group and Permissions.
 const Known All[] = {
     {FileTable::Name, "name", "Name", 273},
     {FileTable::Modified, "modified", "Date modified", 144},
@@ -21,8 +22,10 @@ const Known All[] = {
     {FileTable::Extension, "extension", "File extension", 100},
     {FileTable::Folder, "folder", "Folder", 120},
     {FileTable::FolderPath, "folderPath", "Folder path", 240},
+    {FileTable::Group, "group", "Group", 120},
     {FileTable::LinkTarget, "linkTarget", "Link target", 240},
     {FileTable::Owner, "owner", "Owner", 120},
+    {FileTable::Permissions, "permissions", "Permissions", 100},
     {FileTable::TotalSize, "totalSize", "Total Size", 128},
     {FileTable::FreeSpace, "freeSpace", "Free Space", 128},
     {FileTable::Original, "original", "Original Location", 240},

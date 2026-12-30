@@ -380,6 +380,8 @@ void MemoryFiles::describe(FileInfo &file) const
     disk("describe");
     file.type = file.folder ? QStringLiteral("File folder") : file.name.section(u'.', -1).toUpper() + QStringLiteral(" File");
     file.owner = QStringLiteral("Ann");
+    file.group = QStringLiteral("staff");
+    file.permissions = file.folder ? QStringLiteral("drwxr-xr-x") : QStringLiteral("-rw-r--r--");
     file.linkTo = file.link ? toText(file.target) : QString();
     file.attributes = file.hidden ? QStringLiteral("H") : QString();
 }

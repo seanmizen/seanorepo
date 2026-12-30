@@ -1,6 +1,7 @@
 // The rules of task.h, on the implementation for Linux.
 #include "kdefiles.h"
 #include <KIO/PreviewJob>
+#include <QProcess>
 #include <QElapsedTimer>
 #include <QStandardPaths>
 #include <QApplication>
@@ -18,6 +19,7 @@
 #include <QLabel>
 #include <QTest>
 #include <QWidget>
+#include <sys/stat.h>
 
 class TestKde : public QObject
 {
@@ -216,6 +218,37 @@ private Q_SLOTS:
         QVERIFY(!bad[0][1].toString().isEmpty());
     }
     // Each file has its own text, so the test sees which file is where.
+    // The program "ls" is the reference.
+    void permissionsAsInLs()
+    {
+        QTemporaryDir dir;
+        const QString top = dir.path();
+        QVERIFY(QDir(top).mkdir("folder"));
+        for (const auto &[name, mode] : {std::pair{"plain", 0644}, {"program", 0755}, {"secret", 0600}, {"none", 0000}, {"special", 04750}}) {
+            QFile f(top + '/' + name);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            QCOMPARE(::chmod(QFile::encodeName(f.fileName()).constData(), mode), 0);
+        }
+        QObject owner;
+        QList<FileInfo> all;
+        QEventLoop loop;
+        Task *t = m_files->list(QUrl::fromLocalFile(top), false, &owner);
+        connect(t, &Task::found, this, [&](const QList<FileInfo> &f) { all += f; });
+        connect(t, &Task::done, &loop, &QEventLoop::quit);
+        loop.exec();
+        QCOMPARE(all.size(), 6);
+        for (FileInfo &f : all) {
+            m_files->describe(f);
+            QProcess ls;
+            ls.start("ls", {"-ld", f.url.toLocalFile()});
+            QVERIFY(ls.waitForFinished());
+            const QStringList parts = QString::fromLocal8Bit(ls.readAllStandardOutput()).split(' ', Qt::SkipEmptyParts);
+            QCOMPARE(f.permissions, parts.value(0));
+            QCOMPARE(f.owner, parts.value(2));
+            QCOMPARE(f.group, parts.value(3));
+        }
+    }
+
     void transfersAndUndo()
     {
         const QString top = m_home.path() + "/transfer", to = top + "/to";

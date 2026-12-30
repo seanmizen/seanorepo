@@ -41,7 +41,8 @@ struct FileInfo {
     QString type; // "PNG image"
     QIcon icon;
     QString attributes; // the letters of Windows: R read-only, H hidden, D folder, L link
-    QString owner;
+    QString owner, group;
+    QString permissions; // as "ls -l" shows them: "-rwxr-xr-x". Empty if the place does not give them
     QString linkTo; // the place of a link, as text
     // For the implementation that made this value. The user interface keeps it
     // and gives it back, and never reads it.
