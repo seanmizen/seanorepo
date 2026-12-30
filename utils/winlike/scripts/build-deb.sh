@@ -26,7 +26,7 @@ OUT="$(cd "$OUT" && pwd)"
 # A copy, because the build writes beside its source, and changes the version.
 WORK="$(mktemp -d)"
 trap 'rm -rf -- "$WORK"' EXIT
-tar -C "$ROOT" --exclude='build*' --exclude=docs --exclude=measure -cf - debian decoration explorer icons style taskbar | (mkdir "$WORK/winlike" && tar -C "$WORK/winlike" -xf -)
+tar -C "$ROOT" --exclude='build*' --exclude=docs --exclude=measure -cf - debian decoration explorer icons scripts/picture-check.py style taskbar | (mkdir "$WORK/winlike" && tar -C "$WORK/winlike" -xf -)
 
 git_() { git -C "$ROOT" -c safe.directory='*' "$@"; }
 if commit="$(git_ rev-parse --short=8 HEAD 2> /dev/null)"; then

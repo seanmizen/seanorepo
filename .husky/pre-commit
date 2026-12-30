@@ -1,3 +1,5 @@
 # Block home details (Wi-Fi names, MAC addresses, precise coordinates) in
 # the staged lines. See scripts/privacy-check.sh.
 bash scripts/privacy-check.sh
+# Block pictures of Microsoft. See utils/winlike/scripts/picture-check.py.
+python3 utils/winlike/scripts/picture-check.py

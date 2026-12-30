@@ -51,8 +51,17 @@ ok "upgrade"
 [ -z "$(find /usr/share/icons/winlike -xtype l)" ] || fail "winlike-icons has a link to nothing"
 ok "links of winlike-icons"
 # KDE would take the page of music for the speaker, if the theme did not have this link.
-[ -L /usr/share/icons/winlike/status/22/audio-volume-muted.svg ] || fail "winlike-icons hides the speaker of Breeze"
+[ -n "$(find /usr/share/icons/winlike -lname '*/breeze/status/22/audio-volume-muted.svg')" ] || fail "winlike-icons hides the speaker of Breeze"
 ok "icons of Breeze with a name like one of ours"
+
+python3 "$HERE/picture-check.py" /usr/share/icons/winlike && python3 "$HERE/picture-check.py" /usr/share/winlike/icons || fail "a package has a picture that is not ours"
+ok "no pictures of Microsoft"
+sets="$(HOME="$(mktemp -d)" winlike-icons list 2>&1)" || true
+case "$sets" in
+    *kde*windows*winlike*) ok "winlike-icons list" ;;
+    *kreadconfig6*) ok "winlike-icons tells that kreadconfig6 is missing" ;;
+    *) fail "winlike-icons list: $sets" ;;
+esac
 
 HOME="$(mktemp -d)" bash "$HERE/rename-explorer.sh"
 [ ! -e /usr/bin/winlike-explorer ] || fail "rename-explorer.sh left the old program"

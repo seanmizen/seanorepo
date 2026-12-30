@@ -117,6 +117,12 @@ Context Menu.
 
 Firefox, GTK and Flatpak programs do not use this style.
 
+## Icons
+
+`icons/` has the icon sets: the icons of KDE, our own, and those of a Windows that you
+have. `winlike-icons use NAME` changes them at once. `setup.sh` keeps your choice.
+[icons/README.md](icons/README.md) tells how to get the Windows set, and how to add a set.
+
 ## Title bars
 
 `decoration/` contains our title bar theme for KWin, dark and light. `setup.sh`
@@ -141,7 +147,7 @@ but only for the GTK theme Breeze, and it makes them square.
 | `winlike-style` | the menu style |
 | `winlike-taskbar` | one more section in the right-click menu of the taskbar |
 | `winlike-decoration` | the title bars, dark and light |
-| `winlike-icons` | folders, files and disks, from the list `icons/list.toml`. Breeze gives all other icons |
+| `winlike-icons` | our icon set, and the command `winlike-icons` that changes the set |
 
 There are two ways to get them.
 

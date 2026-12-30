@@ -194,9 +194,16 @@ fi
 if ls /usr/lib/*/qt6/plugins/styles/winlike.so > /dev/null 2>&1; then
     setting kdeglobals KDE widgetStyle winlike
 fi
-# Icons, from icons/list.toml. Breeze gives all the rest.
-while read -r line; do changed "$line"; done < <(python3 "$HERE/../icons/make-theme.py" "${XDG_DATA_HOME:-$HOME/.local/share}/icons/winlike")
-setting kdeglobals Icons Theme winlike
+# Icons. This makes the themes of all sets that have pictures. It selects our own set
+# only if nobody made a choice before, so your choice stays: icons/winlike-icons use NAME
+ICONS="$(realpath "$HERE/../icons/winlike-icons")"
+made="$("$ICONS" build && "$ICONS" use winlike --once)" || die "cannot make the icon themes"
+while read -r line; do [ -z "$line" ] || changed "$line"; done <<< "$made"
+if [ "$(command -v winlike-icons)" != /usr/bin/winlike-icons ] && [ "$(readlink "$HOME/.local/bin/winlike-icons")" != "$ICONS" ]; then
+    mkdir -p "$HOME/.local/bin"
+    ln -sfn "$ICONS" "$HOME/.local/bin/winlike-icons"
+    changed "the command winlike-icons in ~/.local/bin"
+fi
 # Title bars. The theme is two sets of pictures, one dark and one light. KWin
 # cannot change the set when the colours change, so this takes the set for the
 # present colour scheme. Run the script again after a change of the scheme.

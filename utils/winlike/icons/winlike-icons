@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""winlike-icons: lists the icon sets, shows the present one, and changes to another.
+
+Where: on the winlike desktop, as your normal user. It never needs root.
+Usage: winlike-icons list               the sets, with * at the present one
+       winlike-icons current            the name of the present set
+       winlike-icons use NAME           changes the icons of the desktop now
+       winlike-icons use NAME --once    the same, but only if nobody made a choice before
+       winlike-icons build [NAME]       makes the themes again, after a change of a list or a picture
+
+README.md, in the folder of this program, tells how to add a set.
+"""
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True  # this folder can belong to root, or be a git checkout
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import theme  # noqa: E402
+
+GROUPS_OF_KDE = 6  # desktop, toolbar, main toolbar, small, panel, dialog
+STATE = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "winlike"
+SETTING = ["--file", "kdeglobals", "--group", "Icons", "--key", "Theme"]
+
+
+def current_theme() -> str:
+    read = subprocess.run(["kreadconfig6", *SETTING, "--default", "breeze"], capture_output=True, text=True, check=True)
+    return read.stdout.strip()
+
+
+def chosen_before() -> bool:
+    """KDE removes the setting if a user takes its default, Breeze. So a file tells that there was a choice."""
+    if (STATE / "icons-chosen").exists():
+        return True
+    alone = os.environ | {"XDG_CONFIG_DIRS": "/nonexistent"}  # not the defaults of the desktop
+    own = subprocess.run(["kreadconfig6", *SETTING], capture_output=True, text=True, check=True, env=alone)
+    return bool(own.stdout.strip())
+
+
+def remember_choice() -> None:
+    STATE.mkdir(parents=True, exist_ok=True)
+    (STATE / "icons-chosen").touch()
+
+
+def current() -> str:
+    now = current_theme()
+    return next((s.name for s in theme.all_sets() if s.theme == now), now)
+
+
+def build(icons: theme.IconSet) -> int:
+    """Makes the theme, and first the themes below it."""
+    changed = 0
+    for s in reversed(icons.chain):
+        if not s.groups:  # a theme that a package installed
+            if theme.installed(s.theme) is None:
+                raise theme.SetError(f"set {s.name}: install the icon theme '{s.theme}' first")
+            continue
+        if not s.ready:
+            raise theme.SetError(f"set {s.name} has no pictures yet. {s.entries['set'].get('pictures', 'Put them in its folder pictures/')}")
+        dest = theme.DATA / "icons" / s.theme
+        n = theme.build(s, dest)
+        if n:
+            print(f"icon theme {s.theme}: {n} files changed in {dest}")
+        changed += n
+    return changed
+
+
+def tell_programs() -> None:
+    """The signal of KDE for new icons. plasma-changeicons sends none if the name of the theme is the same."""
+    if shutil.which("dbus-send"):
+        for group in range(GROUPS_OF_KDE):
+            signal = ["dbus-send", "--session", "--type=signal", "/KIconLoader", "org.kde.KIconLoader.iconChanged", f"int32:{group}"]
+            subprocess.run(signal, capture_output=True)
+
+
+def use(icons: theme.IconSet) -> None:
+    changed = build(icons)
+    if current_theme() == icons.theme:
+        if changed:
+            tell_programs()
+        print(f"The icons are: {icons.title}")
+        return
+    # The program of Plasma tells all open programs. It needs the desktop.
+    for program in Path("/usr/lib").glob("*/libexec/plasma-changeicons"):
+        subprocess.run([str(program), icons.theme], capture_output=True)
+    if current_theme() == icons.theme:
+        print(f"The icons are now: {icons.title}")
+        return
+    subprocess.run(["kwriteconfig6", *SETTING, icons.theme], check=True)
+    print(f"The icons are now: {icons.title}. There is no desktop here to tell, so log in again to see them")
+
+
+def show_list() -> None:
+    now = current_theme()
+    for s in theme.all_sets():
+        note = "" if s.ready else "   (no pictures yet)"
+        print(f"{'*' if s.theme == now else ' '} {s.name:<10} {s.title}{note}")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(prog="winlike-icons", description="Changes the icons of the winlike desktop.")
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("list", help="show the sets, with * at the present one")
+    commands.add_parser("current", help="show the name of the present set")
+    use_ = commands.add_parser("use", help="change to a set now")
+    use_.add_argument("name")
+    use_.add_argument("--once", action="store_true", help="do nothing if there was a choice before")
+    build_ = commands.add_parser("build", help="make the themes again")
+    build_.add_argument("name", nargs="?", help="only this set (default: all with pictures)")
+    build_.add_argument("--to", type=Path, help="write the theme of this one set into a folder, for a package")
+    options = parser.parse_args()
+    if options.command == "list":
+        show_list()
+    elif options.command == "current":
+        print(current())
+    elif options.command == "use":
+        if not (options.once and chosen_before()):
+            use(theme.find(options.name))
+        remember_choice()
+    elif options.to:
+        if not options.name:
+            parser.error("--to needs the name of a set")
+        theme.build(theme.find(options.name), options.to)
+    else:
+        sets = [theme.find(options.name)] if options.name else [s for s in theme.all_sets() if s.groups and s.ready]
+        if sum(build(s) for s in sets):
+            tell_programs()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except theme.SetError as e:
+        sys.exit(f"winlike-icons: {e}")
+    except FileNotFoundError as e:
+        if "/" in str(e.filename):
+            raise  # not a program
+        sys.exit(f"winlike-icons: this computer does not have {e.filename}")
