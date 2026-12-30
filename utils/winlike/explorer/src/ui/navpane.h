@@ -44,6 +44,9 @@ public:
     QRect rowRect(int i) const;
     QRect arrowRect(int i) const;
     int currentRow() const;
+    // Not measured. Microsoft gives no number. Firefox takes this one as the usual
+    // time of Windows, and the trees of other makers do too.
+    static constexpr int OpenDelay = 1000; // ms
     void expandToCurrent(); // opens the rows above the open folder, and goes to it
     // For the screen reader.
     int rowCount() const { return int(m_rows.size()); }
@@ -53,9 +56,6 @@ public:
     int focusRow() const { return m_rows.isEmpty() ? -1 : qMax(0, currentRow()); } // the open folder can have no row
     void openRow(int row) { go(row); }
     void toggleRow(int row) { toggle(m_rows[row].node); }
-    // Not measured. Microsoft gives no number. Firefox takes this one as the usual
-    // time of Windows, and the trees of other makers do too.
-    static constexpr int OpenDelay = 1000; // ms
     int insertLine() const { return m_insertY; } // -1: none
 
 Q_SIGNALS:

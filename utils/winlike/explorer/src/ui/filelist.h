@@ -162,8 +162,8 @@ protected:
     void changeEvent(QEvent *e) override;
     void scrollContentsBy(int dx, int dy) override;
     void keyPressEvent(QKeyEvent *e) override;
-    void focusInEvent(QFocusEvent *e) override;
     bool viewportEvent(QEvent *e) override;
+    void focusInEvent(QFocusEvent *e) override;
     void timerEvent(QTimerEvent *e) override;
     void selectionChanged(const QItemSelection &on, const QItemSelection &off) override;
     void rowsInserted(const QModelIndex &parent, int first, int last) override;

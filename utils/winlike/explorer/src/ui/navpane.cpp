@@ -305,8 +305,8 @@ void NavPane::load(NavNode *n)
         };
         fill(fill, &m_root);
         layoutRows();
-        reach();
         HeldDrag::of(this)->again(); // the row below a drag can be a different one
+        reach();
     });
 }
 void NavPane::expandToCurrent()
