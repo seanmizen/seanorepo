@@ -299,9 +299,9 @@ const createAccounts = (db: Database) => {
 
     /**
      * The users to remind about `date` (REQ-HABITS-009): a username, no
-     * row for `date` (no entry, and not acknowledged: REQ-HABITS-010), a row
-     * in the 30 days before it, tracking on that day (REQ-HABITS-011), and
-     * no reminder for `date` yet. A user who stopped using the app gets no
+     * row for `date` (each save acknowledges the day: REQ-HABITS-010), a row
+     * in the 30 days before it, a habit, tracking on that day
+     * (REQ-HABITS-011), and no reminder for `date` yet. A user who stopped using the app gets no
      * more reminders.
      */
     toRemind: (date: string, since: string) =>
@@ -312,8 +312,9 @@ const createAccounts = (db: Database) => {
         >(
           `SELECT u.id, u.email, u.send_emails FROM users u
            WHERE u.username IS NOT NULL
-             AND NOT EXISTS (SELECT 1 FROM user_days d WHERE d.user_id = u.id AND d.date = ?)
-             AND EXISTS (SELECT 1 FROM user_days d WHERE d.user_id = u.id AND d.date >= ? AND d.date < ?)
+             AND NOT EXISTS (SELECT 1 FROM acknowledged_days d WHERE d.user_id = u.id AND d.date = ?)
+             AND EXISTS (SELECT 1 FROM acknowledged_days d WHERE d.user_id = u.id AND d.date >= ? AND d.date < ?)
+             AND EXISTS (SELECT 1 FROM user_habits h WHERE h.user_id = u.id AND h.removed_on IS NULL)
              AND NOT EXISTS (SELECT 1 FROM pauses p WHERE p.user_id = u.id
                AND p.start <= ? AND (p.end IS NULL OR p.end > ?))
              AND NOT EXISTS (SELECT 1 FROM notifications n
@@ -405,7 +406,7 @@ const createAccounts = (db: Database) => {
         .query<{ id: number; email: string }, [string, string]>(
           `SELECT u.id, u.email FROM users u
            WHERE u.username IS NOT NULL AND u.review_${period} = 1
-             AND EXISTS (SELECT 1 FROM user_days d WHERE d.user_id = u.id
+             AND EXISTS (SELECT 1 FROM acknowledged_days d WHERE d.user_id = u.id
                AND d.date >= ? AND d.date <= ?)`,
         )
         .all(from, to),

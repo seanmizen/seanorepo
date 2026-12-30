@@ -1,9 +1,12 @@
 import { StrictMode, useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { AddPage } from './AddPage';
 import { getMe, getSettings, type Me, verifyCode } from './api';
 import { CalendarPage } from './CalendarPage';
 import { inPause, type Pause, todayKey } from './day';
+import { EditPage } from './EditPage';
 import { FeedPage } from './FeedPage';
+import { EditHabitPage, NewHabitPage } from './HabitForm';
 import { InboxPage } from './InboxPage';
 import { LogPage } from './LogPage';
 import { PeoplePage } from './PeoplePage';
@@ -20,6 +23,7 @@ import {
 } from './route';
 import { PickName, SignIn } from './SignIn';
 import { useDays } from './useDays';
+import { HabitsContext, useLoadHabits } from './useHabits';
 import './index.css';
 
 const Icon = ({ d }: { d: string }) => (
@@ -64,6 +68,10 @@ const TABS = [
 
 const TITLES: Record<Route['view'], string> = {
   log: 'Log',
+  edit: 'Edit habits',
+  habit: 'Edit habit',
+  add: 'Add a habit',
+  new: 'New habit',
   calendar: 'Calendar',
   feed: 'Feed',
   inbox: 'Inbox',
@@ -104,6 +112,7 @@ const Main = ({
   // screen on a new day.
   const [today, setToday] = useState(todayKey);
   const { days, load, update, saveState, loadError } = useDays();
+  const { habits, refresh, failed } = useLoadHabits();
   const [pauses, setPauses] = useState<Pause[]>([]);
   useEffect(() => {
     getSettings().then(
@@ -139,71 +148,85 @@ const Main = ({
   const onRead = useCallback(() => setUnread(0), [setUnread]);
 
   return (
-    <PausedContext.Provider value={paused}>
-      <div className="app">
-        {loadError && (
-          <div className="banner" role="alert">
-            Could not load the log. Check the connection and open the app again.
-          </div>
-        )}
-        {route.view === 'user' ? (
-          <ProfilePage
-            key={route.username}
-            username={route.username}
-            ask={route.add}
-            onSignedOut={onSignedOut}
-            onSettings={(s) => setPauses(s.pauses)}
-          />
-        ) : route.view === 'people' ? (
-          <PeoplePage
-            me={{ username: me.username, name: me.name || me.username }}
-          />
-        ) : route.view === 'log' ? (
-          <LogPage
-            date={route.date ?? today}
-            days={days}
-            load={load}
-            update={update}
-            saveState={saveState}
-          />
-        ) : route.view === 'calendar' ? (
-          <CalendarPage
-            key={month}
-            month={month}
-            chosen={route.habits}
-            days={days}
-            load={load}
-          />
-        ) : route.view === 'feed' ? (
-          <FeedPage username={me.username} />
-        ) : route.view === 'inbox' ? (
-          <InboxPage onRead={onRead} />
-        ) : (
-          <MissingPage />
-        )}
-        <nav className="tabs">
-          {TABS.map((t) => {
-            const on = route.view === t.view;
-            return (
-              <Link
-                key={t.view}
-                className={on ? 'tab on' : 'tab'}
-                aria-current={on ? 'page' : undefined}
-                href={t.href}
-              >
-                <Icon d={t.icon} />
-                {t.label}
-                {t.view === 'inbox' && unread > 0 && (
-                  <output className="badge" aria-label={`${unread} new`}>
-                    {unread > 9 ? '9+' : unread}
-                  </output>
-                )}
-              </Link>
-            );
-          })}
-        </nav>
-      </div>
-    </PausedContext.Provider>
+    <HabitsContext.Provider value={{ habits: habits ?? [], refresh }}>
+      <PausedContext.Provider value={paused}>
+        <div className="app">
+          {(loadError || failed) && (
+            <div className="banner" role="alert">
+              Could not load the log. Check the connection and open the app
+              again.
+            </div>
+          )}
+          {route.view === 'user' ? (
+            <ProfilePage
+              key={route.username}
+              username={route.username}
+              ask={route.add}
+              onSignedOut={onSignedOut}
+              onSettings={(s) => setPauses(s.pauses)}
+            />
+          ) : route.view === 'people' ? (
+            <PeoplePage
+              me={{ username: me.username, name: me.name || me.username }}
+            />
+          ) : route.view === 'feed' ? (
+            <FeedPage username={me.username} />
+          ) : route.view === 'inbox' ? (
+            <InboxPage onRead={onRead} />
+          ) : route.view === 'missing' ? (
+            <MissingPage />
+          ) : habits === null ? null : route.view === 'edit' ? (
+            <EditPage />
+          ) : route.view === 'habit' ? (
+            <EditHabitPage key={route.slug} slug={route.slug} />
+          ) : route.view === 'add' ? (
+            <AddPage q={route.q} />
+          ) : route.view === 'new' ? (
+            <NewHabitPage name={route.name} />
+          ) : route.view === 'log' ? (
+            <LogPage
+              date={route.date ?? today}
+              days={days}
+              load={load}
+              update={update}
+              saveState={saveState}
+            />
+          ) : (
+            <CalendarPage
+              key={month}
+              month={month}
+              chosen={route.habits}
+              days={days}
+              load={load}
+            />
+          )}
+          <nav className="tabs">
+            {TABS.map((t) => {
+              const on =
+                route.view === t.view ||
+                (t.view === 'log' &&
+                  ['edit', 'habit', 'add', 'new'].includes(route.view));
+              return (
+                <Link
+                  key={t.view}
+                  className={on ? 'tab on' : 'tab'}
+                  aria-current={on ? 'page' : undefined}
+                  href={t.href}
+                >
+                  <Icon d={t.icon} />
+                  {t.label}
+                  {t.view === 'inbox' && unread > 0 && (
+                    <output className="badge" aria-label={`${unread} new`}>
+                      {unread > 9 ? '9+' : unread}
+                    </output>
+                  )}
+                </Link>
+              );
+            })}
+          </nav>
+        </div>
+      </PausedContext.Provider>
+    </HabitsContext.Provider>
   );
 };
 

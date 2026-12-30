@@ -13,16 +13,13 @@ in Safari, then Share → Add to Home Screen. Requirements:
 The page has four tabs:
 
 - **Log**: one day. Each habit is a row that opens. Its square shows the
-  state of the habit for that day. The arrows and the week strip move to
-  other days. A change saves 0.5 s after
-  the last tap.
-- **Calendar**: one month. Green: a gym session or a run, creatine, and
-  both ticks for minoxidil and flossing. Orange: some other entry. Grey: none
-  (REQ-HABITS-004). An unset day and a day with nothing done look the same.
-  A dashed ghost outline: tracking off (REQ-HABITS-011). Guitar and singing
-  do not change green. A rest
-  day for one of gym and run keeps the day green. A day with only a rest entry
-  is purple, and a day with no entry is an outline (REQ-HABITS-016).
+  state of the habit for that day. A habit with one tick has no form: a tap on
+  the row is the tick. The arrows and the week strip move to other days. A
+  change saves 0.5 s after the last tap, and a save that fails goes again.
+  "Edit" opens the edit mode (REQ-HABITS-018).
+- **Calendar**: one month. Green, yellow, purple (rest) or an outline (no
+  entry), by the rule in "The colour of a day". A dashed ghost outline:
+  tracking off (REQ-HABITS-011).
 - **Feed**: you first, then the people that you follow, each with the last
   7 days (today is the big square) and the latest shared day
   (REQ-HABITS-008).
@@ -42,6 +39,10 @@ Each view has a URL (REQ-HABITS-013). `src/route.tsx` reads it:
 | URL | View |
 |---|---|
 | `/log`, `/log/YYYY-MM-DD` | Log: today, or that day. `/` and `/?date=` go here. |
+| `/log/edit` | The edit mode: order, remove, private, and a link to each habit. |
+| `/log/edit/<habit>` | The form of one habit. |
+| `/log/add` | The public habits, with a search (`?q=`), and the removed habits. |
+| `/log/new` | The form for a new habit. `?name=` fills in the name. |
 | `/calendar`, `/calendar/YYYY-MM` | Calendar: this month, or that month. `?habits=gym,creatine` colours the days for only those habits: green when each one is done, yellow for some, purple for a rest day (REQ-HABITS-015). |
 | `/feed`, `/inbox` | Feed, Inbox. |
 | `/users` | People: who you follow, who follows you, and a search by username (REQ-HABITS-014). |
@@ -53,10 +54,64 @@ Another path shows "Not found", with a link to today.
 weeks, the recent shared days, and Follow. `/users/<username>?add` also asks
 "Add X as a friend?" (REQ-HABITS-007). A follow goes one way.
 
-The habits: gym (minutes, muscle groups, and a 1RM attempt in kg for bench,
-squat or deadlift on a day with an attempt, or a rest day), run (km, or a
-rest day), minoxidil (morning, evening), flossing (morning, evening),
-creatine (scoops), and guitar and singing practice (minutes).
+## Habits
+
+A user makes their own habits, or adds one from the public list
+(REQ-HABITS-017). A habit is a list of 1 to 8 fields. The rules are in
+`habits-be/src/habit.ts`, and the page imports that file too.
+
+| Field | Has | Example |
+|---|---|---|
+| `check` | a label | flossing, morning |
+| `number` | a label, a unit, a step for each tap, a daily goal or null | run, 0.5 km for each tap |
+| `choice` | a label, 1 to 20 options | gym: Legs, Push |
+
+- `extra: true` on a field: the user can log it, and it does not make the
+  habit done (a 1RM attempt).
+- `need`: `all` or `any` of the other fields make the habit done.
+- `rest: true`: the user can log a rest day.
+
+```json
+{
+  "fields": [
+    { "id": "time", "label": "Time", "kind": "number", "unit": "min", "step": 15, "goal": null, "extra": false },
+    { "id": "groups", "label": "Focus", "kind": "choice", "options": ["Legs", "Push"], "extra": false }
+  ],
+  "need": "any",
+  "rest": true
+}
+```
+
+An entry is one habit on one day: `{ "rest": false, "values": { "time": 45,
+"groups": ["Legs"] } }`.
+
+### The colour of a day
+
+Each habit has a role (REQ-HABITS-004): `needed`, `either` (one of a set) or
+`bonus`. A day is green when each `needed` habit is done or at rest, one or
+more of the `either` habits is done, and something is done. Gym and run in
+the set `either` give "gym or run". With only `bonus` habits, one is
+sufficient. A habit counts from the day it was added to the day it was
+removed.
+
+### Private, public and removed
+
+- A **private** habit has no effect on what followers see: not its name, not
+  its entries, and not the colour of the day (REQ-HABITS-008).
+- A **public** habit is on the list that each user can add from
+  (REQ-HABITS-019). The user who adds it gets a copy, so a later change by the
+  owner changes no log. The list has the most used first. The counts do not
+  include private use.
+- A **removed** habit keeps its entries (REQ-HABITS-020). Put it back, or
+  delete it for good, at the end of `/log/add`.
+
+### The move from the seven fixed habits
+
+At its first start with this version, habits-be copies the table `user_days`
+into the new tables (`habits-be/src/migrate.ts`, REQ-HABITS-021). It first
+writes a copy of the file, `habits.sqlite.before-custom-habits`, on the same
+volume. The table `user_days` stays as it was. When one day does not have the
+same colour after the move, nothing changes and the backend does not start.
 
 ## Sign-in
 
@@ -70,9 +125,8 @@ and lasts a year from its last use.
 After the first sign-in the user picks a username (3 to 20 characters: a to
 z, 0 to 9 and _).
 
-Followers see training, practice and the colour of each day. Minoxidil,
-flossing and creatine stay private (REQ-HABITS-008). No route gives the
-email of another user.
+Followers see each habit that is not private, and a colour for each day from
+those habits only (REQ-HABITS-008). No route gives the email of another user.
 
 ## The reminder
 
@@ -82,11 +136,11 @@ habits-be finds each user with no entry for yesterday and an entry in the
 30 days before it, and tracking on. Each one gets an inbox item, and an
 email with a link to that day when "Send emails" is on.
 
-The user acknowledges a day (`acknowledged` in the day) with a change to any
-value of it, also back to nothing, or when they dismiss its reminder
+The user acknowledges a day (the table `acknowledged_days`) with a change to
+any habit of it, also back to nothing, or when they dismiss its reminder
 (REQ-HABITS-010). It is like "dirty" on a form. An acknowledged day gets no
-reminder, and has a row even with nothing in it. The flag does not change
-the colour: not done is the same as unset.
+reminder. It does not change the colour: not done is the same as unset. A
+user with no habits gets no reminder.
 
 ## API
 
@@ -101,9 +155,16 @@ All routes start with `/api/habits`. "Session": the cookie from sign-in.
 | `POST /auth/sign-out` | anyone | Ends the session. |
 | `GET /me` | anyone | `{ user, unread }`. `user` is null when signed out. |
 | `PUT /me` | session | `{ username, name }`. |
-| `GET /days?from=&to=` | session | Each day of the user from `from` to `to` (YYYY-MM-DD, both included, at most 400 days) that has an entry: `{ days: [{ date, day }] }`. |
-| `GET /days/:date` | session | One day. A day with no entry gives the empty day. |
-| `PUT /days/:date` | session | Saves the day (the whole object), and sets `acknowledged`. |
+| `GET /mine` | session | `{ habits }`: each habit of the user in order, the removed ones too. |
+| `POST /mine` | session | `{ name, spec, role, private, share }`. Makes a habit. |
+| `PUT /mine` | session | `{ slugs }`: the new order. |
+| `PUT /mine/:slug` | session | Any of the fields of `POST /mine`. |
+| `DELETE /mine/:slug` | session | Removes the habit, and keeps its entries. `?forever=1` deletes a removed habit and its entries. |
+| `POST /mine/:slug/restore` | session | Puts a removed habit back. |
+| `GET /shared?q=` | session | The public habits: `{ id, name, spec, owner, users, yesterday, added }`. |
+| `POST /shared/:id/add` | session | Adds a copy of a public habit. |
+| `GET /log?from=&to=` | session | `{ days: [{ date, acknowledged, entries }] }`, with `entries` by habit slug. YYYY-MM-DD, both included, at most 400 days. |
+| `PUT /log/:date/:slug` | session | Saves one entry, and acknowledges the day. |
 | `GET /users` | username | `{ following, followers }`, each `{ username, name, mutual }`. Never a person with no connection to the user. |
 | `GET /users/:username?from=&to=` | username | The page of a user: counts, follow state, shared days. |
 | `PUT`, `DELETE /users/:username/follow` | username | Follow, stop. |
@@ -116,23 +177,6 @@ All routes start with `/api/habits`. "Session": the cookie from sign-in.
 | `PUT /settings` | session | Any of `{ sendEmails, reviews, tracking, resumeOn }`. `tracking: false` starts a pause today. `resumeOn` is a later date, or null. |
 | `POST /internal/review` | the Docker network | `{ period, date }`. Emails the review of `period` (week, month, year) to each user with it on (REQ-HABITS-012). |
 | `POST /internal/remind` | the Docker network | `{ date }`. Reminds each user who missed the day. A request through the tunnel gets 404 (REQ-HABITS-005). |
-
-A day:
-
-```json
-{
-  "gym": { "minutes": 45, "groups": ["Chest", "Push"], "rest": false },
-  "oneRepMax": { "bench": 100, "squat": null, "deadlift": null },
-  "runKm": 0,
-  "runRest": true,
-  "minoxidil": { "am": true, "pm": false },
-  "floss": { "am": false, "pm": false },
-  "creatineScoops": 1,
-  "guitarMinutes": 20,
-  "singingMinutes": 0,
-  "acknowledged": true
-}
-```
 
 ## Run it
 
@@ -150,17 +194,6 @@ yarn workspace habits test    # the backend tests
 | `LOG_LEVEL` | `info` | `error`, `warn`, `info` or `debug`. |
 | `SMTP_PASS`, `SMTP_USER`, `SMTP_HOST`, `SMTP_PORT` | unset, unset, `smtp.gmail.com`, `587` | The email sender, as in `apps/cron`. Production does not start without it. |
 | `HABITS_SITE_URL` | `https://habits.seanmizen.com` | The start of each link in an email. |
-| `HABITS_OWNER_EMAIL` | unset | The first sign-in of this address gets the log from before the accounts. |
 | `HABITS_DEV_CODES` | `0` | `1`: `POST /auth/code` gives the code in the answer, and sends no email. Local only. Refused with `NODE_ENV=production`. |
 
-In prod, the `SMTP_*` values and `HABITS_OWNER_EMAIL` come from
-`/etc/seanorepo/habits.env`. The debbie README, "Server secrets", has the row.
-
-## After the release
-
-1. The release applies `infra/cloudflare`, and deletes the Access
-   application of habits.seanmizen.com.
-2. On the tunnel machine, write `/etc/seanorepo/habits.env` with
-   `HABITS_OWNER_EMAIL=<your address>` and the four `SMTP_*` values. Then run `deploy.sh --force`.
-3. Open habits.seanmizen.com, and sign in with that address. The log from
-   before the accounts moves to your account.
+In prod, the `SMTP_*` values come from `/etc/seanorepo/habits.env`. The debbie README, "Server secrets", has the row.

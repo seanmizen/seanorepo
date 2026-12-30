@@ -1,6 +1,7 @@
 /**
- * One day of the log, and its check. The frontend has the same type in
- * apps/habits/src/day.ts.
+ * The log from before REQ-HABITS-017: one JSON object for each day, with
+ * seven fixed habits. Only the move to the new tables (migrate.ts) and its
+ * test use this file.
  */
 
 const GROUPS = ['Chest', 'Core', 'Push', 'Pull', 'Legs', 'CrossFit'] as const;
@@ -44,15 +45,6 @@ const emptyDay = (): Day => ({
   singingMinutes: 0,
   acknowledged: false,
 });
-
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
-
-/** True for a real calendar date in the form YYYY-MM-DD. */
-const isDate = (s: unknown): s is string => {
-  if (typeof s !== 'string' || !DATE.test(s)) return false;
-  const d = new Date(`${s}T00:00:00Z`);
-  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
-};
 
 const isObj = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -145,29 +137,5 @@ const dayStatus = (d: Day): DayStatus => {
   return all ? 'full' : 'partial';
 };
 
-/**
- * The part of a day that followers can see (REQ-HABITS-008): training,
- * practice and the colour. Minoxidil, flossing and creatine stay private.
- */
-type SharedDay = {
-  gym: Day['gym'];
-  oneRepMax: Day['oneRepMax'];
-  runKm: number;
-  runRest: boolean;
-  guitarMinutes: number;
-  singingMinutes: number;
-  status: DayStatus;
-};
-
-const sharedDay = (d: Day): SharedDay => ({
-  gym: d.gym,
-  oneRepMax: d.oneRepMax,
-  runKm: d.runKm,
-  runRest: d.runRest,
-  guitarMinutes: d.guitarMinutes,
-  singingMinutes: d.singingMinutes,
-  status: dayStatus(d),
-});
-
-export { dayStatus, emptyDay, GROUPS, isDate, LIFTS, parseDay, sharedDay };
-export type { Day, DayStatus, Group, Lift, SharedDay, Ticks };
+export { dayStatus as legacyStatus, emptyDay, parseDay };
+export type { Day };

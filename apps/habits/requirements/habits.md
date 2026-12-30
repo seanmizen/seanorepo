@@ -57,15 +57,16 @@ read and change only their own log, and followers see only a part of it.
 - **Origin:** #1500
 - **Type:** functional
 - **Priority:** P2
-- **Statement:** The calendar shall colour each past day green when the day
-  has a gym session or a run, creatine, and both ticks for minoxidil and
-  flossing, yellow when the day has some other entry, and show an outline
-  when the day has no entry. REQ-HABITS-016 is the rule for a rest day.
+- **Statement:** The calendar shall colour each past day green when each
+  needed habit is done or at rest, one or more of the habits in the set
+  "one of" is done, and something is done, yellow when the day has some other
+  entry, and show an outline when the day has no entry. REQ-HABITS-016 is the
+  rule for a rest day.
 - **Rationale:** Sean wants to see gaps at a glance. He trains each day, gym
-  or run. One rest day keeps a day green. A rest day for both does
-  not. Guitar and singing practice are entries, and they do not change
-  green.
-- **Verification:** Inspection — `apps/habits/src/day.ts` (`dayStatus`)
+  or run, so these two are a set. A bonus habit (guitar, singing) does not
+  change green. A habit counts from the day it was added to the day it was
+  removed, so a new habit does not make old days yellow.
+- **Verification:** Test — `apps/habits/src/route.test.ts`
 - **Relations:** none
 
 ## REQ-HABITS-005 — Only the cron job can start the reminder
@@ -113,17 +114,18 @@ read and change only their own log, and followers see only a part of it.
 - **Verification:** Inspection — `apps/habits/src/ProfilePage.tsx`
 - **Relations:** none
 
-## REQ-HABITS-008 — Followers see only training, practice and the colour
+## REQ-HABITS-008 — A private habit has no effect on what followers see
 
 - **Status:** active
-- **Source:** claude
+- **Source:** sean
 - **Origin:** #1526
 - **Type:** constraint
 - **Priority:** P1
-- **Statement:** The feed and the user page shall give only gym, run, 1RM,
-  guitar, singing and the colour of each day, and never the email address.
-- **Rationale:** Minoxidil, flossing and creatine are personal care, not
-  something to share with friends. Sean can change this choice.
+- **Statement:** The feed and the user page shall give only the habits that
+  are not private, and a colour for each day from those habits only, and
+  never the email address.
+- **Rationale:** Sean wants to choose what followers see. A colour from all
+  the habits shows that a private one was logged.
 - **Verification:** Test — `apps/habits/habits-be/src/habits.test.ts`
 - **Relations:** none
 
@@ -252,4 +254,81 @@ read and change only their own log, and followers see only a part of it.
   colours.
 - **Verification:** Test — `apps/habits/src/route.test.ts`,
   `apps/habits/habits-be/src/habits.test.ts`
+- **Relations:** none
+
+## REQ-HABITS-017 — Each user has their own habits
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1537
+- **Type:** functional
+- **Priority:** P1
+- **Statement:** The habits backend shall keep the habits of each user as
+  data: a name, a list of ticks, numbers and choices, and a role in the
+  colour of the day.
+- **Rationale:** Sean wants users to define arbitrary habits. The seven
+  habits from before this rule are all possible with these three kinds. The
+  page and the backend use one file for the rules.
+- **Verification:** Test — `apps/habits/habits-be/src/habits.test.ts`
+- **Relations:** none
+
+## REQ-HABITS-018 — The log has an edit mode, and the form has a live preview
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1537
+- **Type:** functional
+- **Priority:** P1
+- **Statement:** The log shall have an edit mode to add, change, order and
+  remove habits and make each one private, with a form that shows the habit
+  as its row in the log.
+- **Rationale:** Sean wants the form to be really good. A user sees what they
+  make before they save it. The first question is what to log, and the name
+  gives a first guess.
+- **Verification:** Inspection — `apps/habits/src/EditPage.tsx`,
+  `apps/habits/src/HabitForm.tsx`
+- **Relations:** none
+
+## REQ-HABITS-019 — The public list has the most used habits first
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1537
+- **Type:** functional
+- **Priority:** P2
+- **Statement:** The habits backend shall give each user the public habits,
+  the most used first, with a search by habit name and username, the username
+  of the owner, and the number of people who use each one and logged it
+  yesterday, without private use.
+- **Rationale:** Gym, Running and Flossing are the only ones at the start. A
+  small count with private use in it can show who has the habit. A user who
+  adds a habit gets a copy, so nobody can change the log of another user.
+- **Verification:** Test — `apps/habits/habits-be/src/habits.test.ts`
+- **Relations:** none
+
+## REQ-HABITS-020 — A removed habit keeps its entries
+
+- **Status:** active
+- **Source:** claude
+- **Origin:** #1537
+- **Type:** functional
+- **Priority:** P1
+- **Statement:** The habits backend shall keep the entries of a removed habit
+  until the user deletes it for good, and give them back with the habit.
+- **Rationale:** One wrong tap must not delete months of a log.
+- **Verification:** Test — `apps/habits/habits-be/src/habits.test.ts`
+- **Relations:** none
+
+## REQ-HABITS-021 — The move to the new tables loses nothing
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1537
+- **Type:** constraint
+- **Priority:** P1
+- **Statement:** The move of the old log shall give each day the same values
+  and the same colour, keep the old table, write a copy of the file first,
+  and change nothing when one day fails.
+- **Rationale:** Sean has live data in the old table.
+- **Verification:** Test — `apps/habits/habits-be/src/migrate.test.ts`
 - **Relations:** none

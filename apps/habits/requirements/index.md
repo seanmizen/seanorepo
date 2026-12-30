@@ -12,7 +12,7 @@
 | [`REQ-HABITS-005`](habits.md#req-habits-005--only-the-cron-job-can-start-the-reminder) | Only the cron job can start the reminder | active | functional | P2 | sean |
 | [`REQ-HABITS-006`](habits.md#req-habits-006--sign-in-with-an-emailed-code-and-no-password) | Sign-in with an emailed code, and no password | active | functional | P1 | sean |
 | [`REQ-HABITS-007`](habits.md#req-habits-007--a-shared-link-offers-a-follow) | A shared link offers a follow | active | functional | P2 | sean |
-| [`REQ-HABITS-008`](habits.md#req-habits-008--followers-see-only-training-practice-and-the-colour) | Followers see only training, practice and the colour | active | constraint | P1 | claude |
+| [`REQ-HABITS-008`](habits.md#req-habits-008--a-private-habit-has-no-effect-on-what-followers-see) | A private habit has no effect on what followers see | active | constraint | P1 | sean |
 | [`REQ-HABITS-009`](habits.md#req-habits-009--a-missed-day-gives-an-inbox-item-and-an-email) | A missed day gives an inbox item and an email | active | functional | P2 | sean |
 | [`REQ-HABITS-010`](habits.md#req-habits-010--a-touched-day-gets-no-reminder) | A touched day gets no reminder | active | functional | P2 | sean |
 | [`REQ-HABITS-011`](habits.md#req-habits-011--send-emails-and-stop-tracking-are-separate-settings) | Send emails and stop tracking are separate settings | active | functional | P2 | sean |
@@ -21,6 +21,11 @@
 | [`REQ-HABITS-014`](habits.md#req-habits-014--the-people-page-shows-only-the-users-own-connections) | The people page shows only the user's own connections | active | constraint | P1 | claude |
 | [`REQ-HABITS-015`](habits.md#req-habits-015--the-calendar-can-show-only-the-chosen-habits) | The calendar can show only the chosen habits | active | functional | P2 | sean |
 | [`REQ-HABITS-016`](habits.md#req-habits-016--a-rest-day-and-an-empty-day-look-different) | A rest day and an empty day look different | active | functional | P2 | sean |
+| [`REQ-HABITS-017`](habits.md#req-habits-017--each-user-has-their-own-habits) | Each user has their own habits | active | functional | P1 | sean |
+| [`REQ-HABITS-018`](habits.md#req-habits-018--the-log-has-an-edit-mode-and-the-form-has-a-live-preview) | The log has an edit mode, and the form has a live preview | active | functional | P1 | sean |
+| [`REQ-HABITS-019`](habits.md#req-habits-019--the-public-list-has-the-most-used-habits-first) | The public list has the most used habits first | active | functional | P2 | sean |
+| [`REQ-HABITS-020`](habits.md#req-habits-020--a-removed-habit-keeps-its-entries) | A removed habit keeps its entries | active | functional | P1 | claude |
+| [`REQ-HABITS-021`](habits.md#req-habits-021--the-move-to-the-new-tables-loses-nothing) | The move to the new tables loses nothing | active | constraint | P1 | sean |
 
 ## Dependency graph
 

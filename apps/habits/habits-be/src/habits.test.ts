@@ -1,23 +1,24 @@
 import { describe, expect, test } from 'bun:test';
 import { createAccounts } from './accounts';
-import { buildApp, londonDate } from './app';
-import { dayStatus, emptyDay, isDate, parseDay, sharedDay } from './day';
-import { createDayStore, openDatabase } from './db';
+import { buildApp } from './app';
+import { isDate, londonDate, shiftDate } from './dates';
+import { openDatabase } from './db';
+import { type Entry, emptyEntry, type Spec } from './habit';
 import { offMailer } from './mail';
 import { periodOf, summarise } from './review';
+import { createStore, type UserHabit } from './store';
 
-const setup = (opts: { ownerEmail?: string } = {}) => {
+const setup = () => {
   const db = openDatabase(':memory:');
-  const days = createDayStore(db);
+  const store = createStore(db);
   const accounts = createAccounts(db);
   const mailer = offMailer();
   const app = buildApp({
-    days,
+    store,
     accounts,
     mailer,
     siteUrl: 'https://habits.test',
     logLevel: false,
-    ...opts,
   });
 
   /** Sign in by email code. Gives the Cookie header of the session. */
@@ -46,85 +47,61 @@ const setup = (opts: { ownerEmail?: string } = {}) => {
     return cookie;
   };
 
-  return { db, days, accounts, mailer, app, signIn };
+  type Method = 'GET' | 'PUT' | 'POST' | 'DELETE';
+  const call = async (
+    cookie: string,
+    method: Method,
+    path: string,
+    payload?: object,
+  ) => {
+    const res = await app.inject({
+      method,
+      url: `/api/habits${path}`,
+      headers: { cookie },
+      payload,
+    });
+    return { status: res.statusCode, json: res.json() };
+  };
+
+  /** Adds a public habit by its name. */
+  const add = async (cookie: string, name: string) => {
+    const list = await call(cookie, 'GET', '/shared');
+    const { id } = list.json.habits.find(
+      (h: { name: string }) => h.name === name,
+    );
+    return (await call(cookie, 'POST', `/shared/${id}/add`)).json.habit;
+  };
+
+  /** Logs a gym session. Adds the habit first when it is necessary. */
+  const logGym = async (
+    cookie: string,
+    date: string,
+    entry: Entry = session(),
+  ) => {
+    await add(cookie, 'Gym');
+    return call(cookie, 'PUT', `/log/${date}/gym`, entry);
+  };
+
+  return { db, store, accounts, mailer, app, signIn, call, add, logGym };
 };
 
-const sample = () => ({
-  ...emptyDay(),
-  gym: { minutes: 45, groups: ['Push', 'Chest'] },
-  oneRepMax: { bench: 100, squat: null, deadlift: null },
-  minoxidil: { am: true, pm: false },
+const session = (): Entry => ({
+  rest: false,
+  values: { time: 45, groups: ['Push', 'Chest'] },
 });
 
-describe('day', () => {
-  test('isDate takes only real dates', () => {
-    expect(isDate('2026-12-30')).toBe(true);
-    expect(isDate('2026-02-30')).toBe(false);
-    expect(isDate('2026-1-3')).toBe(false);
-  });
-
-  test('parseDay sorts the groups and refuses bad values', () => {
-    expect(parseDay(sample())?.gym.groups).toEqual(['Chest', 'Push']);
-    expect(parseDay({ ...sample(), runKm: -1 })).toBeNull();
-    expect(parseDay({ ...sample(), creatineScoops: 1.5 })).toBeNull();
-    expect(
-      parseDay({ ...sample(), gym: { minutes: 10, groups: ['Arms'] } }),
-    ).toBeNull();
-    expect(parseDay({ ...sample(), runRest: 'yes' })).toBeNull();
-    expect(parseDay({ ...sample(), guitarMinutes: -10 })).toBeNull();
-  });
-
-  test('a day saved before rest flags and practice reads as none', () => {
-    const old = {
-      ...sample(),
-      gym: { minutes: 45, groups: ['Push'] },
-    } as Record<string, unknown>;
-    delete old.runRest;
-    delete old.guitarMinutes;
-    delete old.singingMinutes;
-    const d = parseDay(old);
-    expect(d?.gym.rest).toBe(false);
-    expect(d?.runRest).toBe(false);
-    expect(d?.guitarMinutes).toBe(0);
-  });
-
-  test('dayStatus: green, yellow, rest, empty (REQ-HABITS-004, -016)', () => {
-    const rest = { minutes: 0, groups: [], rest: true };
-    expect(dayStatus({ ...emptyDay(), gym: rest })).toBe('rest');
-    expect(dayStatus({ ...emptyDay(), runRest: true })).toBe('rest');
-    expect(dayStatus({ ...emptyDay(), gym: rest, creatineScoops: 1 })).toBe(
-      'partial',
-    );
-    const full = {
-      ...emptyDay(),
-      runKm: 5,
-      gym: { minutes: 0, groups: [], rest: true },
-      minoxidil: { am: true, pm: true },
-      floss: { am: true, pm: true },
-      creatineScoops: 1,
-    };
-    expect(dayStatus(full)).toBe('full');
-    expect(dayStatus({ ...full, runKm: 0, runRest: true })).toBe('partial');
-    expect(dayStatus({ ...emptyDay(), guitarMinutes: 10 })).toBe('partial');
-    expect(dayStatus(emptyDay())).toBe('empty');
-  });
-
-  test('the shared day has no private habits (REQ-HABITS-008)', () => {
-    const s = sharedDay(parseDay(sample()) ?? emptyDay()) as Record<
-      string,
-      unknown
-    >;
-    expect(s.minoxidil).toBeUndefined();
-    expect(s.floss).toBeUndefined();
-    expect(s.creatineScoops).toBeUndefined();
-    expect(s.status).toBe('partial');
-  });
+test('isDate takes only real dates', () => {
+  expect(isDate('2026-12-30')).toBe(true);
+  expect(isDate('2026-02-30')).toBe(false);
+  expect(isDate('2026-1-3')).toBe(false);
 });
 
 describe('sign-in (REQ-HABITS-006)', () => {
   test('the data routes need a session', async () => {
     const { app } = setup();
-    const res = await app.inject({ url: '/api/habits/days/2026-12-30' });
+    const res = await app.inject({
+      url: '/api/habits/log?from=2026-12-30&to=2026-12-30',
+    });
     expect(res.statusCode).toBe(401);
     const me = await app.inject({ url: '/api/habits/me' });
     expect(me.json().user).toBeNull();
@@ -201,30 +178,10 @@ describe('sign-in (REQ-HABITS-006)', () => {
       headers: { cookie },
     });
     const res = await app.inject({
-      url: '/api/habits/days/2026-12-30',
+      url: '/api/habits/log?from=2026-12-30&to=2026-12-30',
       headers: { cookie },
     });
     expect(res.statusCode).toBe(401);
-  });
-
-  test('the owner gets the days from before the accounts', async () => {
-    const { db, app, signIn } = setup({ ownerEmail: 'Sean@example.com' });
-    db.query('INSERT INTO days (date, data, updated_at) VALUES (?, ?, 1)').run(
-      '2026-12-01',
-      JSON.stringify(sample()),
-    );
-    const other = await signIn('x@example.com');
-    const none = await app.inject({
-      url: '/api/habits/days?from=2026-12-01&to=2026-12-31',
-      headers: { cookie: other },
-    });
-    expect(none.json().days).toHaveLength(0);
-    const cookie = await signIn('sean@example.com');
-    const res = await app.inject({
-      url: '/api/habits/days?from=2026-12-01&to=2026-12-31',
-      headers: { cookie },
-    });
-    expect(res.json().days).toHaveLength(1);
   });
 
   test('a username is unique and has a fixed form', async () => {
@@ -246,58 +203,62 @@ describe('sign-in (REQ-HABITS-006)', () => {
 
 describe('the log', () => {
   test('each user has a separate log', async () => {
-    const { app, signIn } = setup();
+    const { signIn, call, logGym, add } = setup();
     const a = await signIn('a@example.com');
     const b = await signIn('b@example.com');
-    const put = await app.inject({
-      method: 'PUT',
-      url: '/api/habits/days/2026-12-30',
-      headers: { cookie: a },
-      payload: sample(),
-    });
-    expect(put.statusCode).toBe(200);
-    const mine = await app.inject({
-      url: '/api/habits/days?from=2026-12-01&to=2026-12-31',
-      headers: { cookie: a },
-    });
-    expect(mine.json().days[0].day.oneRepMax.bench).toBe(100);
-    const theirs = await app.inject({
-      url: '/api/habits/days?from=2026-12-01&to=2026-12-31',
-      headers: { cookie: b },
-    });
-    expect(theirs.json().days).toHaveLength(0);
+    expect((await logGym(a, '2026-12-30')).status).toBe(200);
+    await add(b, 'Gym');
+    const range = '/log?from=2026-12-01&to=2026-12-31';
+    const mine = await call(a, 'GET', range);
+    // The options go in the order of the habit.
+    expect(mine.json.days).toEqual([
+      {
+        date: '2026-12-30',
+        acknowledged: true,
+        entries: {
+          gym: { rest: false, values: { time: 45, groups: ['Chest', 'Push'] } },
+        },
+      },
+    ]);
+    expect((await call(b, 'GET', range)).json.days).toHaveLength(0);
   });
 
-  test('a save of nothing keeps an acknowledged row, and bad input gets 400', async () => {
-    const { app, days, signIn } = setup();
-    const cookie = await signIn('a@example.com');
-    await app.inject({
-      method: 'PUT',
-      url: '/api/habits/days/2026-12-29',
-      headers: { cookie },
-      payload: sample(),
+  test('a save changes only its own habit', async () => {
+    const { signIn, call, add, logGym } = setup();
+    const a = await signIn('a@example.com');
+    await add(a, 'Flossing');
+    await logGym(a, '2026-12-30');
+    await call(a, 'PUT', '/log/2026-12-30/flossing', {
+      rest: false,
+      values: { am: true },
     });
-    await app.inject({
-      method: 'PUT',
-      url: '/api/habits/days/2026-12-29',
-      headers: { cookie },
-      payload: emptyDay(),
-    });
-    const rows = days.range(1, '2026-12-01', '2026-12-31');
-    expect(rows).toHaveLength(1);
-    expect(rows[0].day).toEqual({ ...emptyDay(), acknowledged: true });
-    const bad = await app.inject({
-      method: 'PUT',
-      url: '/api/habits/days/2026-12-30',
-      headers: { cookie },
-      payload: { gym: 1 },
-    });
-    expect(bad.statusCode).toBe(400);
-    const long = await app.inject({
-      url: '/api/habits/days?from=2024-01-01&to=2026-12-31',
-      headers: { cookie },
-    });
-    expect(long.statusCode).toBe(400);
+    const { entries } = (
+      await call(a, 'GET', '/log?from=2026-12-30&to=2026-12-30')
+    ).json.days[0];
+    expect(entries.gym.values.time).toBe(45);
+    expect(entries.flossing.values).toEqual({ am: true });
+  });
+
+  test('a save of nothing keeps an acknowledged day, and bad input gets 400', async () => {
+    const { signIn, call, logGym } = setup();
+    const a = await signIn('a@example.com');
+    await logGym(a, '2026-12-29');
+    await logGym(a, '2026-12-29', emptyEntry());
+    const { days } = (
+      await call(a, 'GET', '/log?from=2026-12-01&to=2026-12-31')
+    ).json;
+    expect(days).toEqual([
+      { date: '2026-12-29', acknowledged: true, entries: {} },
+    ]);
+    const bad = async (payload: object, path = '/log/2026-12-30/gym') =>
+      (await call(a, 'PUT', path, payload)).status;
+    expect(await bad({ values: 1 })).toBe(400);
+    expect(await bad({ rest: false, values: { time: -1 } })).toBe(400);
+    expect(await bad({ rest: false, values: { groups: ['Arms'] } })).toBe(400);
+    expect(await bad(session(), '/log/2026-13-30/gym')).toBe(400);
+    expect(await bad(session(), '/log/2026-12-30/nope')).toBe(404);
+    const long = await call(a, 'GET', '/log?from=2024-01-01&to=2026-12-31');
+    expect(long.status).toBe(400);
   });
 });
 
@@ -344,38 +305,40 @@ describe('follows and the feed (REQ-HABITS-007, REQ-HABITS-008)', () => {
     expect(me.json().unread).toBe(1);
   });
 
-  test('the feed shows followed people, with no private habits', async () => {
-    const { app, signIn } = setup();
+  test('a private habit has no effect on what followers see (REQ-HABITS-008)', async () => {
+    const { app, signIn, call, add, logGym } = setup();
     const ann = await signIn('a@example.com', 'ann');
     const bob = await signIn('b@example.com', 'bob');
-    await app.inject({
-      method: 'PUT',
-      url: '/api/habits/days/2026-12-30',
-      headers: { cookie: bob },
-      payload: sample(),
-    });
-    const before = await app.inject({
-      url: '/api/habits/feed?to=2026-12-30',
-      headers: { cookie: ann },
-    });
-    expect(before.json().people).toHaveLength(1);
-    expect(before.json().people[0]).toMatchObject({
-      isYou: true,
-      user: { username: 'ann' },
-    });
-    await app.inject({
-      method: 'PUT',
-      url: '/api/habits/users/bob/follow',
-      headers: { cookie: ann },
-    });
+    await logGym(bob, '2026-12-30');
+    await add(bob, 'Flossing');
+    await call(bob, 'PUT', '/mine/flossing', { private: true });
+    const floss = { rest: false, values: { am: true } };
+    await call(bob, 'PUT', '/log/2026-12-30/flossing', floss);
+    await call(bob, 'PUT', '/log/2026-12-29/flossing', floss);
+    const before = (await call(ann, 'GET', '/feed?to=2026-12-30')).json.people;
+    expect(before).toHaveLength(1);
+    expect(before[0]).toMatchObject({ isYou: true, user: { username: 'ann' } });
+    await call(ann, 'PUT', '/users/bob/follow');
     const feed = await app.inject({
       url: '/api/habits/feed?to=2026-12-30',
       headers: { cookie: ann },
     });
-    const day = feed.json().people[1].days[0].day;
-    expect(day.gym.minutes).toBe(45);
-    expect(day.minoxidil).toBeUndefined();
-    expect(JSON.stringify(feed.json())).not.toContain('example.com');
+    // Green for the gym only, and no sign of a day with only a private entry.
+    expect(feed.json().people[1].days).toEqual([
+      {
+        date: '2026-12-30',
+        day: {
+          status: 'full',
+          chips: [{ text: 'Gym 45 min · Chest, Push', rest: false }],
+        },
+      },
+    ]);
+    const page = (await call(ann, 'GET', '/users/bob?to=2026-12-30')).json;
+    expect(page.days).toEqual(feed.json().people[1].days);
+    for (const text of [feed.body, JSON.stringify(page)]) {
+      expect(text).not.toContain('Floss');
+      expect(text).not.toContain('example.com');
+    }
   });
 
   test('the people page lists only people with a connection (REQ-HABITS-014)', async () => {
@@ -435,7 +398,7 @@ describe('follows and the feed (REQ-HABITS-007, REQ-HABITS-008)', () => {
 
 describe('the reminder (REQ-HABITS-005, REQ-HABITS-009)', () => {
   test('reminds each user who missed the day, once, on the Docker network only', async () => {
-    const { app, mailer, signIn } = setup();
+    const { app, mailer, signIn, logGym } = setup();
     const ann = await signIn('a@example.com', 'ann');
     const bob = await signIn('b@example.com', 'bob');
     await signIn('c@example.com', 'cat'); // no entries in 30 days: no email
@@ -444,12 +407,7 @@ describe('the reminder (REQ-HABITS-005, REQ-HABITS-009)', () => {
       [bob, '2026-12-28'],
       [bob, '2026-12-29'],
     ]) {
-      await app.inject({
-        method: 'PUT',
-        url: `/api/habits/days/${date}`,
-        headers: { cookie },
-        payload: sample(),
-      });
+      await logGym(cookie, date);
     }
     const sent = mailer.outbox.length;
     const remind = (headers = {}) =>
@@ -494,45 +452,28 @@ describe('acknowledged, dismiss and settings (REQ-HABITS-010, REQ-HABITS-011)', 
       payload: { date },
     });
 
-  const logDay = (
-    app: ReturnType<typeof setup>['app'],
-    cookie: string,
-    date: string,
-    payload: object = sample(),
-  ) =>
-    app.inject({
-      method: 'PUT',
-      url: `/api/habits/days/${date}`,
-      headers: { cookie },
-      payload,
-    });
-
   test('a day changed back to nothing is acknowledged, and gets no reminder', async () => {
-    const { app, signIn } = setup();
+    const { app, signIn, logGym } = setup();
     const ann = await signIn('a@example.com', 'ann');
-    await logDay(app, ann, '2026-12-27');
-    await logDay(app, ann, '2026-12-28', { ...emptyDay(), runKm: 5 });
-    await logDay(app, ann, '2026-12-28', emptyDay());
-    const day = await app.inject({
-      url: '/api/habits/days/2026-12-28',
-      headers: { cookie: ann },
-    });
-    expect(day.json().day.acknowledged).toBe(true);
-    expect(dayStatus(day.json().day)).toBe('empty');
+    await logGym(ann, '2026-12-27');
+    await logGym(ann, '2026-12-28');
+    await logGym(ann, '2026-12-28', emptyEntry());
     expect((await remind(app, '2026-12-28')).json().reminded).toBe(0);
-    // The reminder itself changes nothing in the day: unset stays unset.
     expect((await remind(app, '2026-12-29')).json().reminded).toBe(1);
-    const unset = await app.inject({
-      url: '/api/habits/days/2026-12-29',
-      headers: { cookie: ann },
-    });
-    expect(unset.json().day.acknowledged).toBe(false);
+  });
+
+  test('a user with no habits gets no reminder', async () => {
+    const { app, signIn, call, logGym } = setup();
+    const ann = await signIn('a@example.com', 'ann');
+    await logGym(ann, '2026-12-27');
+    await call(ann, 'DELETE', '/mine/gym');
+    expect((await remind(app, '2026-12-28')).json().reminded).toBe(0);
   });
 
   test('dismiss and dismiss all acknowledge the days', async () => {
-    const { app, days, signIn } = setup();
+    const { app, store, signIn, logGym } = setup();
     const ann = await signIn('a@example.com', 'ann');
-    await logDay(app, ann, '2026-12-26');
+    await logGym(ann, '2026-12-26');
     await remind(app, '2026-12-27');
     await remind(app, '2026-12-28');
     const list = async () =>
@@ -549,7 +490,8 @@ describe('acknowledged, dismiss and settings (REQ-HABITS-010, REQ-HABITS-011)', 
       headers: { cookie: ann },
     });
     expect(one.statusCode).toBe(200);
-    expect(days.get(1, first.date).acknowledged).toBe(true);
+    const isAck = (d: string) => store.days(1, d, d)[0]?.acknowledged;
+    expect(isAck(first.date)).toBe(true);
     expect(await list()).toHaveLength(1);
     const all = await app.inject({
       method: 'POST',
@@ -558,13 +500,13 @@ describe('acknowledged, dismiss and settings (REQ-HABITS-010, REQ-HABITS-011)', 
     });
     expect(all.json().dismissed).toBe(1);
     expect(await list()).toHaveLength(0);
-    expect(days.get(1, '2026-12-27').acknowledged).toBe(true);
+    expect(isAck('2026-12-27')).toBe(true);
   });
 
   test('send emails off still gives the inbox item, with no email', async () => {
-    const { app, mailer, signIn } = setup();
+    const { app, mailer, signIn, logGym } = setup();
     const ann = await signIn('a@example.com', 'ann');
-    await logDay(app, ann, '2026-12-27');
+    await logGym(ann, '2026-12-27');
     await app.inject({
       method: 'PUT',
       url: '/api/habits/settings',
@@ -578,7 +520,7 @@ describe('acknowledged, dismiss and settings (REQ-HABITS-010, REQ-HABITS-011)', 
   });
 
   test('stop tracking stops reminders, and turning it on keeps send emails', async () => {
-    const { app, signIn } = setup();
+    const { app, signIn, logGym } = setup();
     const ann = await signIn('a@example.com', 'ann');
     const today = londonDate();
     const put = (payload: object) =>
@@ -596,10 +538,8 @@ describe('acknowledged, dismiss and settings (REQ-HABITS-010, REQ-HABITS-011)', 
       sendEmails: false,
     });
     expect(off.json().pauses[0].start).toBe(today);
-    await logDay(app, ann, today);
-    const tomorrow = new Date(Date.parse(`${today}T00:00:00Z`) + 86_400_000)
-      .toISOString()
-      .slice(0, 10);
+    await logGym(ann, today);
+    const tomorrow = shiftDate(today, 1);
     expect((await remind(app, tomorrow)).json().reminded).toBe(0);
     const on = await put({ tracking: true });
     expect(on.json()).toMatchObject({ tracking: true, sendEmails: false });
@@ -625,62 +565,93 @@ describe('reviews (REQ-HABITS-012)', () => {
   });
 
   test('the summary counts days, totals and the best green run', () => {
-    const green = {
-      ...emptyDay(),
-      runKm: 5.5,
-      minoxidil: { am: true, pm: true },
-      floss: { am: true, pm: true },
-      creatineScoops: 1,
-    };
+    const number = (id: string, extra = false) => ({
+      id,
+      label: id,
+      kind: 'number' as const,
+      unit: id === 'time' ? 'min' : 'kg',
+      step: 1,
+      goal: null,
+      extra,
+    });
+    const habit = (slug: string, spec: Spec): UserHabit => ({
+      id: 1,
+      slug,
+      name: slug,
+      spec,
+      role: slug === 'gym' ? 'needed' : 'bonus',
+      private: false,
+      addedOn: null,
+      removedOn: null,
+      shared: null,
+    });
+    const gym = habit('gym', {
+      fields: [
+        number('time'),
+        {
+          id: 'g',
+          label: 'Focus',
+          kind: 'choice',
+          options: ['Legs'],
+          extra: false,
+        },
+        number('Squat', true),
+      ],
+      need: 'any',
+      rest: true,
+    });
+    const guitar = habit('guitar', {
+      fields: [number('time')],
+      need: 'all',
+      rest: false,
+    });
+    const day = (n: number, entries: Record<string, Entry>) => ({
+      date: `2026-12-0${n}`,
+      acknowledged: true,
+      entries,
+    });
     const s = summarise(
+      [gym, guitar],
       [
-        { date: '2026-12-01', day: green },
-        {
-          date: '2026-12-02',
-          day: {
-            ...green,
-            gym: { minutes: 60, groups: ['Legs'], rest: false },
-          },
-        },
-        {
-          date: '2026-12-04',
-          day: {
-            ...emptyDay(),
-            guitarMinutes: 30,
-            oneRepMax: { bench: null, squat: 140, deadlift: null },
-          },
-        },
-        { date: '2026-12-05', day: { ...emptyDay(), acknowledged: true } },
+        day(1, { gym: { rest: false, values: { time: 60, g: ['Legs'] } } }),
+        day(2, { gym: { rest: false, values: { time: 90, Squat: 140 } } }),
+        day(4, { guitar: { rest: false, values: { time: 30 } } }),
+        day(5, { gym: { rest: true, values: {} } }),
+        day(6, {}),
       ],
       '2026-12-01',
       '2026-12-07',
     );
-    expect(s).toMatchObject({
+    expect(s).toEqual({
       days: 7,
-      logged: 3,
+      logged: 4,
       green: 2,
-      orange: 1,
-      rest: 0,
+      yellow: 1,
+      rest: 1,
       bestGreenRun: 2,
-      gymSessions: 1,
-      gymMinutes: 60,
-      topGroups: ['Legs'],
-      runs: 2,
-      runKm: 11,
-      guitarMinutes: 30,
+      habits: [
+        {
+          name: 'gym',
+          days: 2,
+          totals: [{ label: 'time', unit: 'min', total: 150 }],
+          best: [{ label: 'Squat', unit: 'kg', value: 140 }],
+          top: ['Legs'],
+        },
+        {
+          name: 'guitar',
+          days: 1,
+          totals: [{ label: 'time', unit: 'min', total: 30 }],
+          best: [],
+          top: [],
+        },
+      ],
     });
-    expect(s.best1RM.squat).toBe(140);
   });
 
   test('month and year are on by default, week is off, and each one can change', async () => {
-    const { app, mailer, signIn } = setup();
+    const { app, mailer, signIn, logGym } = setup();
     const ann = await signIn('a@example.com', 'ann');
-    await app.inject({
-      method: 'PUT',
-      url: '/api/habits/days/2026-12-10',
-      headers: { cookie: ann },
-      payload: sample(),
-    });
+    await logGym(ann, '2026-12-10');
     const review = (period: string, date: string) =>
       app.inject({
         method: 'POST',
@@ -696,6 +667,9 @@ describe('reviews (REQ-HABITS-012)', () => {
       'Your month in review: December 2026',
     );
     expect(mailer.outbox.at(-1)?.text).toContain('1 of 31 days logged');
+    expect(mailer.outbox.at(-1)?.text).toContain(
+      'Gym: 1 day, 45 min, most: Chest, Push.',
+    );
     expect((await review('week', '2026-12-14')).json().users).toBe(0);
     await app.inject({
       method: 'PUT',
@@ -713,5 +687,236 @@ describe('reviews (REQ-HABITS-012)', () => {
       payload: { period: 'week', date: '2026-12-14' },
     });
     expect(tunnel.statusCode).toBe(404);
+  });
+});
+
+describe('own habits (REQ-HABITS-017, REQ-HABITS-018)', () => {
+  const pages: Spec = {
+    fields: [
+      {
+        id: 'p',
+        label: 'Pages',
+        kind: 'number',
+        unit: 'pages',
+        step: 5,
+        goal: 20,
+        extra: false,
+      },
+    ],
+    need: 'all',
+    rest: false,
+  };
+
+  test('a user starts with no habits, and makes one', async () => {
+    const { signIn, call } = setup();
+    const a = await signIn('a@example.com');
+    expect((await call(a, 'GET', '/mine')).json.habits).toEqual([]);
+    const made = await call(a, 'POST', '/mine', {
+      name: ' Read  a book ',
+      spec: pages,
+    });
+    expect(made.json.habit).toEqual({
+      slug: 'read-a-book',
+      name: 'Read a book',
+      spec: pages,
+      role: 'needed',
+      private: false,
+      addedOn: londonDate(),
+      removedOn: null,
+      shared: null,
+    });
+    const again = await call(a, 'POST', '/mine', {
+      name: 'Read a book',
+      spec: pages,
+    });
+    expect(again.json.habit.slug).toBe('read-a-book-2');
+    const order = await call(a, 'PUT', '/mine', { slugs: ['read-a-book-2'] });
+    expect(order.json.habits.map((h: UserHabit) => h.slug)).toEqual([
+      'read-a-book-2',
+      'read-a-book',
+    ]);
+  });
+
+  test('a bad habit gets 400', async () => {
+    const { signIn, call } = setup();
+    const a = await signIn('a@example.com');
+    const field = pages.fields[0];
+    const post = async (body: object) =>
+      (await call(a, 'POST', '/mine', body)).status;
+    expect(await post({ name: '', spec: pages })).toBe(400);
+    expect(await post({ name: 'x' })).toBe(400);
+    expect(await post({ name: 'x'.repeat(41), spec: pages })).toBe(400);
+    for (const fields of [
+      [],
+      [{ ...field, extra: true }],
+      [{ ...field, step: 0 }],
+      [{ ...field, kind: 'video' }],
+      [field, field],
+      [{ id: 'c', label: 'C', kind: 'choice', options: ['a', 'a'] }],
+    ])
+      expect(await post({ name: 'x', spec: { ...pages, fields } })).toBe(400);
+    expect(await post({ name: 'x', spec: pages, role: 'boss' })).toBe(400);
+  });
+
+  test('a user cannot see or change the habit of another user', async () => {
+    const { signIn, call } = setup();
+    const a = await signIn('a@example.com');
+    const b = await signIn('b@example.com');
+    await call(a, 'POST', '/mine', { name: 'Read', spec: pages });
+    expect((await call(b, 'GET', '/mine')).json.habits).toEqual([]);
+    expect((await call(b, 'PUT', '/mine/read', { name: 'x' })).status).toBe(
+      404,
+    );
+    expect((await call(b, 'DELETE', '/mine/read')).status).toBe(404);
+    const e = { rest: false, values: { p: 1 } };
+    expect((await call(b, 'PUT', '/log/2026-12-30/read', e)).status).toBe(404);
+  });
+
+  test('a removed habit keeps its entries, and comes back', async () => {
+    const { signIn, call, logGym, add } = setup();
+    const a = await signIn('a@example.com');
+    await logGym(a, '2026-12-01');
+    await call(a, 'DELETE', '/mine/gym');
+    const [gone] = (await call(a, 'GET', '/mine')).json.habits;
+    expect(gone.removedOn).toBe(londonDate());
+    const log = async () =>
+      (await call(a, 'GET', '/log?from=2026-12-01&to=2026-12-01')).json.days[0];
+    expect((await log()).entries.gym.values.time).toBe(45);
+    // From the public list, or from the removed ones: the same habit.
+    expect((await add(a, 'Gym')).removedOn).toBeNull();
+    await call(a, 'DELETE', '/mine/gym');
+    const back = await call(a, 'POST', '/mine/gym/restore');
+    expect(back.json.habit).toMatchObject({ slug: 'gym', removedOn: null });
+    expect((await call(a, 'GET', '/mine')).json.habits).toHaveLength(1);
+    // Only a removed habit can go for good.
+    const forever = async () =>
+      (await call(a, 'DELETE', '/mine/gym?forever=1')).status;
+    expect(await forever()).toBe(404);
+    await call(a, 'DELETE', '/mine/gym');
+    expect(await forever()).toBe(200);
+    expect((await call(a, 'GET', '/mine')).json.habits).toEqual([]);
+    expect((await log()).entries).toEqual({});
+  });
+
+  test('a change to the form loses no saved value', async () => {
+    const { signIn, call, logGym } = setup();
+    const a = await signIn('a@example.com');
+    await logGym(a, '2026-12-01');
+    const [gym] = (await call(a, 'GET', '/mine')).json.habits as UserHabit[];
+    const [time, groups] = gym.spec.fields;
+    const spec = {
+      ...gym.spec,
+      fields: [{ ...groups, options: ['Legs', 'Chest'] }],
+    };
+    expect((await call(a, 'PUT', '/mine/gym', { spec })).status).toBe(200);
+    await call(a, 'PUT', '/log/2026-12-01/gym', {
+      rest: false,
+      values: { groups: ['Legs', 'Push'] },
+    });
+    const { days } = (
+      await call(a, 'GET', '/log?from=2026-12-01&to=2026-12-01')
+    ).json;
+    expect(days[0].entries.gym.values).toEqual({
+      time: 45,
+      groups: ['Legs', 'Push'],
+    });
+    const other = { ...spec, fields: [{ ...time, kind: 'check' }] };
+    const back = await call(a, 'PUT', '/mine/gym', { spec: gym.spec });
+    expect(back.status).toBe(200);
+    expect((await call(a, 'PUT', '/mine/gym', { spec: other })).status).toBe(
+      400,
+    );
+  });
+});
+
+describe('the public list (REQ-HABITS-019)', () => {
+  const tick: Spec = {
+    fields: [{ id: 'd', label: 'Done', kind: 'check', extra: false }],
+    need: 'all',
+    rest: false,
+  };
+
+  test('starts with three habits, and has the most used first', async () => {
+    const { signIn, call, add } = setup();
+    const a = await signIn('a@example.com', 'ann');
+    const b = await signIn('b@example.com', 'bob');
+    const list = async (q = '') =>
+      (await call(a, 'GET', `/shared?q=${encodeURIComponent(q)}`)).json.habits;
+    expect((await list()).map((h: { name: string }) => h.name)).toEqual([
+      'Flossing',
+      'Gym',
+      'Running',
+    ]);
+    await add(a, 'Running');
+    await add(b, 'Running');
+    await add(b, 'Gym');
+    const yesterday = shiftDate(londonDate(), -1);
+    await call(b, 'PUT', `/log/${yesterday}/running`, {
+      rest: false,
+      values: { distance: 5 },
+    });
+    const [first, second] = await list();
+    expect(first).toMatchObject({
+      name: 'Running',
+      owner: null,
+      users: 2,
+      yesterday: 1,
+      added: true,
+    });
+    expect(second).toMatchObject({ name: 'Gym', users: 1, added: false });
+    // Private use is not in the counts.
+    await call(b, 'PUT', '/mine/running', { private: true });
+    expect((await list('RUN'))[0]).toMatchObject({ users: 1, yesterday: 0 });
+    expect(await list('100%')).toEqual([]);
+    expect(await list('_')).toEqual([]);
+  });
+
+  test('a user shares a habit, and a copy does not change with it', async () => {
+    const { signIn, call, add } = setup();
+    const a = await signIn('a@example.com', 'ann');
+    const b = await signIn('b@example.com', 'bob');
+    await call(a, 'POST', '/mine', {
+      name: 'Cold shower',
+      spec: tick,
+      share: true,
+    });
+    await call(a, 'POST', '/mine', { name: 'Secret', spec: tick });
+    const found = (await call(b, 'GET', '/shared?q=@ANN')).json.habits;
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({
+      name: 'Cold shower',
+      owner: 'ann',
+      users: 1,
+    });
+    expect(JSON.stringify(found)).not.toContain('example.com');
+    expect((await add(b, 'Cold shower')).shared.mine).toBe(false);
+    await call(a, 'PUT', '/mine/cold-shower', { name: 'Ice bath' });
+    expect((await call(b, 'GET', '/mine')).json.habits[0].name).toBe(
+      'Cold shower',
+    );
+    expect((await call(b, 'GET', '/shared?q=ice')).json.habits[0].users).toBe(
+      2,
+    );
+    // Bob cannot change the public habit of Ann.
+    await call(b, 'PUT', '/mine/cold-shower', {
+      name: 'Mine now',
+      share: true,
+    });
+    expect((await call(b, 'GET', '/shared?q=mine')).json.habits).toEqual([]);
+    await call(a, 'PUT', '/mine/cold-shower', { share: false });
+    expect((await call(b, 'GET', '/shared?q=ice')).json.habits).toEqual([]);
+    expect((await call(b, 'GET', '/mine')).json.habits).toHaveLength(1);
+    expect((await call(b, 'POST', '/shared/99/add')).status).toBe(404);
+  });
+
+  test('a user needs a username to share', async () => {
+    const { signIn, call } = setup();
+    const a = await signIn('a@example.com');
+    const res = await call(a, 'POST', '/mine', {
+      name: 'x',
+      spec: tick,
+      share: true,
+    });
+    expect(res.status).toBe(409);
   });
 });
