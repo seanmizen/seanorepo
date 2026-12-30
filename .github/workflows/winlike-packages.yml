@@ -50,8 +50,10 @@ jobs:
       - name: Install the build dependencies
         run: bash utils/winlike/scripts/build-deb.sh --install-deps
 
-      - name: Test the setup of the network
-        run: python3 -m unittest discover -s utils/winlike/scripts/tests
+      - name: Test the setup of the network and the fonts
+        run: |
+          python3 -m unittest discover -s utils/winlike/scripts/tests
+          python3 -m unittest discover -s utils/winlike/fonts/tests
 
       - name: Build and test
         # Not as root: root can read all files, and the tests need a refusal.
