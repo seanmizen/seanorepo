@@ -6,6 +6,7 @@ import {
   useState,
 } from 'react';
 import {
+  ApiError,
   addVaultKey,
   createVault,
   getVault,
@@ -23,17 +24,18 @@ import {
   unwrapKey,
   wrapKey,
 } from './crypto';
-import { savedKey, saveKey } from './keyStore';
+import { keepOnly, savedKey, saveKey } from './keyStore';
 import { makePasskey, readPasskey } from './passkey';
 
 /**
  * The vault of the user: the keys for the private habits (REQ-HABITS-023,
  * REQ-HABITS-024). none: not set up. locked: this device has no key.
  */
+export type OpenVault = { status: 'open'; vault: Vault; key: CryptoKey };
 export type VaultState =
   | { status: 'none' }
   | { status: 'locked'; vault: Vault }
-  | { status: 'open'; vault: Vault; key: CryptoKey };
+  | OpenVault;
 
 type RawKey = Uint8Array<ArrayBuffer>;
 
@@ -77,8 +79,9 @@ const passkeyKey = async (
   vaultId: string,
   username: string,
   existing: string[],
+  nextTap: () => Promise<void>,
 ) => {
-  const p = await makePasskey(username, existing);
+  const p = await makePasskey(username, existing, nextTap);
   return makeKey(raw, vaultId, 'passkey', p.secret, p.salt, p.credential);
 };
 
@@ -91,15 +94,16 @@ const passkeysOf = (v: Vault) =>
  * A new vault, and its recovery code. Nothing goes to the server: finish()
  * sends it, after the user has the code.
  */
-export const prepareVault = async (
+const prepareVault = async (
   username: string,
   withPasskey: boolean,
+  nextTap: () => Promise<void>,
   open: (vault: Vault, raw: RawKey) => Promise<void>,
 ) => {
   const id = newId();
   const raw = randomBytes(32);
   const keys: VaultKey[] = [];
-  if (withPasskey) keys.push(await passkeyKey(raw, id, username, []));
+  if (withPasskey) keys.push(await passkeyKey(raw, id, username, [], nextTap));
   const { code, key } = await recoveryKey(raw, id);
   keys.push(key);
   const vault: Vault = { id, keys };
@@ -156,12 +160,21 @@ export const useLoadVault = (username: string) => {
   const refresh = useCallback(async () => {
     try {
       const vault = await getVault();
+      await keepOnly(vault?.id ?? null);
       const key = vault && (await savedKey(vault.id));
-      setState(
+      setState((old) =>
         !vault
           ? { status: 'none' }
           : key
-            ? { status: 'open', vault, key }
+            ? {
+                status: 'open',
+                vault,
+                // The same key object, so the days do not load again.
+                key:
+                  old?.status === 'open' && old.vault.id === vault.id
+                    ? old.key
+                    : key,
+              }
             : { status: 'locked', vault },
       );
       setFailed(false);
@@ -191,15 +204,30 @@ export const useLoadVault = (username: string) => {
     username,
     refresh,
     open,
+    prepare: async (withKey: boolean, nextTap: () => Promise<void>) => {
+      const p = await prepareVault(username, withKey, nextTap, open);
+      return {
+        code: p.code,
+        finish: () =>
+          p.finish().catch(async (e) => {
+            // Another device was first. This code opens nothing, so drop it.
+            if (e instanceof ApiError && e.status === 409) await refresh();
+            throw e;
+          }),
+      };
+    },
     unlockWithPasskey: async () => open(need(), await withPasskey(need())),
     unlockWithCode: async (code: string) =>
       open(need(), await withCode(need(), code)),
     /** Needs the code: the key on this device cannot be read again. */
-    addPasskey: async (code: string) => {
+    addPasskey: async (code: string, nextTap: () => Promise<void>) => {
       const v = need();
       const raw = await withCode(v, code);
       const existing = passkeysOf(v).map((k) => k.credential);
-      await addVaultKey(await passkeyKey(raw, v.id, username, existing));
+      await addVaultKey(
+        v.id,
+        await passkeyKey(raw, v.id, username, existing, nextTap),
+      );
       await refresh();
     },
     /** The old code works until finish(). */
@@ -209,7 +237,7 @@ export const useLoadVault = (username: string) => {
       return {
         code,
         finish: async () => {
-          await addVaultKey(key);
+          await addVaultKey(v.id, key);
           await refresh();
         },
       };

@@ -2,14 +2,23 @@ import { type FormEvent, type ReactNode, useState } from 'react';
 import { deleteVault, type Habit } from './api';
 import { canUsePasskeys } from './passkey';
 import { Link } from './route';
-import { makePrivate } from './sealed';
+import { makePrivate, saveOrder } from './sealed';
 import { useHabits } from './useHabits';
-import { hasPasskey, prepareVault, useVault } from './useVault';
+import { hasPasskey, useVault } from './useVault';
 
 /** Runs one step at a time, and shows its error. */
 const useStep = () => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [tap, setTap] = useState<(() => void) | null>(null);
+  /** Shows a button, and waits for a tap on it. */
+  const nextTap = () =>
+    new Promise<void>((done) => {
+      setTap(() => () => {
+        setTap(null);
+        done();
+      });
+    });
   const run = async (work: () => Promise<unknown>) => {
     setBusy(true);
     setError('');
@@ -23,12 +32,26 @@ const useStep = () => {
       setBusy(false);
     }
   };
-  const alert = error && (
-    <p className="error small hint" role="alert">
-      {error}
-    </p>
+  const alert = (
+    <>
+      {error && (
+        <p className="error small hint" role="alert">
+          {error}
+        </p>
+      )}
+      {tap && (
+        <>
+          <p className="muted hint">
+            The passkey is made. Use it one time to finish.
+          </p>
+          <button type="button" className="btn" onClick={tap}>
+            Use the passkey
+          </button>
+        </>
+      )}
+    </>
   );
-  return { busy, run, alert };
+  return { busy, run, alert, nextTap };
 };
 
 const CodeInput = ({
@@ -135,7 +158,7 @@ const SaveCode = ({
  */
 export const VaultGate = () => {
   const vault = useVault();
-  const { busy, run, alert } = useStep();
+  const { busy, run, alert, nextTap } = useStep();
   const [prepared, setPrepared] = useState<Prepared | null>(null);
   const { state } = vault;
   if (state.status === 'open') return null;
@@ -166,9 +189,7 @@ export const VaultGate = () => {
     );
   if (prepared) return <SaveCode prepared={prepared} />;
   const start = (withPasskey: boolean) =>
-    run(async () =>
-      setPrepared(await prepareVault(vault.username, withPasskey, vault.open)),
-    );
+    run(async () => setPrepared(await vault.prepare(withPasskey, nextTap)));
   return (
     <>
       <p className="muted hint">
@@ -242,8 +263,8 @@ const inputOf = (h: Habit) => ({
 /** /private */
 export const PrivatePage = () => {
   const vault = useVault();
-  const { habits, locked, reload, flush } = useHabits();
-  const { busy, run, alert } = useStep();
+  const { habits, order, locked, refresh, flush } = useHabits();
+  const { busy, run, alert, nextTap } = useStep();
   const [note, setNote] = useState('');
   const [prepared, setPrepared] = useState<Prepared | null>(null);
   const { state } = vault;
@@ -256,10 +277,15 @@ export const PrivatePage = () => {
       if (!(await flush()))
         throw new Error('A change is not saved yet. Try again soon.');
       try {
-        for (const h of plain) await makePrivate(state.key, h, inputOf(h));
+        let next = order;
+        for (const h of plain) {
+          const slug = await makePrivate(state, h, inputOf(h));
+          next = next.map((x) => (x === h.slug ? slug : x));
+          await saveOrder(state, next).catch(() => undefined);
+        }
       } finally {
         // Each habit is one step, so the ones before an error are done.
-        await reload();
+        await refresh();
       }
     });
 
@@ -273,7 +299,7 @@ export const PrivatePage = () => {
     run(async () => {
       await deleteVault();
       await vault.refresh();
-      await reload();
+      await refresh();
     });
   };
 
@@ -340,7 +366,7 @@ export const PrivatePage = () => {
                 disabled={busy}
                 onCode={(code) =>
                   run(async () => {
-                    await vault.addPasskey(code);
+                    await vault.addPasskey(code, nextTap);
                     setNote('The passkey is added.');
                   })
                 }

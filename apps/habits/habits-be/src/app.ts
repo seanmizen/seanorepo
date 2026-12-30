@@ -346,9 +346,14 @@ const buildApp = ({
   };
   const SHARE_NAME = { error: 'Pick a username before you share a habit.' };
 
-  app.get('/api/habits/mine', { preHandler: signedIn }, async (request) => ({
-    habits: store.habits((request.user as User).id).map(habitView),
-  }));
+  /** `order`: the order of all the habits, as ciphertext, or null. */
+  app.get('/api/habits/mine', { preHandler: signedIn }, async (request) => {
+    const userId = (request.user as User).id;
+    return {
+      habits: store.habits(userId).map(habitView),
+      order: store.sealedOrder(userId),
+    };
+  });
 
   app.post<{ Body: HabitBody }>(
     '/api/habits/mine',
@@ -448,7 +453,11 @@ const buildApp = ({
 
   // --- Encrypted habits (REQ-HABITS-023). No plain text comes here. ---
 
-  const NO_VAULT = { error: 'Set up private habits first.' };
+  // Each write says which vault its key is from. A page that was open on
+  // another device can have the key of a vault that is gone.
+  const OLD_VAULT = {
+    error: 'Private habits changed on another device. Unlock them again.',
+  };
   const BAD_SEALED = { error: 'The encrypted data has a bad format.' };
 
   app.get('/api/habits/vault', { preHandler: signedIn }, async (request) => ({
@@ -477,16 +486,18 @@ const buildApp = ({
     },
   );
 
-  app.post<{ Body: { key?: unknown } }>(
+  app.post<{ Body: { key?: unknown; vault?: unknown } }>(
     '/api/habits/vault/keys',
     { preHandler: signedIn },
     async (request, reply) => {
-      const key = parseKey(request.body?.key);
-      if (!key) return reply.code(400).send(BAD_SEALED);
+      const { key: body, vault } = request.body ?? {};
+      const key = parseKey(body);
+      if (!key || !isId(vault)) return reply.code(400).send(BAD_SEALED);
       const userId = (request.user as User).id;
+      if (!store.isVault(userId, vault)) return reply.code(409).send(OLD_VAULT);
       if ((store.vault(userId)?.keys.length ?? 0) >= 20)
         return reply.code(409).send({ error: 'You have too many passkeys.' });
-      if (!store.addKey(userId, key)) return reply.code(404).send(NO_VAULT);
+      store.addKey(userId, key);
       return { ok: true };
     },
   );
@@ -497,31 +508,50 @@ const buildApp = ({
     return { ok: true };
   });
 
-  app.post<{ Body: { slug?: unknown; sealed?: unknown } }>(
+  app.put<{ Body: { sealed?: unknown; vault?: unknown } }>(
+    '/api/habits/vault/order',
+    { preHandler: signedIn },
+    async (request, reply) => {
+      const { sealed, vault } = request.body ?? {};
+      if (!isSealed(sealed) || !isId(vault))
+        return reply.code(400).send(BAD_SEALED);
+      const userId = (request.user as User).id;
+      if (!store.isVault(userId, vault)) return reply.code(409).send(OLD_VAULT);
+      store.putSealedOrder(userId, sealed);
+      return { ok: true };
+    },
+  );
+
+  app.post<{ Body: { slug?: unknown; sealed?: unknown; vault?: unknown } }>(
     '/api/habits/sealed',
     { preHandler: signedIn },
     async (request, reply) => {
       const userId = (request.user as User).id;
-      const { slug, sealed } = request.body ?? {};
-      if (!isSealedSlug(slug) || !isSealed(sealed))
+      const { slug, sealed, vault } = request.body ?? {};
+      if (!isSealedSlug(slug) || !isSealed(sealed) || !isId(vault))
         return reply.code(400).send(BAD_SEALED);
-      if (!store.vault(userId)) return reply.code(409).send(NO_VAULT);
-      const h = store.createSealed(userId, slug, sealed, londonDate());
+      if (!store.isVault(userId, vault)) return reply.code(409).send(OLD_VAULT);
+      const h = store.createSealed(userId, slug, sealed);
       if (!h) return reply.code(409).send(TOO_MANY);
       return { habit: habitView(h) };
     },
   );
 
-  app.put<{ Params: { slug: string }; Body: { sealed?: unknown } }>(
+  app.put<{
+    Params: { slug: string };
+    Body: { sealed?: unknown; vault?: unknown };
+  }>(
     '/api/habits/sealed/:slug',
     { preHandler: signedIn },
     async (request, reply) => {
-      const sealed = request.body?.sealed;
-      if (!isSealed(sealed)) return reply.code(400).send(BAD_SEALED);
+      const { sealed, vault } = request.body ?? {};
+      if (!isSealed(sealed) || !isId(vault))
+        return reply.code(400).send(BAD_SEALED);
       const userId = (request.user as User).id;
       const { slug } = request.params;
       if (!store.habit(userId, slug)?.sealed)
         return reply.code(404).send(NO_HABIT);
+      if (!store.isVault(userId, vault)) return reply.code(409).send(OLD_VAULT);
       return {
         habit: habitView(store.updateSealed(userId, slug, sealed) as UserHabit),
       };
@@ -550,25 +580,31 @@ const buildApp = ({
   /** All in one step: an interrupted request changes nothing. */
   app.post<{
     Params: { slug: string };
-    Body: { slug?: unknown; sealed?: unknown; entries?: unknown };
+    Body: {
+      vault?: unknown;
+      slug?: unknown;
+      sealed?: unknown;
+      entries?: unknown;
+    };
   }>(
     '/api/habits/mine/:slug/seal',
     { preHandler: signedIn, bodyLimit: SEAL_BODY_BYTES },
     async (request, reply) => {
-      const { slug, sealed, entries: rows } = request.body ?? {};
+      const { vault, slug, sealed, entries: rows } = request.body ?? {};
       const entries = parseRows(rows, (r) =>
         isSealed(r.sealed) ? r.sealed : null,
       );
-      if (!isSealedSlug(slug) || !isSealed(sealed) || !entries)
+      if (!isSealedSlug(slug) || !isSealed(sealed) || !entries || !isId(vault))
         return reply.code(400).send(BAD_SEALED);
       const userId = (request.user as User).id;
-      if (!store.vault(userId)) return reply.code(409).send(NO_VAULT);
       const done = store.seal(userId, request.params.slug, {
+        vault,
         slug,
         sealed,
         entries,
       });
       if (done === 'none') return reply.code(404).send(NO_HABIT);
+      if (done === 'vault') return reply.code(409).send(OLD_VAULT);
       if (done === 'changed') return reply.code(409).send(CHANGED);
       return { ok: true };
     },
@@ -576,7 +612,11 @@ const buildApp = ({
 
   app.post<{
     Params: { slug: string };
-    Body: HabitBody & { entries?: unknown; from?: unknown };
+    Body: HabitBody & {
+      entries?: unknown;
+      from?: unknown;
+      addedOn?: unknown;
+    };
   }>(
     '/api/habits/mine/:slug/unseal',
     { preHandler: signedIn, bodyLimit: SEAL_BODY_BYTES },
@@ -584,11 +624,17 @@ const buildApp = ({
       const user = request.user as User;
       const h = parseHabit(request.body);
       if (typeof h === 'string') return reply.code(400).send({ error: h });
-      const from = request.body?.from;
+      const { from, addedOn = null } = request.body ?? {};
       const entries = parseRows(request.body?.entries, (r) =>
         isStoredEntry(r.entry) ? JSON.stringify(r.entry) : null,
       );
-      if (!h.name || !h.spec || !h.role || !entries)
+      if (
+        !h.name ||
+        !h.spec ||
+        !h.role ||
+        !entries ||
+        !(addedOn === null || isDate(addedOn))
+      )
         return reply
           .code(400)
           .send({ error: 'Give name, spec, role and entries.' });
@@ -599,6 +645,7 @@ const buildApp = ({
         { name: h.name, spec: h.spec, role: h.role, private: false },
         entries,
         Number.isInteger(from) ? (from as number) : null,
+        addedOn as string | null,
         h.share ?? false,
       );
       if (done === 'none') return reply.code(404).send(NO_HABIT);
@@ -674,8 +721,14 @@ const buildApp = ({
       const h = store.habit(userId, slug);
       if (!h) return reply.code(404).send(NO_HABIT);
       if (h.sealed !== null) {
-        const { sealed } = (request.body ?? {}) as { sealed?: unknown };
-        if (!isSealed(sealed)) return reply.code(409).send(IS_SEALED);
+        const { sealed, vault } = (request.body ?? {}) as {
+          sealed?: unknown;
+          vault?: unknown;
+        };
+        if (!isSealed(sealed) || !isId(vault))
+          return reply.code(409).send(IS_SEALED);
+        if (!store.isVault(userId, vault))
+          return reply.code(409).send(OLD_VAULT);
         store.putSealedEntry(userId, h.id, date, sealed);
         return { date };
       }
@@ -981,7 +1034,7 @@ const buildApp = ({
       let failed = 0;
       for (const u of users) {
         const habits = store.habits(u.id);
-        const open = habits.filter((h) => h.sealed === null);
+        const open = habits.filter((h) => !h.private);
         const mail = reviewEmail(
           period as Period,
           from,

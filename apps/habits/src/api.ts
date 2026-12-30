@@ -136,8 +136,9 @@ export type SharedHabit = {
 
 const one = (slug: string) => `/mine/${encodeURIComponent(slug)}`;
 
-export const getHabits = async () =>
-  (await call<{ habits: Habit[] }>('/mine')).habits;
+/** `order`: the order of all the habits, as ciphertext, or null. */
+export const getHabits = () =>
+  call<{ habits: Habit[]; order: string | null }>('/mine');
 
 export const createHabit = async (body: HabitInput) =>
   (await call<{ habit: Habit }>('/mine', { method: 'POST', body })).habit;
@@ -157,9 +158,9 @@ export const deleteHabit = (slug: string) =>
 export const restoreHabit = (slug: string) =>
   call(`${one(slug)}/restore`, { method: 'POST' });
 
-export const searchShared = async (q: string) =>
-  (await call<{ habits: SharedHabit[] }>(`/shared?q=${encodeURIComponent(q)}`))
-    .habits;
+/** All of the list. The page searches in it, so no search word goes out. */
+export const getShared = async () =>
+  (await call<{ habits: SharedHabit[] }>('/shared')).habits;
 
 export const addShared = async (id: number) =>
   (await call<{ habit: Habit }>(`/shared/${id}/add`, { method: 'POST' })).habit;
@@ -176,7 +177,7 @@ export const fetchLog = async (from: string, to: string): Promise<LogDay[]> =>
 export const saveEntry = async (
   date: string,
   slug: string,
-  entry: Entry | { sealed: string },
+  entry: Entry | { vault: string; sealed: string },
 ) => {
   await call(`/log/${date}/${encodeURIComponent(slug)}`, {
     method: 'PUT',
@@ -190,29 +191,38 @@ export const getVault = async () =>
 export const createVault = (vault: Vault) =>
   call('/vault', { method: 'POST', body: vault });
 
-export const addVaultKey = (key: VaultKey) =>
-  call('/vault/keys', { method: 'POST', body: { key } });
+export const addVaultKey = (vault: string, key: VaultKey) =>
+  call('/vault/keys', { method: 'POST', body: { vault, key } });
+
+export const putSealedOrder = (vault: string, sealed: string) =>
+  call('/vault/order', { method: 'PUT', body: { vault, sealed } });
 
 export const deleteVault = () => call('/vault', { method: 'DELETE' });
 
-export const createSealed = (slug: string, sealed: string) =>
-  call('/sealed', { method: 'POST', body: { slug, sealed } });
+export const createSealed = (vault: string, slug: string, sealed: string) =>
+  call('/sealed', { method: 'POST', body: { vault, slug, sealed } });
 
-export const changeSealed = (slug: string, sealed: string) =>
-  call(`/sealed/${slug}`, { method: 'PUT', body: { sealed } });
+export const changeSealed = (vault: string, slug: string, sealed: string) =>
+  call(`/sealed/${slug}`, { method: 'PUT', body: { vault, sealed } });
 
 export const getEntries = async (slug: string) =>
   (await call<{ entries: StoredEntry[] }>(`${one(slug)}/entries`)).entries;
 
 export const postSeal = (
   slug: string,
-  body: { slug: string; sealed: string; entries: StoredEntry[] },
+  body: {
+    vault: string;
+    slug: string;
+    sealed: string;
+    entries: StoredEntry[];
+  },
 ) => call(`${one(slug)}/seal`, { method: 'POST', body });
 
 export const postUnseal = async (
   slug: string,
   body: Omit<HabitInput, 'private'> & {
     from: number | null;
+    addedOn: string | null;
     entries: StoredEntry[];
   },
 ) =>

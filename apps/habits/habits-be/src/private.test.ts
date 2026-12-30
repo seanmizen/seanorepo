@@ -43,13 +43,19 @@ const spec: Spec = {
   need: 'all',
   rest: true,
 };
+const tick: Spec = {
+  fields: [{ id: 'a', label: 'A', kind: 'check', extra: false }],
+  need: 'all',
+  rest: false,
+};
 const entry = { rest: false, values: { kind: [`${MARK} option`] } };
 
 const start = async () => {
   const dir = mkdtempSync(join(tmpdir(), 'habits-private-'));
   const path = join(dir, 'habits.sqlite');
   const db = openDatabase(path);
-  const store = createStore(db, path);
+  const warnings: string[] = [];
+  const store = createStore(db, path, (text) => warnings.push(text));
   const accounts = createAccounts(db);
   const mailer = offMailer();
   const app = buildApp({ store, accounts, mailer, logLevel: false });
@@ -77,7 +83,18 @@ const start = async () => {
     return { status: res.statusCode, json: res.json() };
   };
   const ann = await signIn('ann@example.com', 'ann');
-  return { dir, path, db, store, accounts, mailer, signIn, call, ann };
+  return {
+    dir,
+    path,
+    db,
+    store,
+    warnings,
+    accounts,
+    mailer,
+    signIn,
+    call,
+    ann,
+  };
 };
 
 /** A vault with a recovery key, as the page makes it. */
@@ -117,10 +134,11 @@ const toHex = (b: Uint8Array) => Buffer.from(b).toString('hex');
 const filesWith = (dir: string, text: string) =>
   readdirSync(dir).filter((f) => readFileSync(join(dir, f)).includes(text));
 
+type Vault = Awaited<ReturnType<typeof makeVault>>;
 type Env = Awaited<ReturnType<typeof start>>;
 
 /** An open habit with 3 days, and the body that encrypts it. */
-const openHabit = async (s: Env, key: CryptoKey) => {
+const openHabit = async (s: Env, { key, body: { id: vaultId } }: Vault) => {
   await s.call(s.ann.cookie, 'POST', '/mine', {
     name: `${MARK} name`,
     spec,
@@ -136,6 +154,7 @@ const openHabit = async (s: Env, key: CryptoKey) => {
     );
   const next = newSealedSlug();
   const body = async () => ({
+    vault: vaultId,
     slug: next,
     sealed: await seal(
       key,
@@ -166,8 +185,8 @@ describe('a habit that becomes private', () => {
       .query('INSERT INTO user_days VALUES (?, ?, ?, 1)')
       .run(s.ann.id, today, `{"old":"${MARK}"}`);
     writeFileSync(`${s.path}.before-custom-habits`, MARK);
-    await s.call(s.ann.cookie, 'POST', '/mine', { name: OPEN, spec });
-    const h = await openHabit(s, v.key);
+    await s.call(s.ann.cookie, 'POST', '/mine', { name: OPEN, spec: tick });
+    const h = await openHabit(s, v);
     // A removed name stays in free pages when nothing cleans them.
     expect(filesWith(s.dir, MARK).length).toBeGreaterThan(1);
 
@@ -181,14 +200,7 @@ describe('a habit that becomes private', () => {
       await h.body(),
     );
     expect(done.status).toBe(200);
-    // The other habit has the marker in its form, so take it out too.
-    await s.call(s.ann.cookie, 'PUT', '/mine/openmarkerish', {
-      spec: {
-        ...spec,
-        fields: [{ id: 'a', label: 'A', kind: 'check', extra: false }],
-      },
-    });
-    s.db.query('PRAGMA wal_checkpoint(TRUNCATE)').all();
+    // At once, with no other write and no checkpoint of the test.
     expect(filesWith(s.dir, MARK)).toEqual([]);
     expect(filesWith(s.dir, MARK.toLowerCase())).toEqual([]);
     // The search works: it finds the open habit.
@@ -205,7 +217,7 @@ describe('a habit that becomes private', () => {
   test('the same values come back for the user, and nothing for others', async () => {
     const s = await start();
     const v = await makeVault();
-    const h = await openHabit(s, v.key);
+    const h = await openHabit(s, v);
     await s.call(s.ann.cookie, 'POST', '/vault', v.body);
     await s.call(s.ann.cookie, 'POST', `/mine/${h.slug}/seal`, await h.body());
     const log = await s.call(
@@ -228,8 +240,8 @@ describe('a habit that becomes private', () => {
     const sealed = log.json.days[0].sealed[h.next];
     for (const [method, url, body] of [
       ['GET', `/mine/${h.next}/entries`],
-      ['PUT', `/sealed/${h.next}`, { sealed }],
-      ['PUT', `/log/${today}/${h.next}`, { sealed }],
+      ['PUT', `/sealed/${h.next}`, { sealed, vault: v.body.id }],
+      ['PUT', `/log/${today}/${h.next}`, { sealed, vault: v.body.id }],
       ['DELETE', `/mine/${h.next}`],
     ] as const)
       expect((await s.call(bob.cookie, method, url, body)).status).toBe(404);
@@ -239,7 +251,7 @@ describe('a habit that becomes private', () => {
   test('a change on another device, or a missing day, changes nothing', async () => {
     const s = await start();
     const v = await makeVault();
-    const h = await openHabit(s, v.key);
+    const h = await openHabit(s, v);
     await s.call(s.ann.cookie, 'POST', '/vault', v.body);
     const before = s.db.query('SELECT * FROM entries').all();
     const url = `/mine/${h.slug}/seal`;
@@ -270,7 +282,7 @@ describe('a habit that becomes private', () => {
   test('it can be open again, with each value', async () => {
     const s = await start();
     const v = await makeVault();
-    const h = await openHabit(s, v.key);
+    const h = await openHabit(s, v);
     await s.call(s.ann.cookie, 'POST', '/vault', v.body);
     await s.call(s.ann.cookie, 'POST', `/mine/${h.slug}/seal`, await h.body());
     const rows = (await s.call(s.ann.cookie, 'GET', `/mine/${h.next}/entries`))
@@ -308,6 +320,171 @@ describe('a habit that becomes private', () => {
   });
 });
 
+describe('what an admin can find out', () => {
+  test('the row does not show which habit it was', async () => {
+    const s = await start();
+    const v = await makeVault();
+    const bob = await s.signIn('bob@example.com', 'bob');
+    const h = await openHabit(s, v);
+    const old = s.store.habit(s.ann.id, h.slug);
+    // Bob uses it, so its public row stays.
+    await s.call(bob.cookie, 'POST', `/shared/${old?.shared?.id}/add`);
+    s.db
+      .query('UPDATE user_habits SET added_on = NULL WHERE id = ?')
+      .run(old?.id ?? 0);
+    await s.call(s.ann.cookie, 'POST', '/vault', v.body);
+    await s.call(s.ann.cookie, 'POST', `/mine/${h.slug}/seal`, await h.body());
+    const fresh = newSealedSlug();
+    const { sealed } = await h.body().catch(() => ({ sealed: '' }));
+    expect(sealed).toBe('');
+    const text = await seal(v.key, { name: 'x' }, at.habit(fresh), HABIT_SIZE);
+    await s.call(s.ann.cookie, 'POST', '/sealed', {
+      vault: v.body.id,
+      slug: fresh,
+      sealed: text,
+    });
+    // A habit that was open, and one that was always private: the same.
+    type Row = Record<string, string | number | null>;
+    const rows = s.db
+      .query<Row, []>('SELECT * FROM user_habits WHERE sealed IS NOT NULL')
+      .all();
+    expect(rows.length).toBe(2);
+    for (const r of rows) expect(r.id).toBeGreaterThan(999_999);
+    const known = rows.map(({ id: _i, slug: _s, sealed: _c, ...r }) => r);
+    expect(known[0]).toEqual(known[1]);
+    expect(known[0]).toMatchObject({
+      name: '',
+      spec: '{}',
+      created_at: 0,
+      added_on: null,
+      shared_id: null,
+    });
+    expect(rows.map((r) => String(r.sealed).length)).toEqual([2770, 2770]);
+    expect(
+      s.db
+        .query<Row, [number]>(
+          'SELECT owner_id, listed, created_at FROM shared_habits WHERE id = ?',
+        )
+        .get(old?.shared?.id ?? 0),
+    ).toEqual({ owner_id: null, listed: 0, created_at: 0 });
+  });
+
+  test('the order on the server has only the open habits', async () => {
+    const s = await start();
+    const v = await makeVault();
+    const { cookie } = s.ann;
+    const h = await openHabit(s, v);
+    for (const name of ['One', 'Two', 'Three'])
+      await s.call(cookie, 'POST', '/mine', { name, spec: tick });
+    await s.call(cookie, 'POST', '/vault', v.body);
+    await s.call(cookie, 'POST', `/mine/${h.slug}/seal`, await h.body());
+    await s.call(cookie, 'PUT', '/mine', { slugs: ['three', 'one', 'two'] });
+    const places = () =>
+      s.db
+        .query<{ position: number }, []>(
+          'SELECT position FROM user_habits WHERE sealed IS NOT NULL',
+        )
+        .all();
+    expect(places()).toEqual([{ position: 1_000_000 }]);
+    const order = await seal(v.key, [h.next], at.order(v.body.id), 4096);
+    await s.call(cookie, 'PUT', '/vault/order', {
+      vault: v.body.id,
+      sealed: order,
+    });
+    const mine = (await s.call(cookie, 'GET', '/mine')).json;
+    expect(mine.order).toBe(order);
+    expect(mine.habits.map((x: { slug: string }) => x.slug)).toEqual([
+      'three',
+      'one',
+      'two',
+      h.next,
+    ]);
+    // A new open habit goes after the open ones, not after a million.
+    await s.call(cookie, 'POST', '/mine', { name: 'Four', spec: tick });
+    expect(
+      s.db.query("SELECT position FROM user_habits WHERE slug = 'four'").get(),
+    ).toEqual({ position: 3 });
+  });
+});
+
+describe('the purge', () => {
+  test('a reader of the file delays it, and the log says so', async () => {
+    const s = await start();
+    const v = await makeVault();
+    const h = await openHabit(s, v);
+    await s.call(s.ann.cookie, 'POST', '/vault', v.body);
+    const reader = new Database(s.path);
+    reader.run('BEGIN');
+    reader.query('SELECT * FROM user_habits').all();
+    const t = Date.now();
+    const done = await s.call(
+      s.ann.cookie,
+      'POST',
+      `/mine/${h.slug}/seal`,
+      await h.body(),
+    );
+    // The habit is encrypted, so this is not an error.
+    expect(done.status).toBe(200);
+    expect(Date.now() - t).toBeLessThan(2000);
+    expect(s.warnings.length).toBe(1);
+    expect(s.warnings.join()).not.toContain(MARK);
+    reader.run('COMMIT');
+    reader.close();
+    // The next start tries again.
+    createStore(s.db, s.path);
+    expect(filesWith(s.dir, MARK)).toEqual([]);
+  });
+
+  test('a purge that throws does not undo or hide the change', async () => {
+    const s = await start();
+    const v = await makeVault();
+    const h = await openHabit(s, v);
+    await s.call(s.ann.cookie, 'POST', '/vault', v.body);
+    const run = s.db.run.bind(s.db);
+    s.db.run = ((sql: string) => {
+      if (sql === 'VACUUM') throw new Error('disk full');
+      return run(sql);
+    }) as typeof s.db.run;
+    const url = `/mine/${h.slug}/seal`;
+    const done = await s.call(s.ann.cookie, 'POST', url, await h.body());
+    expect(done.status).toBe(200);
+    expect(s.warnings.length).toBe(1);
+  });
+});
+
+describe('a page with the key of a vault that is gone', () => {
+  test('no write is saved, and the plain text stays', async () => {
+    const s = await start();
+    const { cookie } = s.ann;
+    const old = await makeVault();
+    const now = await makeVault();
+    await s.call(cookie, 'POST', '/vault', old.body);
+    await s.call(cookie, 'DELETE', '/vault');
+    await s.call(cookie, 'POST', '/vault', now.body);
+    const h = await openHabit(s, old);
+    const body = await h.body();
+    const url = `/mine/${h.slug}/seal`;
+    expect((await s.call(cookie, 'POST', url, body)).status).toBe(409);
+    expect(s.store.habit(s.ann.id, h.slug)?.name).toBe(`${MARK} name`);
+    // With the current vault, the same request works.
+    const good = { ...body, vault: now.body.id };
+    expect((await s.call(cookie, 'POST', url, good)).status).toBe(200);
+    const { sealed, slug } = body;
+    const vault = old.body.id;
+    for (const [method, path, payload] of [
+      ['POST', '/sealed', { vault, slug: newSealedSlug(), sealed }],
+      ['PUT', `/sealed/${slug}`, { vault, sealed }],
+      ['PUT', `/log/${today}/${slug}`, { vault, sealed }],
+      ['PUT', '/vault/order', { vault, sealed }],
+      ['POST', '/vault/keys', { vault, key: old.body.keys[0] }],
+    ] as const)
+      expect((await s.call(cookie, method, path, payload)).status).toBe(409);
+    expect((await s.call(cookie, 'GET', '/vault')).json.vault).toEqual(
+      now.body,
+    );
+  });
+});
+
 describe('the server takes no plain text for a private habit', () => {
   test('old pages get an error, and nothing is saved', async () => {
     const s = await start();
@@ -315,7 +492,7 @@ describe('the server takes no plain text for a private habit', () => {
     const { cookie } = s.ann;
     const plain = { name: MARK, spec, private: true };
     expect((await s.call(cookie, 'POST', '/mine', plain)).status).toBe(409);
-    const h = await openHabit(s, v.key);
+    const h = await openHabit(s, v);
     expect(
       (await s.call(cookie, 'PUT', `/mine/${h.slug}`, { private: true }))
         .status,
@@ -330,8 +507,12 @@ describe('the server takes no plain text for a private habit', () => {
     ).toBe(409);
     for (const sealed of [MARK, '', 'A'.repeat(60), JSON.stringify(entry), 7])
       expect(
-        (await s.call(cookie, 'PUT', `/log/${today}/${h.next}`, { sealed }))
-          .status,
+        (
+          await s.call(cookie, 'PUT', `/log/${today}/${h.next}`, {
+            sealed,
+            vault: v.body.id,
+          })
+        ).status,
       ).toBe(409);
     expect(
       (await s.call(cookie, 'POST', '/sealed', { slug: MARK, sealed: 'x' }))
@@ -343,7 +524,7 @@ describe('the server takes no plain text for a private habit', () => {
   test('the review email leaves the encrypted habits out', async () => {
     const s = await start();
     const v = await makeVault();
-    const h = await openHabit(s, v.key);
+    const h = await openHabit(s, v);
     await s.call(s.ann.cookie, 'POST', '/vault', v.body);
     await s.call(s.ann.cookie, 'POST', `/mine/${h.slug}/seal`, await h.body());
     s.accounts.setReview(s.ann.id, 'week', true);
@@ -362,7 +543,7 @@ describe('the keys on the server (REQ-HABITS-024)', () => {
   test('nothing in the database opens the data key', async () => {
     const s = await start();
     const v = await makeVault();
-    const h = await openHabit(s, v.key);
+    const h = await openHabit(s, v);
     await s.call(s.ann.cookie, 'POST', '/vault', v.body);
     await s.call(s.ann.cookie, 'POST', `/mine/${h.slug}/seal`, await h.body());
     // Each value in each table, as text and as bytes: what an admin has.
@@ -414,7 +595,7 @@ describe('the keys on the server (REQ-HABITS-024)', () => {
     ).toBe(400);
     // A new recovery code replaces the old one, and only that.
     const [key] = c.body.keys;
-    await s.call(cookie, 'POST', '/vault/keys', { key });
+    await s.call(cookie, 'POST', '/vault/keys', { key, vault: a.body.id });
     expect((await s.call(cookie, 'GET', '/vault')).json.vault.keys).toEqual([
       key,
     ]);
@@ -425,7 +606,7 @@ describe('the keys on the server (REQ-HABITS-024)', () => {
     const v = await makeVault();
     const { cookie } = s.ann;
     await s.call(cookie, 'POST', '/mine', { name: OPEN, spec });
-    const h = await openHabit(s, v.key);
+    const h = await openHabit(s, v);
     await s.call(cookie, 'POST', '/vault', v.body);
     await s.call(cookie, 'POST', `/mine/${h.slug}/seal`, await h.body());
     await s.call(cookie, 'DELETE', '/vault');

@@ -1,9 +1,15 @@
 import { type PointerEvent, useEffect, useRef, useState } from 'react';
 import type { Role } from '../habits-be/src/habit';
-import { type Habit, orderHabits, removeHabit, restoreHabit } from './api';
+import { type Habit, removeHabit, restoreHabit } from './api';
 import { LockedNote } from './PrivatePage';
 import { go, Link } from './route';
-import { makeOpen, makePrivate } from './sealed';
+import {
+  confirmOpen,
+  makeOpen,
+  makePrivate,
+  reorder,
+  saveOrder,
+} from './sealed';
 import { useHabits } from './useHabits';
 import { useVault } from './useVault';
 
@@ -34,8 +40,9 @@ const moved = (list: Habit[], from: number, to: number) => {
 
 /** The edit mode of the log: /log/edit (REQ-HABITS-018). Each change saves at once. */
 export const EditPage = () => {
-  const { habits, refresh, reload, flush } = useHabits();
+  const { habits, order, refresh, flush } = useHabits();
   const { state } = useVault();
+  const open = state.status === 'open' ? state : null;
   const [list, setList] = useState<Habit[]>([]);
   const [note, setNote] = useState<{ text: string; undo?: string } | null>(
     null,
@@ -63,21 +70,19 @@ export const EditPage = () => {
   /** The lock: to and from encrypted (REQ-HABITS-023). */
   const setPrivate = async (h: Habit, on: boolean) => {
     if (busy.current) return;
-    if (state.status !== 'open') return go('/private');
-    const { key } = state;
-    if (
-      !on &&
-      !window.confirm(
-        `Show ${h.name} to your followers? Its old entries show too, and are not encrypted any more.`,
-      )
-    )
-      return;
+    if (!open) return go('/private');
+    if (!on && !confirmOpen(h.name)) return;
     busy.current = true;
     setNote({ text: on ? 'Encrypting…' : 'Saving…' });
     try {
       if (!(await flush())) throw new Error('A change is not saved yet.');
       const input = { ...h, private: on, share: false };
-      await (on ? makePrivate(key, h, input) : makeOpen(key, h, input));
+      const slug = await (on ? makePrivate : makeOpen)(open, h, input);
+      // The place is not worth an error: the habit is saved.
+      await saveOrder(
+        open,
+        order.map((x) => (x === h.slug ? slug : x)),
+      ).catch(() => undefined);
       setNote({
         text: on
           ? `${h.name} is private and encrypted. Followers cannot see it.`
@@ -85,15 +90,23 @@ export const EditPage = () => {
       });
     } catch (e) {
       setNote({
-        text: `Nothing changed. ${e instanceof Error ? e.message : 'Try again.'}`,
+        text: `That did not finish. ${e instanceof Error ? e.message : 'Try again.'}`,
       });
     }
-    await reload();
+    await refresh();
     busy.current = false;
   };
 
-  const saveOrder = (next: Habit[]) =>
-    act(() => orderHabits(next.map((h) => h.slug)));
+  const saveList = (next: Habit[]) =>
+    act(() =>
+      saveOrder(
+        open,
+        reorder(
+          order,
+          next.map((h) => h.slug),
+        ),
+      ),
+    );
 
   const handle = (h: Habit, i: number) => ({
     onPointerDown: (e: PointerEvent<HTMLButtonElement>) => {
@@ -119,7 +132,7 @@ export const EditPage = () => {
       if (!drag.current) return;
       drag.current = null;
       setDragged(null);
-      saveOrder(list);
+      saveList(list);
     },
     onPointerCancel: () => {
       drag.current = null;
@@ -133,7 +146,7 @@ export const EditPage = () => {
       e.preventDefault();
       const next = moved(list, i, to);
       setList(next);
-      saveOrder(next);
+      saveList(next);
     },
   });
 

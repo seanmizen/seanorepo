@@ -32,6 +32,7 @@ const SECRET = {
   option: 'Marzipanic',
   number: '73519',
   converted: 'Wobblegong',
+  search: 'Kerfufflesome',
 };
 const OPEN = 'Openmarkerish';
 
@@ -155,7 +156,12 @@ const device = async () => {
   await p.setViewport({ width: 390, height: 844, deviceScaleFactor: 2 });
   p.setDefaultTimeout(8000);
   p.on('pageerror', (e) => errors.push(String(e)));
-  p.on('dialog', (d) => d.accept());
+  p.asked = 0;
+  p.answer = true;
+  p.on('dialog', (d) => {
+    p.asked++;
+    return p.answer ? d.accept() : d.dismiss();
+  });
   return p;
 };
 // A page in the background has no animation frames, so look by time.
@@ -211,10 +217,10 @@ const row = (p, name) =>
     );
     return r?.querySelector('.value')?.textContent;
   }, name);
-const signIn = async (p) => {
+const signIn = async (p, email = 'ann@example.com') => {
   await p.goto(`${SITE}/log`);
   await p.waitForSelector('#email');
-  await p.type('#email', 'ann@example.com');
+  await p.type('#email', email);
   await p.click('button[type=submit]');
   await wait(p, 'Local code');
   await p.type('#code', (await text(p)).match(/Local code: (\d{6})/)[1]);
@@ -315,8 +321,7 @@ try {
   await sleep(300);
   check(
     'the entry comes back after a reload, with no question',
-    (await text(a)).includes(SECRET.number) ||
-      (await row(a, SECRET.name)) !== 'Not done',
+    (await row(a, SECRET.name)) === SECRET.option,
     await row(a, SECRET.name),
   );
   await shot(a, 'log');
@@ -352,14 +357,24 @@ try {
       a.url().includes('habits=p-'),
     a.url(),
   );
-  // The name in the search box goes to the form, and not to a URL.
+  // The search and the name from it stay in the browser.
   await a.goto(`${SITE}/log/add`);
   await wait(a, 'POPULAR');
-  await click(a, '+Make your own habit');
+  await a.type('input[type=search]', SECRET.search);
+  await wait(a, 'No public habit matches');
+  await sleep(500);
+  await click(a, '+Make');
   await wait(a, 'WHAT DO YOU LOG?');
-  await type(a, 'Name of the habit', SECRET.name);
+  const typed = () =>
+    a.$eval('input[aria-label="Name of the habit"]', (e) => e.value);
+  check('the search word goes to the form', (await typed()) === SECRET.search);
   await a.reload();
   await wait(a, 'WHAT DO YOU LOG?');
+  check('it stays after a reload', (await typed()) === SECRET.search);
+  await a.goBack();
+  await wait(a, 'No public habit matches');
+  await a.reload();
+  await wait(a, 'No public habit matches');
 
   // An open habit with entries becomes private.
   await a.goto(`${SITE}/log/new`);
@@ -378,7 +393,7 @@ try {
   const before = await sql('SELECT * FROM entries ORDER BY habit_id');
   dropSeal = true;
   await click(a, `${SECRET.converted}: private`);
-  await wait(a, 'Nothing changed');
+  await wait(a, 'That did not finish');
   dropSeal = false;
   check(
     'an interrupted encryption changes nothing',
@@ -393,6 +408,13 @@ try {
   await wait(a, 'LOGGED');
   await wait(a, SECRET.converted);
   await sleep(300);
+  const names = (p) =>
+    p.$$eval('.group .name', (x) => x.map((e) => e.textContent).join());
+  check(
+    'it keeps its place',
+    (await names(a)) === `${OPEN},${SECRET.changed},${SECRET.converted}`,
+    await names(a),
+  );
   check(
     'its entry comes with it',
     (await row(a, SECRET.converted)) === 'Done',
@@ -479,7 +501,7 @@ try {
   check(
     'the recovery code gives the same entries',
     (await row(b, SECRET.converted)) === 'Done' &&
-      (await row(b, SECRET.changed)) !== 'Not done',
+      (await row(b, SECRET.changed)) === SECRET.option,
   );
 
   // Sign out removes the key. The passkey opens it again.
@@ -565,9 +587,60 @@ try {
     (await row(a, SECRET.converted)) === 'Done',
   );
 
-  // Each key is lost: start again.
+  // Move a private habit up, then the open ones on a locked phone.
+  await a.goto(`${SITE}/log/edit`);
+  await wait(a, SECRET.changed);
+  const up = async (p, name) => {
+    const h = await p.$(`button[aria-label^="Move ${name}"]`);
+    await h.focus();
+    await h.press('ArrowUp');
+    await sleep(500);
+  };
+  await up(a, SECRET.changed);
+  await a.reload();
+  await wait(a, SECRET.changed);
+  const full = `${SECRET.changed},${OPEN},${SECRET.converted}`;
+  check(
+    'a private habit moves',
+    (await names(a)).startsWith(full),
+    await names(a),
+  );
   const c = await device();
   await signIn(c);
+  await wait(c, '1 private habit is locked');
+  await c.goto(`${SITE}/log/edit`);
+  await wait(c, SECRET.converted);
+  await up(c, SECRET.converted);
+  await a.reload();
+  await wait(a, SECRET.changed);
+  check(
+    'a move on a locked phone keeps the place of the private one',
+    (await names(a)).startsWith(
+      `${SECRET.changed},${SECRET.converted},${OPEN}`,
+    ),
+    await names(a),
+  );
+
+  // The form asks before it shows a private habit to others.
+  await click(a, SECRET.changed);
+  await wait(a, 'DETAILS');
+  await click(a, 'Private');
+  a.answer = false;
+  const asked = a.asked;
+  await click(a, 'Save');
+  await sleep(400);
+  check(
+    'the form asks first',
+    a.asked === asked + 1 &&
+      (await sql('SELECT 1 FROM user_habits WHERE sealed IS NOT NULL'))
+        .length === 1,
+  );
+  a.answer = true;
+
+  // Each key is lost on this phone: start again, while `a` is open.
+  await a.goto(`${SITE}/log/edit`);
+  await wait(a, SECRET.converted);
+  await c.goto(`${SITE}/log`);
   await wait(c, '1 private habit is locked');
   await click(c, 'Unlock');
   await click(c, 'Delete them and start again');
@@ -578,6 +651,65 @@ try {
     'to start again keeps the open habits',
     (await text(c)).includes(SECRET.converted) &&
       !(await text(c)).includes('locked'),
+  );
+  // The phone sets up a new vault. The other page still has the old key.
+  await c.goto(`${SITE}/private`);
+  await click(c, 'Use only a recovery code');
+  await wait(c, 'YOUR RECOVERY CODE');
+  const code3 = await c.$eval('.recovery', (e) => e.textContent);
+  await type(c, 'Type the last 4 characters', code3.slice(-4));
+  await click(c, 'I have saved it');
+  await wait(c, 'Private habits are ready');
+  await click(a, `${SECRET.converted}: private`);
+  await wait(a, 'changed on another device');
+  const kept = await sql(
+    'SELECT name FROM user_habits WHERE sealed IS NULL ORDER BY position',
+  );
+  check(
+    'an old key encrypts nothing',
+    kept.length === 2 && kept.some((h) => h.name === SECRET.converted),
+    JSON.stringify(kept),
+  );
+
+  // Encrypt on one phone, while the log is open on the other one.
+  await a.goto(`${SITE}/log`);
+  await wait(a, SECRET.converted);
+  await sleep(300);
+  await c.goto(`${SITE}/log/edit`);
+  await wait(c, SECRET.converted);
+  await click(c, `${SECRET.converted}: private`);
+  await wait(c, 'is private and encrypted');
+  await click(a, SECRET.converted);
+  await wait(a, 'The habit changed');
+  await wait(a, '1 private habit is locked');
+  check(
+    'an old page says that it did not save, and shows what is there',
+    (await row(a, SECRET.converted)) === undefined,
+  );
+
+  // Another person signs in, in a second tab of the same browser.
+  const tab2 = await c.browserContext().newPage();
+  tab2.setDefaultTimeout(8000);
+  await c.goto(`${SITE}/log`);
+  await wait(c, SECRET.converted);
+  await tab2.goto(`${SITE}/users/ann`);
+  await click(tab2, 'Sign out');
+  await signIn(tab2, 'dan@example.com');
+  await wait(tab2, 'Welcome');
+  await tab2.$eval('input.inline', (x) => x.select());
+  await tab2.type('input.inline', 'dan');
+  await tab2.click('button[type=submit]');
+  await wait(tab2, 'Add your first habit');
+  await c.bringToFront();
+  check(
+    'the first tab is on the screen again',
+    (await c.evaluate(() => document.visibilityState)) === 'visible',
+  );
+  await c.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await wait(c, 'Add your first habit');
+  check(
+    'nothing of the first person stays on the screen',
+    !(await text(c)).includes(SECRET.converted),
   );
   check(
     'no sideways scroll',

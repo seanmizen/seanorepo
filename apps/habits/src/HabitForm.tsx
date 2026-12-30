@@ -12,8 +12,15 @@ import { changeHabit, createHabit, type Habit, type HabitInput } from './api';
 import { HabitRow } from './HabitRow';
 import { NumberInput, Segments, Switch } from './habits';
 import { VaultGate } from './PrivatePage';
-import { go, Link } from './route';
-import { changePrivate, createPrivate, makeOpen, makePrivate } from './sealed';
+import { go, Link, stateText } from './route';
+import {
+  changePrivate,
+  confirmOpen,
+  createPrivate,
+  makeOpen,
+  makePrivate,
+  saveOrder,
+} from './sealed';
 import { useHabits } from './useHabits';
 import { useVault } from './useVault';
 
@@ -302,7 +309,7 @@ const HabitForm = ({
   habit?: Habit;
   firstName?: string;
 }) => {
-  const { habits, reload, flush } = useHabits();
+  const { habits, order, refresh, flush } = useHabits();
   const { state } = useVault();
   const [name, setName] = useState(habit?.name ?? firstName);
   const [start] = useState(() => guess(firstName));
@@ -367,21 +374,33 @@ const HabitForm = ({
       private: isPrivate,
       share: canShare && share,
     };
+    if (habit?.sealed && !isPrivate && !confirmOpen(name)) return;
     setBusy(true);
     try {
       if (needsKey && state.status !== 'open')
         throw new Error('Set up or unlock private habits first.');
-      const key = state.status === 'open' ? state.key : null;
+      const open = state.status === 'open' ? state : null;
       if (!(await flush()))
         throw new Error('A change in the log is not saved yet. Try again.');
-      if (!key || (!isPrivate && !habit?.sealed)) {
+      let slug = habit?.slug;
+      if (!open || (!isPrivate && !habit?.sealed)) {
         if (habit) await changeHabit(habit.slug, body);
         else await createHabit(body);
-      } else if (!habit) await createPrivate(key, body);
-      else if (!habit.sealed) await makePrivate(key, habit, body);
-      else if (isPrivate) await changePrivate(key, habit, body);
-      else await makeOpen(key, habit, body);
-      await reload();
+      } else if (!habit) slug = await createPrivate(open, body);
+      else if (!habit.sealed) slug = await makePrivate(open, habit, body);
+      else if (isPrivate) await changePrivate(open, habit, body);
+      else slug = await makeOpen(open, habit, body);
+      // The habit keeps its place with its new slug. A new one goes last.
+      if (slug && slug !== habit?.slug) {
+        const next = slug;
+        await saveOrder(
+          open,
+          habit
+            ? order.map((x) => (x === habit.slug ? next : x))
+            : [...order, next],
+        ).catch(() => undefined);
+      }
+      await refresh();
       go(habit ? '/log/edit' : '/log');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Not saved. Try again.');
@@ -594,14 +613,9 @@ const HabitForm = ({
 };
 
 /** /log/new. The name from the search is in the state of the page (go()). */
-export const NewHabitPage = () => {
-  const name = (window.history.state as { name?: unknown } | null)?.name;
-  return (
-    <HabitForm
-      firstName={typeof name === 'string' ? name.slice(0, LIMITS.name) : ''}
-    />
-  );
-};
+export const NewHabitPage = () => (
+  <HabitForm firstName={stateText('name').slice(0, LIMITS.name)} />
+);
 
 /** /log/edit/<slug> */
 export const EditHabitPage = ({ slug }: { slug: string }) => {

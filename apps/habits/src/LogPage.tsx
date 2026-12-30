@@ -44,6 +44,7 @@ const saveText: Record<SaveState, string> = {
   saved: 'Saved',
   saving: 'Saving…',
   error: 'Not saved. Trying again…',
+  refused: 'Not saved. The habit changed.',
 };
 
 type Props = {
@@ -157,7 +158,13 @@ export const LogPage = ({ date, days, load, update, saveState }: Props) => {
               {logged} OF {rows.length} LOGGED
             </span>
             <span className="label-end">
-              <output className={saveState === 'error' ? 'error' : undefined}>
+              <output
+                className={
+                  saveState === 'error' || saveState === 'refused'
+                    ? 'error'
+                    : undefined
+                }
+              >
                 {saveText[saveState]}
               </output>
               <Link className="text-link edit" href="/log/edit">

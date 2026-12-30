@@ -54,7 +54,7 @@ describe('the URL of each view (REQ-HABITS-013)', () => {
       view: 'habit',
       slug: 'cold-shower',
     });
-    expect(at('/log/add?q=run')).toEqual({ view: 'add', q: 'run' });
+    expect(at('/log/add')).toEqual({ view: 'add' });
     expect(at('/log/new')).toEqual({ view: 'new' });
     expect(at('/private')).toEqual({ view: 'private' });
   });

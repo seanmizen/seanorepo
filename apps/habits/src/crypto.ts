@@ -51,6 +51,7 @@ export const newSealedSlug = () => `p-${hex(randomBytes(16))}`;
 export const at = {
   habit: (slug: string) => `habits/v1/habit/${slug}`,
   entry: (slug: string, date: string) => `habits/v1/entry/${slug}/${date}`,
+  order: (vault: string) => `habits/v1/order/${vault}`,
   key: (vault: string, keyId: string) => `habits/v1/key/${vault}/${keyId}`,
 };
 
@@ -114,6 +115,7 @@ export const unseal = async (
 /** An entry has 256 bytes or more, and a habit 2048 or more. */
 export const ENTRY_SIZE = 256;
 export const HABIT_SIZE = 2048;
+export const ORDER_SIZE = 4096;
 
 /** The data key for use. No script can read its bytes from it. */
 export const importDataKey = (raw: Bytes) =>

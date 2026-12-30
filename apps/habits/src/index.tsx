@@ -117,16 +117,17 @@ const Main = ({
   const [today, setToday] = useState(todayKey);
   const vault = useLoadVault(me.username);
   const { state } = vault;
-  const [version, setVersion] = useState(0);
-  const { days, damaged, load, update, flush, saveState, loadError } = useDays(
-    state?.status === 'open' ? state.key : null,
-    version,
-  );
   const { loaded, refresh, failed } = useLoadHabits(state);
-  const reload = useCallback(async () => {
-    setVersion((v) => v + 1);
-    await refresh();
-  }, [refresh]);
+  const refreshVault = vault.refresh;
+  const reloadAll = useCallback(() => {
+    refreshVault();
+    refresh();
+  }, [refreshVault, refresh]);
+  const { days, damaged, load, update, flush, saveState, loadError } = useDays(
+    state?.status === 'open' ? state : null,
+    [...(loaded?.order ?? [])].sort().join(),
+    reloadAll,
+  );
   const unreadable = damaged.size + (loaded?.unreadable ?? 0);
   const [pauses, setPauses] = useState<Pause[]>([]);
   useEffect(() => {
@@ -140,10 +141,14 @@ const Main = ({
   // The app can stay open overnight on the home screen. /log and /calendar
   // have no date, so they move to the new day.
   useEffect(() => {
-    const onShow = () => setToday(todayKey());
+    const onShow = () => {
+      setToday(todayKey());
+      // Another device can have changed the habits or the vault.
+      if (document.visibilityState === 'visible') reloadAll();
+    };
     document.addEventListener('visibilitychange', onShow);
     return () => document.removeEventListener('visibilitychange', onShow);
-  }, []);
+  }, [reloadAll]);
 
   // One address for each view: / and /?date= become /log and /log/<date>.
   const isRoot = path === '/';
@@ -167,8 +172,8 @@ const Main = ({
       value={{
         habits: loaded?.habits ?? [],
         locked: loaded?.locked ?? 0,
+        order: loaded?.order ?? [],
         refresh,
-        reload,
         flush,
         damaged,
       }}
@@ -215,7 +220,7 @@ const Main = ({
             ) : route.view === 'habit' ? (
               <EditHabitPage key={route.slug} slug={route.slug} />
             ) : route.view === 'add' ? (
-              <AddPage q={route.q} />
+              <AddPage />
             ) : route.view === 'new' ? (
               <NewHabitPage />
             ) : route.view === 'log' ? (
@@ -323,6 +328,8 @@ const App = () => {
   if (!me.username) return <PickName me={me} onDone={(m) => setMe(m)} />;
   return (
     <Main
+      // Another user can sign in from another tab. Nothing of the first stays.
+      key={me.email}
       me={{ ...me, username: me.username }}
       unread={unread}
       setUnread={setUnread}

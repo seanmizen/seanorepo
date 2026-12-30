@@ -1,16 +1,19 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { type Field, LIMITS } from '../habits-be/src/habit';
 import {
   addShared,
   deleteHabit,
+  getShared,
   restoreHabit,
   type SharedHabit,
-  searchShared,
 } from './api';
-import { Link, replace } from './route';
+import { Link, replace, stateText } from './route';
 import { useHabits } from './useHabits';
 
-const SEARCH_DELAY_MS = 250;
+/** Safari allows 100 changes of the history state in 30 seconds. */
+const SEARCH_DELAY_MS = 350;
+/** The list on the screen has this many habits or fewer. */
+const SHOWN = 50;
 
 const people = (n: number) => `${n} ${n === 1 ? 'person' : 'people'}`;
 
@@ -23,8 +26,8 @@ export const fieldsText = (fields: Field[]) => {
 };
 
 /**
- * The public list with its search (REQ-HABITS-019). `q` comes from the URL
- * on the page /log/add.
+ * The public list with its search (REQ-HABITS-019). The search runs here, so
+ * the name of a habit that becomes private does not go to the server.
  */
 export const AddHabits = ({
   q = '',
@@ -35,40 +38,33 @@ export const AddHabits = ({
 }) => {
   const { habits: mine, refresh } = useHabits();
   const [text, setText] = useState(q);
-  const [found, setFound] = useState<SharedHabit[] | null>(null);
+  const [all, setAll] = useState<SharedHabit[] | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const last = useRef('');
-
-  const search = useCallback((s: string) => {
-    last.current = s;
-    return searchShared(s).then(
-      (h) => {
-        // A slow old answer does not replace a new one.
-        if (last.current !== s) return;
-        setFound(h);
-        setError('');
-      },
-      () => setError('Could not load the list. Check the connection.'),
-    );
-  }, []);
-
-  const first = useRef(true);
+  const load = useCallback(
+    () =>
+      getShared().then(
+        (h) => {
+          setAll(h);
+          setError('');
+        },
+        () => setError('Could not load the list. Check the connection.'),
+      ),
+    [],
+  );
   useEffect(() => {
-    const wait = first.current ? 0 : SEARCH_DELAY_MS;
-    first.current = false;
-    const t = setTimeout(() => {
-      search(text);
-      onSearch?.(text);
-    }, wait);
+    load();
+  }, [load]);
+  useEffect(() => {
+    const t = setTimeout(() => onSearch?.(text), SEARCH_DELAY_MS);
     return () => clearTimeout(t);
-  }, [text, search, onSearch]);
+  }, [text, onSearch]);
 
   const act = async (work: () => Promise<unknown>) => {
     setBusy(true);
     try {
       await work();
-      await Promise.all([refresh(), search(text)]);
+      await Promise.all([refresh(), load()]);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'That did not work.');
     } finally {
@@ -77,6 +73,12 @@ export const AddHabits = ({
   };
 
   const name = text.trim();
+  const word = name.replace(/^@/, '').toLowerCase();
+  const found = all
+    ?.filter((h) =>
+      [h.name, h.owner ?? ''].some((x) => x.toLowerCase().includes(word)),
+    )
+    .slice(0, SHOWN);
   const removed = mine.filter((h) => h.removedOn !== null);
 
   return (
@@ -201,14 +203,12 @@ export const AddHabits = ({
   );
 };
 
-/** /log/add?q= */
-export const AddPage = ({ q }: { q: string }) => {
-  // The search is in the URL, so Back from the form gives it again.
-  const onSearch = useCallback(
-    (s: string) =>
-      replace(s.trim() ? `/log/add?q=${encodeURIComponent(s)}` : '/log/add'),
-    [],
-  );
+/** /log/add */
+export const AddPage = () => {
+  // The search stays with the page, so Back from the form gives it again.
+  const onSearch = useCallback((q: string) => {
+    if (window.location.pathname === '/log/add') replace('/log/add', { q });
+  }, []);
   return (
     <main className="page">
       <Link className="link back" href="/log/edit">
@@ -222,7 +222,7 @@ export const AddPage = ({ q }: { q: string }) => {
           </Link>
         </div>
       </header>
-      <AddHabits q={q} onSearch={onSearch} />
+      <AddHabits q={stateText('q')} onSearch={onSearch} />
     </main>
   );
 };

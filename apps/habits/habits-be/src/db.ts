@@ -1,7 +1,7 @@
 import { Database } from 'bun:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { migrate, purge } from './migrate';
+import { migrate } from './migrate';
 
 /**
  * The database. In Docker the file is on a named volume, so a redeploy keeps
@@ -95,8 +95,6 @@ const openDatabase = (path: string): Database => {
     "CREATE UNIQUE INDEX IF NOT EXISTS reminder_once ON notifications (user_id, date) WHERE kind = 'reminder'",
   );
   migrate(db, path);
-  if (db.query('SELECT 1 FROM user_habits WHERE sealed IS NOT NULL').get())
-    purge(db, path);
   return db;
 };
 

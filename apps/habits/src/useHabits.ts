@@ -6,11 +6,13 @@ import {
   useState,
 } from 'react';
 import { getHabits, type Habit } from './api';
-import { readHabit } from './sealed';
+import { readHabit, readOrder } from './sealed';
 import type { VaultState } from './useVault';
 
 type Loaded = {
   habits: Habit[];
+  /** The slugs of all the habits, the locked and unreadable ones too. */
+  order: string[];
   /** The private habits that wait for a key. */
   locked: number;
   /** The private habits that did not decrypt. */
@@ -24,27 +26,35 @@ type Loaded = {
 export const useLoadHabits = (vault: VaultState | null) => {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [failed, setFailed] = useState(false);
-  const key = vault?.status === 'open' ? vault.key : null;
+  const open = vault?.status === 'open' ? vault : null;
   const ready = vault !== null;
   const refresh = useCallback(async () => {
     if (!ready) return;
     try {
-      const out: Loaded = { habits: [], locked: 0, unreadable: 0 };
-      for (const h of await getHabits()) {
+      const out: Loaded = { habits: [], order: [], locked: 0, unreadable: 0 };
+      const got = await getHabits();
+      out.order = await readOrder(
+        open,
+        got.order,
+        got.habits.map((h) => h.slug),
+      );
+      for (const h of got.habits) {
         if (h.sealed === null) out.habits.push(h);
-        else if (!key) out.locked++;
+        else if (!open) out.locked++;
         else
-          await readHabit(key, h).then(
+          await readHabit(open.key, h).then(
             (x) => out.habits.push(x),
             () => out.unreadable++,
           );
       }
+      const place = (h: Habit) => out.order.indexOf(h.slug);
+      out.habits.sort((a, b) => place(a) - place(b));
       setLoaded(out);
       setFailed(false);
     } catch {
       setFailed(true);
     }
-  }, [ready, key]);
+  }, [ready, open]);
   useEffect(() => {
     refresh();
   }, [refresh]);
@@ -53,19 +63,18 @@ export const useLoadHabits = (vault: VaultState | null) => {
 
 export const HabitsContext = createContext<{
   habits: Habit[];
+  order: string[];
   locked: number;
   refresh: () => Promise<void>;
-  /** After a habit changes to or from private: its slug is new. */
-  reload: () => Promise<void>;
   /** Sends each waiting save. False: one did not work. */
   flush: () => Promise<boolean>;
   /** `date/slug` of each private entry that did not decrypt. */
   damaged: ReadonlySet<string>;
 }>({
   habits: [],
+  order: [],
   locked: 0,
   refresh: async () => undefined,
-  reload: async () => undefined,
   flush: async () => true,
   damaged: new Set(),
 });

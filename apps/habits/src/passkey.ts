@@ -69,8 +69,16 @@ export const readPasskey = async (
   return { credential: toBase64(new Uint8Array(c.rawId)), secret };
 };
 
-/** Makes a passkey, and gives its secret. */
-export const makePasskey = async (username: string, existing: string[]) => {
+/**
+ * Makes a passkey, and gives its secret. Some browsers give the secret only
+ * when the passkey is used. Safari lets the page ask for that only after a new
+ * tap, so `nextTap` waits for one.
+ */
+export const makePasskey = async (
+  username: string,
+  existing: string[],
+  nextTap: () => Promise<void>,
+) => {
   const salt = randomBytes(32);
   const c = await ask(() =>
     navigator.credentials.create({
@@ -101,9 +109,10 @@ export const makePasskey = async (username: string, existing: string[]) => {
   const { prf } = c.getClientExtensionResults() as { prf?: Prf };
   if (!prf?.enabled && !prf?.results) throw new NoPasskey(UNSUPPORTED);
   const credential = toBase64(new Uint8Array(c.rawId));
-  // Some browsers give the secret only when the passkey is used.
-  const secret =
-    secretOf(c) ??
-    (await readPasskey([{ credential, salt: toBase64(salt) }])).secret;
+  let secret = secretOf(c);
+  if (!secret) {
+    await nextTap();
+    secret = (await readPasskey([{ credential, salt: toBase64(salt) }])).secret;
+  }
   return { credential, salt: toBase64(salt), secret };
 };

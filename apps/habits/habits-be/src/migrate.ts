@@ -16,7 +16,8 @@ import { LEGACY_HABITS, PUBLIC_SEEDS } from './seeds';
  * (REQ-HABITS-023).
  */
 
-const VERSION = 3;
+/** A new table or column does not change it, so the version before can run. */
+const VERSION = 2;
 
 const createTables = (db: Database) => {
   // The public list. A user who adds a habit gets a copy, so a change here
@@ -69,6 +70,8 @@ const createVault = (db: Database) => {
   db.run(`CREATE TABLE vaults (
     user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     id TEXT NOT NULL UNIQUE,
+    -- The order of all the habits, as ciphertext.
+    habit_order TEXT,
     created_at INTEGER NOT NULL
   )`);
   // The key of the user, encrypted by a passkey or by the recovery code. The
@@ -89,14 +92,22 @@ const copyPath = (path: string) => `${path}.before-custom-habits`;
 
 /**
  * Removes the plain text that a delete leaves in the file: free pages, the
- * WAL, and the copy from before the move. It runs after a habit is encrypted,
- * and at each start with an encrypted habit, because the first run can stop
- * half way.
+ * WAL, and the copy from before the move. False: another process reads the
+ * file now, so the WAL can still have the text. Run it again later.
  */
-const purge = (db: Database, path: string) => {
+const purge = (db: Database, path: string): boolean => {
   if (path !== ':memory:') rmSync(copyPath(path), { force: true });
-  db.run('VACUUM');
-  db.query('PRAGMA wal_checkpoint(TRUNCATE)').all();
+  // Do not hold up the other requests while something else has the file.
+  db.run('PRAGMA busy_timeout = 100');
+  try {
+    db.run('VACUUM');
+    const r = db
+      .query<{ busy: number }, []>('PRAGMA wal_checkpoint(TRUNCATE)')
+      .get();
+    return r?.busy === 0;
+  } finally {
+    db.run('PRAGMA busy_timeout = 5000');
+  }
 };
 
 /** An old day as one entry for each habit. */
@@ -201,12 +212,11 @@ const migrate = (db: Database, path: string, now = Date.now()) => {
   const version = db
     .query<{ user_version: number }, []>('PRAGMA user_version')
     .get()?.user_version;
-  if (version === VERSION) return;
-  if (version === 2) {
-    db.transaction(() => {
-      createVault(db);
-      db.run(`PRAGMA user_version = ${VERSION}`);
-    }).immediate();
+  if (version === VERSION) {
+    const has = db
+      .query("SELECT 1 FROM sqlite_master WHERE name = 'vaults'")
+      .get();
+    if (!has) db.transaction(() => createVault(db)).immediate();
     return;
   }
   // A copy of the file from before the move, on the same volume.

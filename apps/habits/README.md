@@ -42,7 +42,7 @@ Each view has a URL (REQ-HABITS-013). `src/route.tsx` reads it:
 | `/log`, `/log/YYYY-MM-DD` | Log: today, or that day. `/` and `/?date=` go here. |
 | `/log/edit` | The edit mode: order, remove, private, and a link to each habit. |
 | `/log/edit/<habit>` | The form of one habit. |
-| `/log/add` | The public habits, with a search (`?q=`), and the removed habits. |
+| `/log/add` | The public habits, with a search, and the removed habits. The search runs in the page and is in the history state (REQ-HABITS-023). |
 | `/log/new` | The form for a new habit. The name from the search is in the history state, not in the URL (REQ-HABITS-023). |
 | `/private` | Set up, unlock and encrypt the private habits (REQ-HABITS-024). |
 | `/calendar`, `/calendar/YYYY-MM` | Calendar: this month, or that month. `?habits=gym,creatine` colours the days for only those habits: green when each one is done, yellow for some, purple for a rest day (REQ-HABITS-015). |
@@ -125,24 +125,40 @@ server and the database have only ciphertext. The code is in `src/crypto.ts`
 - The slug of an encrypted habit is random, and the ciphertext has a fixed
   size (or the next power of two).
 
-When an open habit becomes private, the server replaces each row in one
-transaction. Then it removes the old text: the rows of the user in
-`user_days`, the copy `.before-custom-habits`, the free pages and the WAL.
+- Each write has the id of the vault. The server refuses a write with the key
+  of a vault that is gone, because nobody could read it.
+- The order of the private habits is ciphertext too.
 
-**It does not hide** how many private habits a user has, on which days a row
-changed, or the order of the habits. It does not detect an admin who deletes a
-row, or who puts back an older version of the same row. It does not stop an
-admin who changes the code of the page: that code has the key. Backups from
-before the encryption keep the plain text, so delete them. At the log level
-`debug`, the server writes the URL of each request, and the URL of an open
-habit has its name.
+When an open habit becomes private, a new row with a random number replaces
+the old one, in one transaction. Then the server removes the old text: the
+rows of the user in `user_days`, the copy `.before-custom-habits`, the free
+pages and the WAL. While another process reads the file, this can fail. The
+server logs a warning, and tries again each minute and at each start.
+
+**What it does not hide:**
+
+- How many private habits a user has, the dates that have an entry, the time
+  of each save, and the date that a habit was removed.
+- The name of a public habit that other people added before its owner made it
+  private. Their copies stay. The link to the owner goes.
+- The name of an open habit, in old copies: backups from before the
+  encryption, and review emails that went out before. Delete the backups. At
+  the log level `debug`, the server also writes the URL of each request, and
+  the URL of an open habit has its name.
+- A change by a page that is still open on another device, and does not know
+  yet that the habit is private. The server refuses it and does not save it.
+
+**What it does not stop:** an admin who changes the code of the page, because
+that code has the key. It also does not detect an admin who deletes a row, or
+puts back an older version of the same row.
 
 **A user who loses the passkey and the recovery code loses the private
-habits.** Nobody can restore them.
+habits.** Nobody can restore them. A device can ask for one of them again
+before sign-out: Safari can delete the data of a site that nobody uses.
 
 A habit that was private before this version stays hidden and unencrypted,
 until the user opens `/private` and encrypts it. The review emails do not
-include encrypted habits.
+include private habits.
 
 `yarn workspace habits test:private` runs the real page in Chrome, and looks
 for marker words in each request, each file and the log.
@@ -198,7 +214,7 @@ All routes start with `/api/habits`. "Session": the cookie from sign-in.
 | `POST /auth/sign-out` | anyone | Ends the session. |
 | `GET /me` | anyone | `{ user, unread }`. `user` is null when signed out. |
 | `PUT /me` | session | `{ username, name }`. |
-| `GET /mine` | session | `{ habits }`: each habit of the user in order, the removed ones too. |
+| `GET /mine` | session | `{ habits, order }`: each habit of the user in order, the removed ones too. |
 | `POST /mine` | session | `{ name, spec, role, private, share }`. Makes a habit. |
 | `PUT /mine` | session | `{ slugs }`: the new order. |
 | `PUT /mine/:slug` | session | Any of the fields of `POST /mine`. |
@@ -206,11 +222,12 @@ All routes start with `/api/habits`. "Session": the cookie from sign-in.
 | `POST /mine/:slug/restore` | session | Puts a removed habit back. |
 | `GET /vault` | session | `{ vault: { id, keys } }`, or null. Each key is ciphertext. |
 | `POST /vault`, `POST /vault/keys` | session | Makes the vault, or adds a passkey, or replaces the recovery code. |
+| `PUT /vault/order` | session | `{ vault, sealed }`. The order of all the habits, as ciphertext. |
 | `DELETE /vault` | session | Deletes the vault and each encrypted habit. |
-| `POST /sealed`, `PUT /sealed/:slug` | session | `{ slug, sealed }`. Makes or changes an encrypted habit. |
+| `POST /sealed`, `PUT /sealed/:slug` | session | `{ vault, slug, sealed }`. Makes or changes an encrypted habit. |
 | `GET /mine/:slug/entries` | session | Each entry of one habit. |
 | `POST /mine/:slug/seal`, `/unseal` | session | Changes a habit to or from encrypted, with each entry, in one step. |
-| `GET /shared?q=` | session | The public habits: `{ id, name, spec, owner, users, yesterday, added }`. |
+| `GET /shared?q=` | session | The public habits. The page does not send `q`: `{ id, name, spec, owner, users, yesterday, added }`. |
 | `POST /shared/:id/add` | session | Adds a copy of a public habit. |
 | `GET /log?from=&to=` | session | `{ days: [{ date, acknowledged, entries }] }`, with `entries` by habit slug. YYYY-MM-DD, both included, at most 400 days. |
 | `PUT /log/:date/:slug` | session | Saves one entry, and acknowledges the day. |

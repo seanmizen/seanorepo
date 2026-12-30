@@ -39,5 +39,13 @@ export const savedKey = (vaultId: string): Promise<CryptoKey | undefined> =>
 export const saveKey = (vaultId: string, key: CryptoKey) =>
   run('readwrite', (s) => s.put(key, vaultId)).catch(() => undefined);
 
+/** Forgets each key but the one of this vault: another person used the device. */
+export const keepOnly = async (vaultId: string | null) => {
+  const ids = await run('readonly', (s) => s.getAllKeys()).catch(() => []);
+  for (const id of ids)
+    if (id !== vaultId)
+      await run('readwrite', (s) => s.delete(id)).catch(() => undefined);
+};
+
 export const forgetKeys = () =>
   run('readwrite', (s) => s.clear()).catch(() => undefined);

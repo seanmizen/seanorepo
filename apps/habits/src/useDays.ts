@@ -3,8 +3,10 @@ import { type Entry, emptyEntry, isSealedSlug } from '../habits-be/src/habit';
 import { ApiError, fetchLog, saveEntry } from './api';
 import type { Entries } from './day';
 import { readEntry, sealEntry } from './sealed';
+import type { OpenVault } from './useVault';
 
-export type SaveState = 'saved' | 'saving' | 'error';
+/** refused: the habit changed on another device, and the change is lost. */
+export type SaveState = 'saved' | 'saving' | 'error' | 'refused';
 
 /** How long to wait after the last tap before the save. */
 const SAVE_DELAY_MS = 500;
@@ -26,11 +28,18 @@ type Loaded = {
  * goes again until it works. A day that is not in `days` has not loaded, and
  * the user cannot change it yet: a save would replace its entry.
  *
- * `key` opens the entries of private habits (REQ-HABITS-023). With a new key
- * or a new `version`, each day loads again.
+ * `open` has the key for the entries of private habits (REQ-HABITS-023).
+ * `habits` changes when a habit comes, goes or gets a new slug. With a new
+ * vault or new habits, each day loads again.
  */
-export const useDays = (key: CryptoKey | null, version: number) => {
-  const epoch = `${version}/${key ? 'open' : 'locked'}`;
+export const useDays = (
+  open: OpenVault | null,
+  habits: string,
+  onRefused: () => void,
+) => {
+  const key = open?.key ?? null;
+  const [refused, refuse] = useReducer((n: number) => n + 1, 0);
+  const epoch = `${refused}/${open?.vault.id ?? 'locked'}/${habits}`;
   const now = useRef<Loaded | null>(null);
   if (now.current?.epoch !== epoch)
     now.current = {
@@ -40,8 +49,9 @@ export const useDays = (key: CryptoKey | null, version: number) => {
       asked: new Set(),
     };
   const live = now.current;
-  const keyRef = useRef(key);
-  keyRef.current = key;
+  const openRef = useRef(open);
+  openRef.current = open;
+  const refusals = useRef(0);
   const [, show] = useReducer((n: number) => n + 1, 0);
   const [saveState, setSaveState] = useState<SaveState>('saved');
   const [loadError, setLoadError] = useState(false);
@@ -94,31 +104,43 @@ export const useDays = (key: CryptoKey | null, version: number) => {
     [live, key],
   );
 
-  const save = useCallback(async (k: string) => {
-    const w = waiting.current.get(k);
-    if (!w) return;
-    const [date, slug] = k.split('/');
-    clearTimeout(w.timer);
-    try {
-      if (isSealedSlug(slug)) {
-        // With no key, the save waits. It never goes out as plain text.
-        if (!keyRef.current) throw new Error('The private habits are locked.');
-        await saveEntry(date, slug, {
-          sealed: await sealEntry(keyRef.current, slug, date, w.entry),
-        });
-      } else await saveEntry(date, slug, w.entry);
-    } catch (e) {
-      // A newer change has its own timer.
-      if (waiting.current.get(k) !== w) return;
-      setSaveState('error');
-      const refused = e instanceof ApiError && e.status < 500;
-      if (refused) waiting.current.delete(k);
-      else w.timer = setTimeout(() => save(k), RETRY_MS);
-      return;
-    }
-    if (waiting.current.get(k) === w) waiting.current.delete(k);
-    if (waiting.current.size === 0) setSaveState('saved');
-  }, []);
+  const save = useCallback(
+    async (k: string) => {
+      const w = waiting.current.get(k);
+      if (!w) return;
+      const [date, slug] = k.split('/');
+      clearTimeout(w.timer);
+      try {
+        if (isSealedSlug(slug)) {
+          // With no key, the save waits. It never goes out as plain text.
+          const { current } = openRef;
+          if (!current) throw new Error('The private habits are locked.');
+          await saveEntry(date, slug, {
+            vault: current.vault.id,
+            sealed: await sealEntry(current.key, slug, date, w.entry),
+          });
+        } else await saveEntry(date, slug, w.entry);
+      } catch (e) {
+        // A newer change has its own timer.
+        if (waiting.current.get(k) !== w) return;
+        if (e instanceof ApiError && e.status < 500) {
+          // It cannot work later, so show what the server has.
+          waiting.current.delete(k);
+          refusals.current++;
+          setSaveState('refused');
+          refuse();
+          onRefused();
+        } else {
+          setSaveState('error');
+          w.timer = setTimeout(() => save(k), RETRY_MS);
+        }
+        return;
+      }
+      if (waiting.current.get(k) === w) waiting.current.delete(k);
+      if (waiting.current.size === 0) setSaveState('saved');
+    },
+    [onRefused],
+  );
 
   const update = useCallback(
     (date: string, slug: string, change: (e: Entry) => Entry) => {
@@ -140,9 +162,18 @@ export const useDays = (key: CryptoKey | null, version: number) => {
   );
 
   const flush = useCallback(async () => {
+    const before = refusals.current;
     await Promise.all([...waiting.current.keys()].map(save));
-    return waiting.current.size === 0;
+    return waiting.current.size === 0 && refusals.current === before;
   }, [save]);
+
+  // Another user signed in: a save would go to the wrong account.
+  useEffect(
+    () => () => {
+      for (const w of waiting.current.values()) clearTimeout(w.timer);
+    },
+    [],
+  );
 
   // The phone can stop the page when the user leaves it, so save now.
   useEffect(() => {
