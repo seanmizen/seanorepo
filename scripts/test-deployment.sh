@@ -139,6 +139,9 @@ test_cloudflared() {
   test_endpoint "http://localhost:4140" "Page" || ((failed++))
   test_endpoint "http://localhost:4140/manifest.webmanifest" "Manifest" || ((failed++))
   test_endpoint "http://localhost:4141/api/habits/health" "Backend API" || ((failed++))
+  echo -e "\n${YELLOW}bedtime.seanmizen.com${NC}"
+  test_endpoint "http://localhost:4150" "Frontend" || ((failed++))
+  test_endpoint "http://localhost:4151/api/health" "Backend API" || ((failed++))
 
   echo -e "\n${YELLOW}seansconverter.com${NC}"
   test_endpoint "http://localhost:4050" "Frontend" || ((failed++))

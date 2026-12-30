@@ -1,0 +1,93 @@
+# bedtime - bedtime.seanmizen.com
+# Ports: 4150 (FE) / 4151 (BE).
+
+x-frontend-base: &frontend-base
+  container_name: bedtime
+  build:
+    context: ../..
+    dockerfile: apps/bedtime/dockerfile
+    target: ${BUILD_TARGET:-dev}
+  ports:
+    - "${PUBLISH_ADDR:-127.0.0.1}:4150:4150"
+
+x-backend-base: &backend-base
+  container_name: bedtime-backend
+  build:
+    context: ../..
+    dockerfile: apps/bedtime/bedtime-be/dockerfile
+    target: ${BUILD_TARGET:-dev}
+  ports:
+    - "${PUBLISH_ADDR:-127.0.0.1}:4151:4151"
+  environment:
+    - PORT=4151
+    # On the named volumes, so a redeploy keeps the accounts, the token
+    # ledger and the pictures.
+    - DB_PATH=/app/db
+    - MEDIA_PATH=/app/media
+
+services:
+  frontend:
+    <<: *frontend-base
+    profiles: ["prod"]
+    restart: unless-stopped
+    # The edge routes to this service by its alias (infra/edge).
+    networks:
+      default: {}
+      edge:
+        aliases: [bedtime]
+
+  frontend-dev:
+    <<: *frontend-base
+    environment:
+      - API_PROXY_TARGET=http://backend-dev:4151
+    volumes:
+      - type: bind
+        source: ../..
+        target: /app
+      - fe_node_modules:/app/node_modules
+    profiles: ["dev"]
+
+  backend:
+    <<: *backend-base
+    profiles: ["prod"]
+    restart: unless-stopped
+    # The secrets and the API keys (apps/bedtime/README.md). The file is
+    # optional: without it the backend answers 503 to each request except
+    # the health check, and it does not stop the deploy of the other apps.
+    env_file:
+      - path: /etc/seanorepo/bedtime.env
+        required: false
+    # The edge routes to this service by its alias (infra/edge).
+    networks:
+      default: {}
+      edge:
+        aliases: [bedtime-backend]
+    volumes:
+      - sqlite_data:/app/db
+      - media_data:/app/media
+
+  backend-dev:
+    <<: *backend-base
+    profiles: ["dev"]
+    # Optional, so `start:docker` works on a fresh clone with the mocks.
+    env_file:
+      - path: ./bedtime-be/.env
+        required: false
+    volumes:
+      - type: bind
+        source: ../..
+        target: /app
+      - be_node_modules:/app/node_modules
+      - sqlite_data:/app/db
+      - media_data:/app/media
+
+volumes:
+  sqlite_data:
+  media_data:
+  fe_node_modules:
+  be_node_modules:
+
+networks:
+  # Shared with infra/edge. deploy.sh and prod:docker create it.
+  edge:
+    external: true

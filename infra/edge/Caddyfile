@@ -92,6 +92,17 @@ http://seansconverter.{$EDGE_HOST}.local {
 	}
 }
 
+# Plain HTTP is not a secure context, so the browser gives the page no
+# microphone here. The page takes typed words.
+http://bedtime.{$EDGE_HOST}.local {
+	handle /api/* {
+		reverse_proxy bedtime-backend:4151
+	}
+	handle {
+		reverse_proxy bedtime:4150
+	}
+}
+
 # Any other name: a plain 404, never another site.
 http:// {
 	respond "No site at this name." 404

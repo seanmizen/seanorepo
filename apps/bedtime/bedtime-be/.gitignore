@@ -1,0 +1,3 @@
+# The default SQLite and media locations when the backend runs outside Docker.
+data/
+.env

@@ -125,5 +125,14 @@ ingress:
   - hostname: habits.seanmizen.com
     service: http://localhost:4140
 
+  # bedtime.seanmizen.com - Ports 4150 (FE) / 4151 (BE). The microphone
+  # needs the HTTPS of the tunnel (a secure context). /api/stories/:id/events
+  # is a long connection (server-sent events).
+  - hostname: bedtime.seanmizen.com
+    path: /api/*
+    service: http://localhost:4151
+  - hostname: bedtime.seanmizen.com
+    service: http://localhost:4150
+
   # Catch-all for unmatched routes
   - service: http_status:404

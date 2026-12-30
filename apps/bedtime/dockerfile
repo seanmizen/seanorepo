@@ -1,0 +1,29 @@
+FROM node:24-slim AS dev
+WORKDIR /app/apps/bedtime
+# Source is mounted by docker-compose's dev profile.
+CMD ["yarn", "rsbuild", "dev", "--port", "4150", "--host", "0.0.0.0"]
+
+FROM node:24-slim AS prod-build
+WORKDIR /app
+
+COPY package.json yarn.lock .yarnrc.yml ./
+COPY .yarn/releases ./.yarn/releases
+COPY apps/bedtime/package.json ./apps/bedtime/
+# bedtime names bedtime-be as a workspace. Its package.json keeps the workspace
+# tree the same as in yarn.lock. Its own image is bedtime-be/dockerfile.
+COPY apps/bedtime/bedtime-be/package.json ./apps/bedtime/bedtime-be/
+RUN yarn workspaces focus bedtime
+
+COPY apps/bedtime/src ./apps/bedtime/src
+COPY apps/bedtime/public ./apps/bedtime/public
+COPY apps/bedtime/rsbuild.config.js apps/bedtime/tsconfig.json ./apps/bedtime/
+
+ENV NODE_ENV=production
+RUN yarn workspace bedtime rsbuild build
+
+FROM node:24-slim AS prod
+WORKDIR /app
+COPY --from=prod-build /app/apps/bedtime/dist .
+RUN npm install -g serve
+EXPOSE 4150
+CMD ["serve", "-s", ".", "-l", "4150"]

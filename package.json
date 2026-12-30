@@ -26,6 +26,7 @@
     "autosam": "yarn workspace autosam start",
     "thirty:bake": "yarn workspace thirty bake",
     "timelapse": "yarn workspace timelapse start",
+    "bedtime": "yarn workspace bedtime start",
     "ascii": "node utils/image-to-ascii/src/cli.mjs",
     "ascii-go": "go run -C utils/image-to-ascii ./cmd/image-to-ascii",
     "start:docker": "yarn workspaces foreach -Apt run start:docker",
