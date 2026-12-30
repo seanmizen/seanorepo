@@ -161,7 +161,7 @@ const reviewEmail = (
   lines.push(
     `Creatine on ${s.creatineDays} days. Minoxidil twice on ${s.minoxidilBoth} days. Flossed twice on ${s.flossBoth} days.`,
     '',
-    `Your calendar: ${siteUrl}/?date=${to}`,
+    `Your calendar: ${siteUrl}/calendar/${to.slice(0, 7)}`,
     '',
     'You get this email because the review is on in your settings (Feed → My page).',
   );

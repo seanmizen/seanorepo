@@ -831,3 +831,47 @@ input.date {
 .legend > span {
   white-space: nowrap;
 }
+
+/* Links that look like the buttons beside them (REQ-HABITS-013). */
+a {
+  color: inherit;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+a:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
+a.link {
+  display: flex;
+  align-items: center;
+  width: fit-content;
+  color: var(--blue);
+}
+
+a.round,
+a.pill,
+.text-link {
+  color: var(--blue);
+}
+
+a.pill {
+  display: inline-flex;
+  align-items: center;
+}
+
+a.tab.on {
+  color: var(--blue);
+}
+
+.find {
+  display: flex;
+  align-items: center;
+  padding-right: 12px;
+}
+
+.pill:disabled {
+  color: var(--outline);
+}

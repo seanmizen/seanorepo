@@ -1,22 +1,16 @@
 import { useEffect, useState } from 'react';
 import { type Feed, getFeed } from './api';
 import { addDays, fromKey, inPause, todayKey } from './day';
-import { Avatar, Chips, dayLabel, share } from './social';
+import { Link, userPath } from './route';
+import { Avatar, Chips, dayLabel, InviteButton } from './social';
 
 /**
  * The people that the user follows, with their last 7 days and their latest
  * day that has a shared entry (REQ-HABITS-008).
  */
-export const FeedPage = ({
-  username,
-  openUser,
-}: {
-  username: string;
-  openUser: (u: string) => void;
-}) => {
+export const FeedPage = ({ username }: { username: string }) => {
   const [feed, setFeed] = useState<Feed | null>(null);
   const [error, setError] = useState(false);
-  const [shared, setShared] = useState('');
   const today = todayKey();
   const yesterday = addDays(today, -1);
 
@@ -47,24 +41,25 @@ export const FeedPage = ({
     <main className="page">
       <header className="head">
         <div>
-          <div className="small muted">Following {feed ? following : '…'}</div>
+          <Link className="small muted" href="/users">
+            Following {feed ? following : '…'} ›
+          </Link>
           <h1>Feed</h1>
         </div>
         <div className="nav-buttons">
-          <button
-            type="button"
-            className="pill"
-            onClick={() => openUser(username)}
-          >
+          <Link className="pill" href={userPath(username)}>
             My page
-          </button>
+          </Link>
         </div>
       </header>
       {error && <p className="error small hint">Could not load the feed.</p>}
       {feed && following === 0 && (
         <p className="muted hint">
-          You follow no one yet. Send your link to a friend. When they open it,
-          they can follow you, and you can follow them back.
+          You don't follow anyone yet. Invite a friend, or{' '}
+          <Link className="text-link" href="/users">
+            find someone by username
+          </Link>
+          .
         </p>
       )}
       {people.length > 0 && (
@@ -72,11 +67,10 @@ export const FeedPage = ({
           {people.map((p) => {
             const byDate = new Map(p.days.map((d) => [d.date, d.day.status]));
             return (
-              <button
-                type="button"
+              <Link
                 className="row-wrap feed-item"
                 key={p.user.username}
-                onClick={() => openUser(p.user.username)}
+                href={userPath(p.user.username)}
               >
                 <Avatar user={p.user} />
                 <span className="grow feed-body">
@@ -113,28 +107,12 @@ export const FeedPage = ({
                     })}
                   </span>
                 </span>
-              </button>
+              </Link>
             );
           })}
         </div>
       )}
-      <button
-        type="button"
-        className="btn light"
-        onClick={async () => {
-          const r = await share(username);
-          setShared(
-            r === 'copied'
-              ? 'Link copied.'
-              : r === 'failed'
-                ? 'Could not share the link.'
-                : '',
-          );
-        }}
-      >
-        Share my link
-      </button>
-      {shared && <output className="muted small center">{shared}</output>}
+      <InviteButton username={username} />
     </main>
   );
 };

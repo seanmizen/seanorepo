@@ -14,7 +14,7 @@ The page has four tabs:
 
 - **Log**: one day. Each habit is a row that opens. Its square shows the
   state of the habit for that day. The arrows and the week strip move to
-  other days. `?date=YYYY-MM-DD` opens that day. A change saves 0.5 s after
+  other days. A change saves 0.5 s after
   the last tap.
 - **Calendar**: one month. Green: a gym session or a run, creatine, and
   both ticks for minoxidil and flossing. Orange: some other entry. Grey: none
@@ -36,6 +36,18 @@ setting changes the other. The review emails: week (off by default), month
 and year (on by default). The year review goes out on the Spotify Wrapped
 day, the Wednesday after US Thanksgiving, for the 12 months before
 (REQ-HABITS-012).
+
+Each view has a URL (REQ-HABITS-013). `src/route.tsx` reads it:
+
+| URL | View |
+|---|---|
+| `/log`, `/log/YYYY-MM-DD` | Log: today, or that day. `/` and `/?date=` go here. |
+| `/calendar`, `/calendar/YYYY-MM` | Calendar: this month, or that month. |
+| `/feed`, `/inbox` | Feed, Inbox. |
+| `/users` | People: who you follow, who follows you, and a search by username (REQ-HABITS-014). |
+| `/users/<username>` | The page of a user. |
+
+Another path shows "Not found", with a link to today.
 
 `/users/<username>` is the page of a user: the colour of each day for 6
 weeks, the recent shared days, and Follow. `/users/<username>?add` also asks
@@ -92,6 +104,7 @@ All routes start with `/api/habits`. "Session": the cookie from sign-in.
 | `GET /days?from=&to=` | session | Each day of the user from `from` to `to` (YYYY-MM-DD, both included, at most 400 days) that has an entry: `{ days: [{ date, day }] }`. |
 | `GET /days/:date` | session | One day. A day with no entry gives the empty day. |
 | `PUT /days/:date` | session | Saves the day (the whole object), and sets `acknowledged`. |
+| `GET /users` | username | `{ following, followers }`, each `{ username, name, mutual }`. Never a person with no connection to the user. |
 | `GET /users/:username?from=&to=` | username | The page of a user: counts, follow state, shared days. |
 | `PUT`, `DELETE /users/:username/follow` | username | Follow, stop. |
 | `GET /feed?to=` | username | The shared days of each followed user, for 14 days. |

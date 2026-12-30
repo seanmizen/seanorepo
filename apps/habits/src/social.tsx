@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import type { SharedDay } from './api';
 import { LIFTS } from './day';
+import { userPath } from './route';
 
 /** The short lines that show a shared day in the feed and on a profile page. */
 export const chips = (d: SharedDay): string[] => {
@@ -68,23 +70,35 @@ export const dayLabel = (date: string, today: string, yesterday: string) =>
           month: 'short',
         });
 
-/** The link that opens the profile page of the user and offers a follow. */
-export const shareLink = (username: string) =>
-  `${window.location.origin}/users/${username}?add`;
+/** The link that opens the page of the user and offers a follow (REQ-HABITS-007). */
+const inviteLink = (username: string) =>
+  `${window.location.origin}${userPath(username)}?add`;
 
-/** Shares the link with the iOS share sheet, or copies it. Gives what happened. */
-export const share = async (
-  username: string,
-): Promise<'shared' | 'copied' | 'failed'> => {
-  const url = shareLink(username);
-  try {
-    if (navigator.share) {
-      await navigator.share({ title: 'Follow me on Habits', url });
-      return 'shared';
+/** Sends the invite link with the share sheet of the phone, or copies it. */
+export const InviteButton = ({ username }: { username: string }) => {
+  const [note, setNote] = useState('');
+  const invite = async () => {
+    const url = inviteLink(username);
+    setNote('');
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: 'Follow me on Habits', url });
+      } else {
+        await navigator.clipboard.writeText(url);
+        setNote('Link copied. Send it to a friend.');
+      }
+    } catch (e) {
+      // The user closed the share sheet. That is not an error.
+      if (e instanceof DOMException && e.name === 'AbortError') return;
+      setNote(`Copy this link: ${url}`);
     }
-    await navigator.clipboard.writeText(url);
-    return 'copied';
-  } catch {
-    return 'failed';
-  }
+  };
+  return (
+    <>
+      <button type="button" className="btn light" onClick={invite}>
+        Invite a friend
+      </button>
+      {note && <output className="muted small center">{note}</output>}
+    </>
+  );
 };

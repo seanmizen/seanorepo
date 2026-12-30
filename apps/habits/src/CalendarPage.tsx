@@ -15,6 +15,7 @@ import {
 } from './day';
 import { Chevron, HABIT_INFO, HabitIcon } from './habits';
 import { PausedContext } from './paused';
+import { calendarPath, Link, logPath } from './route';
 
 const MONTHS = [
   'January',
@@ -69,25 +70,23 @@ const detail = (d: Day, h: Habit): string => {
 };
 
 type Props = {
-  date: string;
+  /** YYYY-MM. */
+  month: string;
   days: Record<string, Day>;
   load: (from: string, to: string) => void;
-  openDay: (date: string) => void;
 };
 
 /** A month. Each day has the colour of its status (REQ-HABITS-004). */
-export const CalendarPage = ({ date, days, load, openDay }: Props) => {
+export const CalendarPage = ({ month: key, days, load }: Props) => {
   const paused = useContext(PausedContext);
   const today = todayKey();
-  const [month, setMonth] = useState(() => {
-    const d = fromKey(date);
-    return { y: d.getFullYear(), m: d.getMonth() };
-  });
-  const [sel, setSel] = useState(date);
+  const month = { y: Number(key.slice(0, 4)), m: Number(key.slice(5)) - 1 };
   const first = new Date(month.y, month.m, 1);
   const count = new Date(month.y, month.m + 1, 0).getDate();
   const from = dateKey(first);
   const to = dateKey(new Date(month.y, month.m, count));
+  // Today, or the last day of a past month.
+  const [sel, setSel] = useState(to < today ? to : today);
   useEffect(() => {
     load(from, to);
   }, [load, from, to]);
@@ -102,10 +101,8 @@ export const CalendarPage = ({ date, days, load, openDay }: Props) => {
     .map((k) => dayStatus(days[k], paused(k)));
   const full = counted.filter((s) => s === 'full').length;
   const partial = counted.filter((s) => s === 'partial').length;
-  const move = (n: number) => {
-    const d = new Date(month.y, month.m + n, 1);
-    setMonth({ y: d.getFullYear(), m: d.getMonth() });
-  };
+  const other = (n: number) =>
+    calendarPath(dateKey(new Date(month.y, month.m + n, 1)).slice(0, 7));
   const selDay = days[sel] ?? emptyDay();
   const sd = fromKey(sel);
 
@@ -114,23 +111,23 @@ export const CalendarPage = ({ date, days, load, openDay }: Props) => {
       <header className="head">
         <h1>Calendar</h1>
         <div className="nav-buttons">
-          <button
-            type="button"
-            className="round"
-            aria-label="Previous month"
-            onClick={() => move(-1)}
-          >
+          <Link className="round" aria-label="Previous month" href={other(-1)}>
             <Chevron dir="left" />
-          </button>
-          <button
-            type="button"
-            className="round"
-            aria-label="Next month"
-            disabled={atLatest}
-            onClick={() => move(1)}
-          >
-            <Chevron dir="right" />
-          </button>
+          </Link>
+          {atLatest ? (
+            <button
+              type="button"
+              className="round"
+              aria-label="Next month"
+              disabled
+            >
+              <Chevron dir="right" />
+            </button>
+          ) : (
+            <Link className="round" aria-label="Next month" href={other(1)}>
+              <Chevron dir="right" />
+            </Link>
+          )}
         </div>
       </header>
 
@@ -211,9 +208,9 @@ export const CalendarPage = ({ date, days, load, openDay }: Props) => {
           </div>
         ))}
       </div>
-      <button type="button" className="link" onClick={() => openDay(sel)}>
+      <Link className="link" href={logPath(sel)}>
         Edit this day
-      </button>
+      </Link>
     </main>
   );
 };

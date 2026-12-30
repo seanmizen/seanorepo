@@ -190,3 +190,33 @@ read and change only their own log, and followers see only a part of it.
 - **Verification:** Test — `apps/habits/habits-be/src/habits.test.ts`
 - **Relations:** none
 
+## REQ-HABITS-013 — Each view has its own URL
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1534
+- **Type:** functional
+- **Priority:** P1
+- **Statement:** The page shall take the view, the open day and the open month
+  from the URL, and show a page with a working link for an unknown path.
+- **Rationale:** Sean wants a URL for each view and no dead links on each of
+  his sites. A reload, Back, and a copied link then give the same view. The
+  links in the emails from before this rule (`/?date=`) continue to work.
+- **Verification:** Test — `apps/habits/src/route.test.ts`
+- **Relations:** none
+
+## REQ-HABITS-014 — The people page shows only the user's own connections
+
+- **Status:** active
+- **Source:** claude
+- **Origin:** #1534
+- **Type:** constraint
+- **Priority:** P1
+- **Statement:** The page `/users` shall show the user, who they follow and
+  who follows them, and open a page by its exact username, and never list a
+  person with no connection to the user.
+- **Rationale:** Sean wants `/users` to be useful for each user. The log holds
+  health data, so a list of all accounts would show strangers to each other.
+  Sean can change this choice.
+- **Verification:** Test — `apps/habits/habits-be/src/habits.test.ts`
+- **Relations:** none

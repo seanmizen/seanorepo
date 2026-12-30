@@ -229,6 +229,27 @@ const createAccounts = (db: Database) => {
         .all(userId)
         .map((r) => ({ id: r.id, ...publicUser(r), since: r.since })),
 
+    /** Who the user follows, and who follows the user (REQ-HABITS-014). */
+    people: (userId: number) => {
+      const list = (mine: 'follower_id' | 'followee_id') => {
+        const theirs = mine === 'follower_id' ? 'followee_id' : 'follower_id';
+        return db
+          .query<
+            { username: string; name: string | null; back: number | null },
+            [number]
+          >(
+            `SELECT u.username, u.name,
+               (SELECT 1 FROM follows b WHERE b.${theirs} = f.${mine}
+                 AND b.${mine} = f.${theirs}) AS back
+             FROM follows f JOIN users u ON u.id = f.${theirs}
+             WHERE f.${mine} = ? AND u.username IS NOT NULL ORDER BY u.username`,
+          )
+          .all(userId)
+          .map((r) => ({ ...publicUser(r), mutual: r.back === 1 }));
+      };
+      return { following: list('follower_id'), followers: list('followee_id') };
+    },
+
     notifications: (userId: number, limit = 50): Notification[] =>
       db
         .query<

@@ -8,8 +8,9 @@ import {
   signOut,
 } from './api';
 import { addDays, dateKey, fromKey, inPause, todayKey } from './day';
+import { Link, replace, userPath } from './route';
 import { SettingsGroup } from './Settings';
-import { Avatar, Chips, dayLabel, share } from './social';
+import { Avatar, Chips, dayLabel, InviteButton } from './social';
 
 /** The weeks of day squares on the page. */
 const WEEKS = 6;
@@ -21,19 +22,16 @@ const WEEKS = 6;
 export const ProfilePage = ({
   username,
   ask,
-  back,
   onSignedOut,
   onSettings,
 }: {
   username: string;
   ask: boolean;
-  back: () => void;
   onSignedOut: () => void;
   onSettings: (s: Settings) => void;
 }) => {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [error, setError] = useState('');
-  const [prompt, setPrompt] = useState(ask);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
   const today = todayKey();
@@ -61,11 +59,16 @@ export const ProfilePage = ({
 
   useEffect(load, [load]);
 
+  // The prompt is the ?add of the URL, so a reload does not ask again.
+  const closePrompt = () => {
+    if (ask) replace(userPath(username));
+  };
+
   const follow = async (on: boolean) => {
     setBusy(true);
     try {
       await setFollow(username, on);
-      setPrompt(false);
+      closePrompt();
       load();
     } catch {
       setNote('Could not change the follow. Try again.');
@@ -81,9 +84,9 @@ export const ProfilePage = ({
 
   return (
     <main className="page">
-      <button type="button" className="link back" onClick={back}>
-        ‹ Back
-      </button>
+      <Link className="link back" href="/users">
+        ‹ People
+      </Link>
       <header className="head profile-head">
         {profile && <Avatar user={profile.user} />}
         <div className="grow">
@@ -98,7 +101,14 @@ export const ProfilePage = ({
           )}
         </div>
       </header>
-      {error && <p className="error hint">{error}</p>}
+      {error && (
+        <p className="hint">
+          <span className="error">{error}</span>{' '}
+          <Link className="text-link" href="/users">
+            Find someone else
+          </Link>
+        </p>
+      )}
       {profile && !profile.isYou && (
         <button
           type="button"
@@ -113,24 +123,7 @@ export const ProfilePage = ({
               : `Add ${name}`}
         </button>
       )}
-      {profile?.isYou && (
-        <button
-          type="button"
-          className="btn light"
-          onClick={async () => {
-            const r = await share(username);
-            setNote(
-              r === 'copied'
-                ? 'Link copied.'
-                : r === 'failed'
-                  ? 'Could not share the link.'
-                  : '',
-            );
-          }}
-        >
-          Share my link
-        </button>
-      )}
+      {profile?.isYou && <InviteButton username={username} />}
       {note && <output className="muted small center">{note}</output>}
       {profile && (
         <>
@@ -197,7 +190,7 @@ export const ProfilePage = ({
           )}
         </>
       )}
-      {prompt && profile && !profile.isYou && !profile.youFollow && (
+      {ask && profile && !profile.isYou && !profile.youFollow && (
         <div className="dim">
           <div
             className="sheet"
@@ -221,7 +214,7 @@ export const ProfilePage = ({
             <button
               type="button"
               className="link center-link"
-              onClick={() => setPrompt(false)}
+              onClick={closePrompt}
             >
               Not now
             </button>

@@ -7,6 +7,7 @@ import {
   type Notification,
   setFollow,
 } from './api';
+import { Link, logPath, userPath } from './route';
 import { Avatar } from './social';
 
 const when = (t: number) => {
@@ -29,15 +30,7 @@ const longDate = (date: string) =>
   });
 
 /** The noon reminders and the new followers (REQ-HABITS-009). */
-export const InboxPage = ({
-  openDay,
-  openUser,
-  onRead,
-}: {
-  openDay: (date: string) => void;
-  openUser: (u: string) => void;
-  onRead: () => void;
-}) => {
+export const InboxPage = ({ onRead }: { onRead: () => void }) => {
   const [items, setItems] = useState<Notification[] | null>(null);
   const [error, setError] = useState(false);
 
@@ -88,13 +81,9 @@ export const InboxPage = ({
           <b>Nothing logged for {longDate(n.date)}</b>
           <span className="muted small">{when(n.createdAt)}</span>
           <span className="actions">
-            <button
-              type="button"
-              className="pill"
-              onClick={() => openDay(n.date as string)}
-            >
+            <Link className="pill" href={logPath(n.date)}>
               Go to →
-            </button>
+            </Link>
             <button
               type="button"
               className="pill quiet"
@@ -107,16 +96,19 @@ export const InboxPage = ({
       </div>
     ) : n.actor ? (
       <div className="row-wrap feed-item" key={n.id}>
-        <button
-          type="button"
+        <Link
           className="plain"
-          onClick={() => openUser(n.actor?.username ?? '')}
+          href={userPath(n.actor.username)}
+          aria-label={n.actor.name}
         >
           <Avatar user={n.actor} />
-        </button>
+        </Link>
         <span className="grow feed-body">
           <span>
-            <b>{n.actor.name}</b> followed you
+            <Link href={userPath(n.actor.username)}>
+              <b>{n.actor.name}</b>
+            </Link>{' '}
+            followed you
           </span>
           <span className="muted small">{when(n.createdAt)}</span>
         </span>

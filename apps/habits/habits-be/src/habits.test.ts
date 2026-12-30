@@ -372,6 +372,42 @@ describe('follows and the feed (REQ-HABITS-007, REQ-HABITS-008)', () => {
     expect(JSON.stringify(feed.json())).not.toContain('example.com');
   });
 
+  test('the people page lists only people with a connection (REQ-HABITS-014)', async () => {
+    const { app, signIn } = setup();
+    const ann = await signIn('a@example.com', 'ann');
+    const bob = await signIn('b@example.com', 'bob');
+    await signIn('c@example.com', 'cat');
+    const dan = await signIn('d@example.com', 'dan');
+    const follow = (cookie: string, who: string) =>
+      app.inject({
+        method: 'PUT',
+        url: `/api/habits/users/${who}/follow`,
+        headers: { cookie },
+      });
+    await follow(ann, 'bob');
+    await follow(bob, 'ann');
+    await follow(dan, 'ann');
+    const people = async (cookie: string) =>
+      (
+        await app.inject({ url: '/api/habits/users', headers: { cookie } })
+      ).json();
+    const seen = await people(ann);
+    expect(seen.following).toEqual([
+      { username: 'bob', name: 'BOB', mutual: true },
+    ]);
+    expect(seen.followers).toEqual([
+      { username: 'bob', name: 'BOB', mutual: true },
+      { username: 'dan', name: 'DAN', mutual: false },
+    ]);
+    expect(JSON.stringify(seen)).not.toContain('cat');
+    expect((await people(dan)).following).toEqual([
+      { username: 'ann', name: 'ANN', mutual: false },
+    ]);
+    expect((await app.inject({ url: '/api/habits/users' })).statusCode).toBe(
+      401,
+    );
+  });
+
   test('the social routes need a username', async () => {
     const { app, signIn } = setup();
     await signIn('a@example.com', 'ann');
@@ -429,7 +465,7 @@ describe('the reminder (REQ-HABITS-005, REQ-HABITS-009)', () => {
     });
     expect(mailer.outbox.at(-1)?.to).toBe('a@example.com');
     expect(mailer.outbox.at(-1)?.text).toContain(
-      'https://habits.test/?date=2026-12-29',
+      'https://habits.test/log/2026-12-29',
     );
     expect((await remind()).json().reminded).toBe(0);
     expect(mailer.outbox.length).toBe(sent + 1);

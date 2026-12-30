@@ -1,0 +1,126 @@
+import {
+  type AnchorHTMLAttributes,
+  type MouseEvent,
+  useSyncExternalStore,
+} from 'react';
+import { dateKey, fromKey, todayKey } from './day';
+
+/**
+ * The URL of each view (REQ-HABITS-013). The URL decides what shows, so a
+ * reload, Back, Forward and a copied link all give the same view.
+ */
+export type Route =
+  /** date null: today, also after midnight. */
+  | { view: 'log'; date: string | null }
+  /** month YYYY-MM. Null: this month. */
+  | { view: 'calendar'; month: string | null }
+  | { view: 'feed' }
+  | { view: 'inbox' }
+  | { view: 'people' }
+  /** add: the link was shared, and offers a follow (REQ-HABITS-007). */
+  | { view: 'user'; username: string; add: boolean }
+  | { view: 'missing' };
+
+/** A real calendar date that is not in the future. */
+const isPastDay = (s: string) =>
+  /^\d{4}-\d{2}-\d{2}$/.test(s) && dateKey(fromKey(s)) === s && s <= todayKey();
+
+const isPastMonth = (s: string) =>
+  /^\d{4}-(0[1-9]|1[0-2])$/.test(s) && s <= todayKey().slice(0, 7);
+
+export const parseRoute = (path: string, search: string): Route => {
+  const query = new URLSearchParams(search);
+  const [head = '', arg, ...rest] = path.split('/').filter(Boolean);
+  if (rest.length > 0) return { view: 'missing' };
+  switch (head) {
+    // The emails from before REQ-HABITS-013 link to /?date=YYYY-MM-DD.
+    case '': {
+      const date = query.get('date');
+      return { view: 'log', date: date && isPastDay(date) ? date : null };
+    }
+    case 'log':
+      if (arg === undefined) return { view: 'log', date: null };
+      return isPastDay(arg) ? { view: 'log', date: arg } : { view: 'missing' };
+    case 'calendar':
+      if (arg === undefined) return { view: 'calendar', month: null };
+      return isPastMonth(arg)
+        ? { view: 'calendar', month: arg }
+        : { view: 'missing' };
+    case 'feed':
+    case 'inbox':
+      return arg === undefined ? { view: head } : { view: 'missing' };
+    case 'users': {
+      if (arg === undefined) return { view: 'people' };
+      const username = arg.toLowerCase();
+      return /^[a-z0-9_]{3,20}$/.test(username)
+        ? { view: 'user', username, add: query.has('add') }
+        : { view: 'missing' };
+    }
+    default:
+      return { view: 'missing' };
+  }
+};
+
+export const logPath = (date: string) =>
+  date === todayKey() ? '/log' : `/log/${date}`;
+
+/** month: YYYY-MM. */
+export const calendarPath = (month: string) =>
+  month === todayKey().slice(0, 7) ? '/calendar' : `/calendar/${month}`;
+
+export const userPath = (username: string) => `/users/${username}`;
+
+const changed = () => window.dispatchEvent(new PopStateEvent('popstate'));
+
+export const go = (path: string) => {
+  window.history.pushState(null, '', path);
+  window.scrollTo(0, 0);
+  changed();
+};
+
+/** Changes the URL with no new step for the Back button. */
+export const replace = (path: string) => {
+  window.history.replaceState(null, '', path);
+  changed();
+};
+
+const subscribe = (onChange: () => void) => {
+  window.addEventListener('popstate', onChange);
+  return () => window.removeEventListener('popstate', onChange);
+};
+
+/** The path and the query of the page, live. */
+export const useUrl = () =>
+  useSyncExternalStore(
+    subscribe,
+    () => window.location.pathname + window.location.search,
+  );
+
+/**
+ * A real link to a view, with no page load on a plain click. A click with a
+ * modifier key opens a new tab, as for each other link.
+ */
+export const Link = ({
+  href,
+  onClick,
+  ...rest
+}: AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }) => (
+  <a
+    {...rest}
+    href={href}
+    onClick={(e: MouseEvent<HTMLAnchorElement>) => {
+      onClick?.(e);
+      if (
+        e.defaultPrevented ||
+        e.button !== 0 ||
+        e.metaKey ||
+        e.ctrlKey ||
+        e.shiftKey ||
+        e.altKey
+      )
+        return;
+      e.preventDefault();
+      go(href);
+    }}
+  />
+);

@@ -111,6 +111,12 @@ export const setProfile = (username: string, name: string) =>
 export const getProfile = (username: string, from: string, to: string) =>
   call<Profile>(`/users/${encodeURIComponent(username)}?from=${from}&to=${to}`);
 
+/** `mutual`: the follow goes both ways. */
+export type Person = PublicUser & { mutual: boolean };
+export type People = { following: Person[]; followers: Person[] };
+
+export const getPeople = () => call<People>('/users');
+
 export const setFollow = (username: string, on: boolean) =>
   call<{ following: boolean }>(
     `/users/${encodeURIComponent(username)}/follow`,
