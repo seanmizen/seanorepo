@@ -96,24 +96,28 @@ export const habitState = (d: Day, h: Habit): HabitState => {
 };
 
 /**
+ * rest: the user chose not to train, and logged nothing else. empty: no
+ * entry. The two are different (REQ-HABITS-016).
  * paused: no entry, on a day with tracking off (REQ-HABITS-011). An
  * unset day and a day with nothing done are the same: empty.
  */
-export type DayStatus = 'full' | 'partial' | 'paused' | 'empty';
+export type DayStatus = 'full' | 'partial' | 'rest' | 'paused' | 'empty';
 
 /**
  * The colour of a day in the calendar (REQ-HABITS-004). Full: a gym session
  * or a run (one rest day is fine, two are not), creatine, and both ticks of
  * minoxidil and flossing. Guitar and singing do not change green. Partial:
- * some entry, a rest day too. Empty: no
- * entry.
+ * some other entry. Rest: only a rest day. Empty: no entry.
  */
 export const dayStatus = (d: Day | undefined, paused = false): DayStatus => {
   if (!d) return paused ? 'paused' : 'empty';
   const any =
-    HABITS.some((h) => habitLogged(d, h)) ||
+    HABITS.some((h) => habitDone(d, h)) ||
     LIFTS.some((l) => d.oneRepMax[l] !== null);
-  if (!any) return paused ? 'paused' : 'empty';
+  if (!any) {
+    if (HABITS.some((h) => habitRest(d, h))) return 'rest';
+    return paused ? 'paused' : 'empty';
+  }
   const all =
     (habitDone(d, 'gym') || habitDone(d, 'run')) &&
     d.minoxidil.am &&
@@ -122,6 +126,24 @@ export const dayStatus = (d: Day | undefined, paused = false): DayStatus => {
     d.floss.pm &&
     habitDone(d, 'creatine');
   return all ? 'full' : 'partial';
+};
+
+/**
+ * The colour of a day for only the habits in `chosen` (REQ-HABITS-015).
+ * Full: each one is done. Partial: some of them, or one of two ticks. Rest: a
+ * rest day, and none done. With no habit chosen, the normal rule applies.
+ */
+export const chosenStatus = (
+  d: Day | undefined,
+  chosen: readonly Habit[],
+  paused = false,
+): DayStatus => {
+  if (chosen.length === 0) return dayStatus(d, paused);
+  const states = d ? chosen.map((h) => habitState(d, h)) : [];
+  if (states.length > 0 && states.every((s) => s === 'done')) return 'full';
+  if (states.some((s) => s === 'done' || s === 'partial')) return 'partial';
+  if (states.includes('rest')) return 'rest';
+  return paused ? 'paused' : 'empty';
 };
 
 /** The local date as YYYY-MM-DD. */
@@ -145,6 +167,7 @@ export const todayKey = () => dateKey(new Date());
 export const STATUS_WORDS: Record<DayStatus | 'future', string> = {
   full: 'all done',
   partial: 'partly done',
+  rest: 'rest day',
   paused: 'not tracked',
   empty: 'nothing logged',
   future: 'later',

@@ -88,7 +88,13 @@ describe('day', () => {
     expect(d?.guitarMinutes).toBe(0);
   });
 
-  test('dayStatus: green, orange, empty (REQ-HABITS-004)', () => {
+  test('dayStatus: green, yellow, rest, empty (REQ-HABITS-004, -016)', () => {
+    const rest = { minutes: 0, groups: [], rest: true };
+    expect(dayStatus({ ...emptyDay(), gym: rest })).toBe('rest');
+    expect(dayStatus({ ...emptyDay(), runRest: true })).toBe('rest');
+    expect(dayStatus({ ...emptyDay(), gym: rest, creatineScoops: 1 })).toBe(
+      'partial',
+    );
     const full = {
       ...emptyDay(),
       runKm: 5,
@@ -654,6 +660,7 @@ describe('reviews (REQ-HABITS-012)', () => {
       logged: 3,
       green: 2,
       orange: 1,
+      rest: 0,
       bestGreenRun: 2,
       gymSessions: 1,
       gymMinutes: 60,

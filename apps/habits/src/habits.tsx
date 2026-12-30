@@ -15,7 +15,7 @@ export const HABIT_INFO: Record<Habit, { name: string }> = {
 /**
  * The square at the left of a habit. It uses the colours of the calendar:
  * green with a tick when done, yellow with a dash when half done (one of two
- * ticks), grey with a moon on a rest day, and an outline when not logged.
+ * ticks), indigo with a moon on a rest day, and an outline when not logged.
  */
 const LOOK: Record<HabitState, { bg: string; border: string; mark: string }> = {
   done: { bg: 'var(--green)', border: 'var(--green)', mark: '#fff' },

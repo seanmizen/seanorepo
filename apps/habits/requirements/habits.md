@@ -59,11 +59,11 @@ read and change only their own log, and followers see only a part of it.
 - **Priority:** P2
 - **Statement:** The calendar shall colour each past day green when the day
   has a gym session or a run, creatine, and both ticks for minoxidil and
-  flossing, orange when the day has some other entry (a rest day too), and
-  grey when the day has no entry.
+  flossing, yellow when the day has some other entry, and show an outline
+  when the day has no entry. REQ-HABITS-016 is the rule for a rest day.
 - **Rationale:** Sean wants to see gaps at a glance. He trains each day, gym
-  or run. One rest day keeps a day green. A rest day for both makes it
-  orange. Guitar and singing practice are entries, and they do not change
+  or run. One rest day keeps a day green. A rest day for both does
+  not. Guitar and singing practice are entries, and they do not change
   green.
 - **Verification:** Inspection — `apps/habits/src/day.ts` (`dayStatus`)
 - **Relations:** none
@@ -219,4 +219,37 @@ read and change only their own log, and followers see only a part of it.
   health data, so a list of all accounts would show strangers to each other.
   Sean can change this choice.
 - **Verification:** Test — `apps/habits/habits-be/src/habits.test.ts`
+- **Relations:** none
+
+## REQ-HABITS-015 — The calendar can show only the chosen habits
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1534
+- **Type:** functional
+- **Priority:** P2
+- **Statement:** When the user chooses one or more habits on the calendar, the
+  calendar shall colour a day green when each chosen habit is done, yellow
+  when only some are done, and in the rest colour when none is done and one
+  is a rest day.
+- **Rationale:** Sean wants to see, for example, only the gym days. With no choice, REQ-HABITS-004 applies. The choice
+  is in the URL (REQ-HABITS-013).
+- **Verification:** Test — `apps/habits/src/route.test.ts`
+- **Relations:** none
+
+## REQ-HABITS-016 — A rest day and an empty day look different
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1534
+- **Type:** functional
+- **Priority:** P2
+- **Statement:** Each view that shows days or habits shall show a rest day in
+  its own colour, different from done, partly done and no entry. A day with a
+  rest entry and no other entry is a rest day.
+- **Rationale:** A rest day says "I chose not to". An empty day says "I did not
+  log anything". The log, the calendar, the feed and the profile use the same
+  colours.
+- **Verification:** Test — `apps/habits/src/route.test.ts`,
+  `apps/habits/habits-be/src/habits.test.ts`
 - **Relations:** none

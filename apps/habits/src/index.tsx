@@ -167,7 +167,13 @@ const Main = ({
             saveState={saveState}
           />
         ) : route.view === 'calendar' ? (
-          <CalendarPage key={month} month={month} days={days} load={load} />
+          <CalendarPage
+            key={month}
+            month={month}
+            chosen={route.habits}
+            days={days}
+            load={load}
+          />
         ) : route.view === 'feed' ? (
           <FeedPage username={me.username} />
         ) : route.view === 'inbox' ? (

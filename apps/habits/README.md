@@ -20,9 +20,9 @@ The page has four tabs:
   both ticks for minoxidil and flossing. Orange: some other entry. Grey: none
   (REQ-HABITS-004). An unset day and a day with nothing done look the same.
   A dashed ghost outline: tracking off (REQ-HABITS-011). Guitar and singing
-  do not change green. A rest day for
-  gym or for run is an entry, so a rest day for one keeps the day green, and
-  a rest day for both makes it orange.
+  do not change green. A rest
+  day for one of gym and run keeps the day green. A day with only a rest entry
+  is purple, and a day with no entry is an outline (REQ-HABITS-016).
 - **Feed**: you first, then the people that you follow, each with the last
   7 days (today is the big square) and the latest shared day
   (REQ-HABITS-008).
@@ -42,7 +42,7 @@ Each view has a URL (REQ-HABITS-013). `src/route.tsx` reads it:
 | URL | View |
 |---|---|
 | `/log`, `/log/YYYY-MM-DD` | Log: today, or that day. `/` and `/?date=` go here. |
-| `/calendar`, `/calendar/YYYY-MM` | Calendar: this month, or that month. |
+| `/calendar`, `/calendar/YYYY-MM` | Calendar: this month, or that month. `?habits=gym,creatine` colours the days for only those habits: green when each one is done, yellow for some, purple for a rest day (REQ-HABITS-015). |
 | `/feed`, `/inbox` | Feed, Inbox. |
 | `/users` | People: who you follow, who follows you, and a search by username (REQ-HABITS-014). |
 | `/users/<username>` | The page of a user. |

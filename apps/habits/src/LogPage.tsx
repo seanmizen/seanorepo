@@ -420,8 +420,8 @@ export const LogPage = ({ date, days, load, update, saveState }: Props) => {
         })}
       </div>
       <p className="footnote">
-        Green means done, yellow means half done, and a grey moon means a rest
-        day. Tap a row to log it.
+        Green means done, yellow means partly done, and purple means a rest day.
+        Tap a row to log it.
       </p>
     </main>
   );

@@ -3,7 +3,7 @@ import {
   type MouseEvent,
   useSyncExternalStore,
 } from 'react';
-import { dateKey, fromKey, todayKey } from './day';
+import { dateKey, fromKey, HABITS, type Habit, todayKey } from './day';
 
 /**
  * The URL of each view (REQ-HABITS-013). The URL decides what shows, so a
@@ -12,8 +12,8 @@ import { dateKey, fromKey, todayKey } from './day';
 export type Route =
   /** date null: today, also after midnight. */
   | { view: 'log'; date: string | null }
-  /** month YYYY-MM. Null: this month. */
-  | { view: 'calendar'; month: string | null }
+  /** month YYYY-MM. Null: this month. habits: the chosen ones (REQ-HABITS-015). */
+  | { view: 'calendar'; month: string | null; habits: Habit[] }
   | { view: 'feed' }
   | { view: 'inbox' }
   | { view: 'people' }
@@ -41,11 +41,15 @@ export const parseRoute = (path: string, search: string): Route => {
     case 'log':
       if (arg === undefined) return { view: 'log', date: null };
       return isPastDay(arg) ? { view: 'log', date: arg } : { view: 'missing' };
-    case 'calendar':
-      if (arg === undefined) return { view: 'calendar', month: null };
+    case 'calendar': {
+      // An unknown habit in the URL has no effect.
+      const names = (query.get('habits') ?? '').split(',');
+      const habits = HABITS.filter((h) => names.includes(h));
+      if (arg === undefined) return { view: 'calendar', month: null, habits };
       return isPastMonth(arg)
-        ? { view: 'calendar', month: arg }
+        ? { view: 'calendar', month: arg, habits }
         : { view: 'missing' };
+    }
     case 'feed':
     case 'inbox':
       return arg === undefined ? { view: head } : { view: 'missing' };
@@ -65,8 +69,9 @@ export const logPath = (date: string) =>
   date === todayKey() ? '/log' : `/log/${date}`;
 
 /** month: YYYY-MM. */
-export const calendarPath = (month: string) =>
-  month === todayKey().slice(0, 7) ? '/calendar' : `/calendar/${month}`;
+export const calendarPath = (month: string, habits: readonly Habit[] = []) =>
+  (month === todayKey().slice(0, 7) ? '/calendar' : `/calendar/${month}`) +
+  (habits.length > 0 ? `?habits=${habits.join(',')}` : '');
 
 export const userPath = (username: string) => `/users/${username}`;
 

@@ -50,7 +50,7 @@ export const Chips = ({ day }: { day: SharedDay }) => {
   return (
     <span className="chips">
       {list.map((c) => (
-        <span className="chip" key={c}>
+        <span className={c.endsWith(' rest') ? 'chip rest' : 'chip'} key={c}>
           {c}
         </span>
       ))}
