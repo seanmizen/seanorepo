@@ -436,6 +436,9 @@ An entry does not show if its program is not installed. The settings of the task
 in the entry of KDE, "Show Panel Configuration". The plugin in `taskbar/` loads the
 plugin of KDE and gives it each call, so a new entry of KDE shows too.
 
+The taskbar touches the edges of the screen. KDE makes it float, with round corners.
+`taskbar/edges.js` turns that off one time for each user, so a later choice stays.
+
 ## Copies and conflicts
 
 KDE copies the files. The window "Replace or Skip Files" is ours. Windows is measured
