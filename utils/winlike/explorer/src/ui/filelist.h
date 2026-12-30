@@ -20,14 +20,28 @@ class QMenu;
 
 class FileHeader : public QHeaderView
 {
+    Q_OBJECT
 public:
     explicit FileHeader(QWidget *parent);
     const WindowPalette *pal = &WindowPalette::dark();
     QSize sizeHint() const override { return {0, 31}; } // 25, and 6 empty above the first row
+    int focusSection() const { return m_at; } // the keys work on it
+    QVariant inputMethodQuery(Qt::InputMethodQuery q) const override; // the place of a menu from the keys
+
+Q_SIGNALS:
+    void shown(int section); // the keys went to it
 
 protected:
     void paintSection(QPainter *p, const QRect &r, int section) const override;
     void paintEvent(QPaintEvent *e) override;
+    void focusInEvent(QFocusEvent *e) override;
+    void focusOutEvent(QFocusEvent *e) override;
+    void keyPressEvent(QKeyEvent *e) override;
+
+private:
+    void go(int visual, int step); // to this column, or to the next one that is shown
+    void tell();
+    int m_at = -1;
 };
 
 class FileDelegate : public QStyledItemDelegate
@@ -75,7 +89,7 @@ public:
     void setPalette10(const WindowPalette &p);
     FileDelegate *names() const { return m_delegate; }
     QString message() const { return m_message; }
-    void setMessage(const QString &m) { m_message = m; viewport()->update(); } // shown when there are no rows
+    void setMessage(const QString &m) { m_message = m; setAccessibleDescription(m); viewport()->update(); } // shown when there are no rows
     QRect rowRect(const QModelIndex &index) const; // the highlight
 
     // The columns of the Details view. The other views keep them.
@@ -149,6 +163,7 @@ protected:
     void scrollContentsBy(int dx, int dy) override;
     void keyPressEvent(QKeyEvent *e) override;
     bool viewportEvent(QEvent *e) override;
+    void focusInEvent(QFocusEvent *e) override;
     void timerEvent(QTimerEvent *e) override;
     void selectionChanged(const QItemSelection &on, const QItemSelection &off) override;
     void rowsInserted(const QModelIndex &parent, int first, int last) override;

@@ -47,6 +47,15 @@ public:
     // Not measured. Microsoft gives no number. Firefox takes this one as the usual
     // time of Windows, and the trees of other makers do too.
     static constexpr int OpenDelay = 1000; // ms
+    void expandToCurrent(); // opens the rows above the open folder, and goes to it
+    // For the screen reader.
+    int rowCount() const { return int(m_rows.size()); }
+    const NavNode *nodeAt(int row) const { return row >= 0 && row < m_rows.size() ? m_rows[row].node : nullptr; }
+    int rowOf(const NavNode *n) const; // -1: it has none now
+    int rowAt(QPoint p) const;
+    int focusRow() const { return m_rows.isEmpty() ? -1 : qMax(0, currentRow()); } // the open folder can have no row
+    void openRow(int row) { go(row); }
+    void toggleRow(int row) { toggle(m_rows[row].node); }
     int insertLine() const { return m_insertY; } // -1: none
 
 Q_SIGNALS:
@@ -66,7 +75,7 @@ protected:
     void mouseDoubleClickEvent(QMouseEvent *e) override;
     void contextMenuEvent(QContextMenuEvent *e) override;
     void keyPressEvent(QKeyEvent *e) override;
-    void focusInEvent(QFocusEvent *) override { viewport()->update(); }
+    void focusInEvent(QFocusEvent *) override;
     void focusOutEvent(QFocusEvent *) override { viewport()->update(); }
     void dragEnterEvent(QDragEnterEvent *e) override;
     void dragMoveEvent(QDragMoveEvent *e) override;
@@ -94,7 +103,8 @@ private:
     Drop dropAt(QPoint p, bool canPin) const;
     void filesOver(QDropEvent *e, const DraggedFiles &files);
     bool isPin(const NavNode *n) const { return n->parent == m_quick; }
-    int rowAt(QPoint p) const;
+    void reach();
+    void showRow(int row);
     Files *m_files;
     NavNode m_root;
     NavNode *m_quick, *m_pc;
@@ -109,5 +119,6 @@ private:
     QTimer m_openTimer; // a drag opens the closed folder that it stays on
     NavNode *m_waiting = nullptr;
     QUrl m_current;
+    QUrl m_reach; // expandToCurrent() is on its way to this folder
     const WindowPalette *m_pal = &WindowPalette::dark();
 };

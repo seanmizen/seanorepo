@@ -25,9 +25,9 @@ target_include_directories(explorer-files PUBLIC src/files)
 target_link_libraries(explorer-files PUBLIC Qt6::Gui)
 
 add_library(explorer-ui STATIC
-  src/ui/addressbar.cpp src/ui/addressrow.cpp src/ui/columns.cpp src/ui/conflictdialog.cpp src/ui/crumbmenu.cpp src/ui/details.cpp src/ui/draglabel.cpp
-  src/ui/filelist.cpp src/ui/filetable.cpp src/ui/folderview.cpp src/ui/glyphs.cpp src/ui/helddrag.cpp src/ui/historylist.cpp src/ui/mainwindow.cpp src/ui/navpane.cpp
-  src/ui/options.cpp src/ui/results.cpp
+  src/ui/access.cpp src/ui/access.h src/ui/addressbar.cpp src/ui/addressrow.cpp src/ui/columns.cpp src/ui/conflictdialog.cpp src/ui/crumbmenu.cpp src/ui/details.cpp
+  src/ui/draglabel.cpp src/ui/filelist.cpp src/ui/filetable.cpp src/ui/folderview.cpp src/ui/glyphs.cpp src/ui/helddrag.cpp src/ui/historylist.cpp src/ui/mainwindow.cpp
+  src/ui/navpane.cpp src/ui/options.cpp src/ui/partbutton.cpp src/ui/results.cpp
   src/ui/search.cpp src/ui/selectionbox.cpp src/ui/statusbar.cpp src/ui/titlebar.cpp src/ui/viewlayout.cpp src/ui/commands.h)
 target_include_directories(explorer-ui PUBLIC src/ui)
 target_link_libraries(explorer-ui PUBLIC explorer-files Qt6::Widgets)
@@ -70,12 +70,14 @@ set_target_properties(test-freeze PROPERTIES ENABLE_EXPORTS ON)
 add_executable(test-places tests/test-places.cpp tests/freeze.h tests/slowdisk.cpp tests/slowdisk.h)
 target_link_libraries(test-places PRIVATE explorer-ui explorer-kde Qt6::Test ${CMAKE_DL_LIBS})
 set_target_properties(test-places PROPERTIES ENABLE_EXPORTS ON)
+add_executable(test-keys tests/test-keys.cpp tests/memoryfiles.cpp tests/memoryfiles.h)
+target_link_libraries(test-keys PRIVATE explorer-ui Qt6::Test)
 add_executable(test-freeze-memory tests/test-freeze-memory.cpp tests/freeze.h tests/memoryfiles.cpp tests/memoryfiles.h)
 target_link_libraries(test-freeze-memory PRIVATE explorer-ui Qt6::Test)
 add_executable(test-boundary tests/test-boundary.cpp)
 target_compile_definitions(test-boundary PRIVATE SOURCES="${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(test-boundary PRIVATE Qt6::Test)
-foreach(t addressbar search window kde hostile disks memory lists boundary freeze freeze-memory places)
+foreach(t addressbar search window kde hostile disks memory keys lists boundary freeze freeze-memory places)
   add_test(NAME ${t} COMMAND test-${t})
   set_tests_properties(${t} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endforeach()

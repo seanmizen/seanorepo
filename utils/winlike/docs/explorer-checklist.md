@@ -152,3 +152,32 @@ and to be checked before we call the list complete.
 | Status bar: Large icons button | Done |
 | Large icons: thumbnails | Done |
 | Selection box, with Ctrl, Shift and scrolling at the edges | Done |
+
+## Keyboard (S)
+
+The shortcuts of the Microsoft guides for Windows 10, and the older list of Explorer.
+
+| Keys | Status |
+|---|---|
+| Alt+D, Ctrl+L, F4 | Done |
+| Alt+Left, Backspace, Alt+Right, Alt+Up | Done |
+| Alt+Enter, F2, Delete, Ctrl+D, Shift+Delete | Done |
+| Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+Insert, Shift+Insert, Ctrl+Z, Ctrl+A | Done |
+| Ctrl+E, Ctrl+F, F3 | Done |
+| Ctrl+N, Ctrl+W, Ctrl+Shift+N | Done |
+| Ctrl+Shift+1 to Ctrl+Shift+8, Ctrl and the wheel | Done |
+| F5, Ctrl+R, Ctrl+F5 | Done |
+| F6, Shift+F6, Tab, Shift+Tab | Done |
+| F11: full screen | Done |
+| Shift+F10 and the Menu key | Done |
+| Ctrl and Plus of the number pad: all columns to fit | Done |
+| Ctrl+Shift+E: open the tree to the open folder | Done |
+| Shift, Ctrl and the arrows, Space, Home, End | Done |
+| Plus and Minus of the number pad in the navigation pane | Done |
+| Alt, F10: the ribbon | Planned, with the ribbon. F10 goes to the title bar now |
+| Alt+P, Alt+Shift+P: preview pane, details pane | Planned, with the panes |
+| Ctrl+T, Ctrl+Tab, Ctrl+Shift+Tab, Ctrl and a digit | Planned, with tabs. Windows 10 has none |
+| Star of the number pad: open all below a folder | No. At the top it reads each disk and each network folder |
+| Ctrl+Y: redo | No. KIO has no redo |
+| Alt+Space: the window menu | No. KDE uses it for KRunner. Alt+F3 opens that menu |
+| Windows key+E | Outside the Explorer. It belongs to the setup of the desktop |

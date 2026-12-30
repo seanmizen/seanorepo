@@ -18,6 +18,7 @@
 
 class CrumbMenu;
 class HistoryList;
+class PartButton;
 class QCompleter;
 class QLineEdit;
 
@@ -108,6 +109,10 @@ private:
     void accept(const QString &text);
     void suggest(const QString &text);
     void showPlace(const Crumb &place); // in the text state: its text and its icon
+    // A screen reader gets each part as a button. The keys have F4, F5 and Ctrl+L.
+    void press(Hit h);
+    void tellParts();
+    QList<std::pair<Hit, PartButton *>> m_parts;
     void moveBusy(); // the timer runs only while the bar is visible
     bool m_busy = false, m_searching = false;
     QBasicTimer m_busyTimer;

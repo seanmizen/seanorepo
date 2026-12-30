@@ -2,6 +2,7 @@
 #include "addressbar.h"
 #include "filelist.h"
 #include "glyphs.h"
+#include "partbutton.h"
 #include <QLineEdit>
 #include <QMenu>
 #include <QMouseEvent>
@@ -25,6 +26,14 @@ AddressRow::AddressRow(Files *files, QWidget *parent)
     m_search->setFrame(false);
     usePlainStyle(m_search);
     m_search->setAccessibleName(QStringLiteral("Search"));
+    setAccessibleName(QStringLiteral("Toolbar"));
+    for (int i = 0; const QString &name : {QStringLiteral("Back"), QStringLiteral("Forward"), QStringLiteral("Recent locations"), QStringLiteral("Up")}) {
+        m_buttons[size_t(i)] = new PartButton(name, this);
+        m_buttons[size_t(i)]->setGeometry(Buttons[i]);
+        connect(m_buttons[size_t(i)], &QAbstractButton::clicked, this, [this, i] { press(i); });
+        ++i;
+    }
+    tellButtons();
     connect(m_bar, &AddressBar::navigate, this, &AddressRow::navigate);
     connect(m_search, &QLineEdit::textEdited, this, &AddressRow::searchChanged);
     connect(m_search, &QLineEdit::textChanged, this, qOverload<>(&QWidget::update)); // the magnifier becomes a cross
@@ -38,6 +47,8 @@ void AddressRow::setPalette10(const Palette &p)
 {
     m_pal = p;
     m_bar->setPalette10(p);
+    for (PartButton *b : m_buttons)
+        b->setFrame(p.text);
     m_search->setStyleSheet(QStringLiteral("QLineEdit{background:%1;color:%2;border:0;placeholder-text-color:%3;selection-background-color:%4;selection-color:#fff}")
                                 .arg(p.band.name(), p.text.name(), p.searchText.name(), p.selection.name()));
     update();
@@ -48,6 +59,7 @@ void AddressRow::placesChanged()
     m_bar->placesChanged();
     if (!m_url.isEmpty())
         m_search->setPlaceholderText(QStringLiteral("Search %1").arg(m_files->crumbs(m_url).last().name));
+    tellButtons();
 }
 void AddressRow::setState(const QUrl &url, const QList<QUrl> &steps, int at, bool searching)
 {
@@ -60,7 +72,35 @@ void AddressRow::setState(const QUrl &url, const QList<QUrl> &steps, int at, boo
         m_search->setPlaceholderText(QStringLiteral("Search %1").arg(m_bar->crumbs().last().name));
     }
     m_bar->setSearching(searching);
+    tellButtons();
     update();
+}
+void AddressRow::tellButtons()
+{
+    // First the ones that are on: the focus goes to one of them if its button goes off.
+    for (bool on : {true, false})
+        for (int i = 0; i < 4; ++i)
+            if (enabled(i) == on)
+                m_buttons[size_t(i)]->setEnabled(on);
+}
+QWidgetList AddressRow::stops() const { return {m_buttons[0], m_buttons[1], m_buttons[2], m_buttons[3], m_bar->lineEdit(), m_search}; }
+void AddressRow::press(int b)
+{
+    if (!enabled(b))
+        return;
+    if (b == 0 || b == 1) {
+        Q_EMIT step(b == 0 ? m_at - 1 : m_at + 1);
+    } else if (b == 3) {
+        Q_EMIT up();
+    } else {
+        QMenu m(this);
+        for (int i = int(m_steps.size()) - 1; i >= 0; --i) {
+            QAction *a = m.addAction(m_files->crumbs(m_steps[i]).last().name.replace(QLatin1Char('&'), QStringLiteral("&&")), this, [this, i] { Q_EMIT step(i); });
+            a->setCheckable(true);
+            a->setChecked(i == m_at);
+        }
+        m.exec(mapToGlobal(Buttons[2].bottomLeft()));
+    }
 }
 
 void AddressRow::setSearch(const QString &text)
@@ -147,15 +187,8 @@ void AddressRow::mousePressEvent(QMouseEvent *e)
         Q_EMIT step(m_at + 1);
     else if (e->button() == Qt::LeftButton && dividerRect().contains(p))
         m_drag = true;
-    else if (e->button() == Qt::LeftButton && buttonAt(p) == 2 && enabled(2)) {
-        QMenu m(this);
-        for (int i = int(m_steps.size()) - 1; i >= 0; --i) {
-            QAction *a = m.addAction(m_files->crumbs(m_steps[i]).last().name.replace(QLatin1Char('&'), QStringLiteral("&&")), this, [this, i] { Q_EMIT step(i); });
-            a->setCheckable(true);
-            a->setChecked(i == m_at);
-        }
-        m.exec(mapToGlobal(Buttons[2].bottomLeft()));
-    }
+    else if (e->button() == Qt::LeftButton && buttonAt(p) == 2)
+        press(2); // the menu opens at the press
 }
 void AddressRow::mouseReleaseEvent(QMouseEvent *e)
 {
@@ -170,12 +203,8 @@ void AddressRow::mouseReleaseEvent(QMouseEvent *e)
         return;
     }
     const int b = buttonAt(e->position().toPoint());
-    if (!enabled(b))
-        return;
-    if (b == 0 || b == 1)
-        Q_EMIT step(b == 0 ? m_at - 1 : m_at + 1);
-    else if (b == 3)
-        Q_EMIT up();
+    if (b != 2)
+        press(b);
 }
 void AddressRow::leaveEvent(QEvent *)
 {

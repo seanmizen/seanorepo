@@ -1,5 +1,6 @@
 #include "helddrag.h"
 #include "navpane.h"
+#include "access.h"
 #include "draglabel.h"
 #include "dropping.h"
 #include "filelist.h"
@@ -36,6 +37,7 @@ NavPane::NavPane(Files *files, QWidget *parent)
     viewport()->setMouseTracking(true);
     setFocusPolicy(Qt::ClickFocus);
     setAcceptDrops(true);
+    Access::install();
     setAccessibleName(QStringLiteral("Navigation pane"));
     usePlainStyle(this);
     layoutRows();
@@ -107,15 +109,16 @@ void NavPane::setShowsBin(bool on)
     m_down = m_hot = m_dropRow = -1;
     layoutRows();
 }
+int NavPane::rowOf(const NavNode *n) const
+{
+    const auto it = std::find_if(m_rows.cbegin(), m_rows.cend(), [n](const Row &r) { return n && r.node == n; });
+    return it == m_rows.cend() ? -1 : int(it - m_rows.cbegin());
+}
 // A drive came or went, maybe while the user looks at the pane or uses it. The
 // rows that the user sees stay where they are.
 void NavPane::showPlaces()
 {
     const auto nodeAt = [this](int row) { return row < 0 ? nullptr : m_rows[row].node; };
-    const auto rowOf = [this](const NavNode *n) {
-        const auto it = std::find_if(m_rows.cbegin(), m_rows.cend(), [n](const Row &r) { return n && r.node == n; });
-        return it == m_rows.cend() ? -1 : int(it - m_rows.cbegin());
-    };
     const NavNode *down = nodeAt(m_down), *drop = nodeAt(m_dropRow), *hot = nodeAt(m_hot);
     QList<std::pair<const NavNode *, int>> seen; // from the top, because the first can go
     for (int i = 0; i < m_rows.size(); ++i)
@@ -163,6 +166,7 @@ void NavPane::setCurrent(const QUrl &url)
     if (m_chosen && m_chosen->url != now) // the folder came from somewhere else
         m_chosen = nullptr;
     m_arrived = m_chosen;
+    m_reach.clear();
     viewport()->update();
 }
 void NavPane::stay()
@@ -250,6 +254,10 @@ void NavPane::paintEvent(QPaintEvent *)
         } else if (hot) {
             p.fillRect(r, m_pal->rowHover);
         }
+        if (current < 0 && i == 0 && hasFocus()) { // no row is the open folder, but the focus must be visible
+            p.setPen(m_pal->navOnEdge);
+            p.drawRect(r.adjusted(0, 0, -1, -1));
+        }
         if (m_inside && !n->leaf) { // Windows shows the arrows only below the pointer
             const QPointF c = QPointF(arrowRect(i).center()) + QPointF(0.5, 0.5);
             n->expanded ? Glyphs::chevronDown(p, c, m_pal->detail) : Glyphs::chevronRight(p, c, m_pal->detail);
@@ -298,7 +306,59 @@ void NavPane::load(NavNode *n)
         fill(fill, &m_root);
         layoutRows();
         HeldDrag::of(this)->again(); // the row below a drag can be a different one
+        reach();
     });
+}
+void NavPane::expandToCurrent()
+{
+    m_reach = m_current;
+    reach();
+}
+// One step on the way to m_reach. A folder that must load first calls it again.
+void NavPane::reach()
+{
+    if (m_reach.isEmpty())
+        return;
+    QList<QUrl> way{m_reach}; // from the folder up
+    while (!Location::isVirtual(way.last())) {
+        const QUrl up = Location::normal(m_files->parentOf(way.last()));
+        if (up.isEmpty() || way.contains(up))
+            break;
+        way.append(up);
+    }
+    // The row that is nearest to it. Quick access is a list of its own.
+    NavNode *best = nullptr;
+    qsizetype left = way.size();
+    auto look = [&](auto &self, NavNode *n) -> void {
+        if (const qsizetype at = way.indexOf(n->url); at >= 0 && at < left) {
+            best = n;
+            left = at;
+        }
+        for (const auto &c : n->children)
+            self(self, c.get());
+    };
+    for (const auto &c : m_root.children)
+        if (c.get() != m_quick)
+            look(look, c.get());
+    if (!best) {
+        m_reach.clear();
+        return;
+    }
+    for (NavNode *n = left ? best : best->parent; n != &m_root; n = n->parent)
+        n->expanded = true;
+    if (left == 0) {
+        m_chosen = m_arrived = best;
+        m_reach.clear();
+    } else if (!best->loaded) {
+        load(best);
+    } else if (best->leaf || !best->children.empty()) { // for example a hidden folder: the tree does not have it
+        m_reach.clear();
+    }
+    layoutRows();
+    if (left == 0) {
+        showRow(rowOf(best));
+        Access::focusRow(this, rowOf(best));
+    }
 }
 void NavPane::toggle(NavNode *n)
 {
@@ -308,6 +368,18 @@ void NavPane::toggle(NavNode *n)
     if (n->expanded && !n->loaded)
         load(n);
     layoutRows();
+    Access::rowChanged(this, rowOf(n));
+}
+void NavPane::focusInEvent(QFocusEvent *)
+{
+    viewport()->update();
+    Access::focusRow(this, focusRow());
+}
+void NavPane::showRow(int i)
+{
+    const QRect r = rowRect(i);
+    if (r.top() < 0 || r.bottom() >= viewport()->height())
+        verticalScrollBar()->setValue(verticalScrollBar()->value() + (r.top() < 0 ? r.top() : r.bottom() - viewport()->height() + 1));
 }
 void NavPane::go(int i)
 {
@@ -315,6 +387,7 @@ void NavPane::go(int i)
     if (m_chosen->url == m_current)
         m_arrived = m_chosen;
     viewport()->update();
+    Access::focusRow(this, i);
     Q_EMIT navigate(QUrl(m_chosen->url)); // a copy, because a slot can change the rows
 }
 void NavPane::mouseMoveEvent(QMouseEvent *e)
@@ -370,6 +443,16 @@ void NavPane::keyPressEvent(QKeyEvent *e)
     case Qt::Key_Down: to = qMin(last, i + 1); break;
     case Qt::Key_Home: to = 0; break;
     case Qt::Key_End: to = last; break;
+    case Qt::Key_Return:
+    case Qt::Key_Enter:
+        if (const int row = focusRow(); row >= 0)
+            go(row);
+        return;
+    case Qt::Key_Plus:
+    case Qt::Key_Minus:
+        if (n && n->expanded != (e->key() == Qt::Key_Plus))
+            toggle(n);
+        return;
     case Qt::Key_Right:
         if (n && !n->expanded)
             toggle(n);
@@ -388,9 +471,7 @@ void NavPane::keyPressEvent(QKeyEvent *e)
     }
     if (to < 0 || to == i)
         return;
-    const QRect r = rowRect(to);
-    if (r.top() < 0 || r.bottom() >= viewport()->height())
-        verticalScrollBar()->setValue(verticalScrollBar()->value() + (r.top() < 0 ? r.top() : r.bottom() - viewport()->height() + 1));
+    showRow(to);
     go(to);
 }
 

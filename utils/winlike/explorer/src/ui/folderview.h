@@ -18,6 +18,7 @@ class FileList;
 class FileTable;
 class QSplitter;
 class QTimer;
+class QTreeView;
 class Search;
 class TextPane;
 class QModelIndex;
@@ -64,6 +65,7 @@ public:
     int textPaneHeight() const { return m_textHeight; }
     void setTextPaneHeight(int h);
 
+    QList<QWidgetList> parts() const; // for F6, and in each part the places for Tab
     int count() const;
     QList<FileInfo> selectedItems() const;
     void selectAll();
@@ -115,6 +117,7 @@ private:
     void setUpList(FileList *list);
     void showPlaces();
     bool dragEvent(FileList *list, QEvent *e);
+    void menuFromKeys(QTreeView *list);
     void removeResults(const QList<QUrl> &urls);
     void showSearchState();
     void rememberSearch();

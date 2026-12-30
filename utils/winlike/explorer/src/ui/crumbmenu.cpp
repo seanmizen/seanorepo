@@ -1,5 +1,6 @@
 #include "crumbmenu.h"
 #include "glyphs.h"
+#include <QAccessible>
 #include <QDateTime>
 #include <QKeyEvent>
 #include <QMouseEvent>
@@ -14,6 +15,7 @@ CrumbMenu::CrumbMenu(QWidget *parent)
 {
     setMouseTracking(true);
     setFocusPolicy(Qt::StrongFocus);
+    setAccessibleName(QStringLiteral("Folders"));
 }
 
 void CrumbMenu::setItems(const QList<Crumb> &items, const QUrl &current)
@@ -75,6 +77,8 @@ void CrumbMenu::select(int i)
     m_hot = (i + int(m_items.size())) % int(m_items.size());
     m_top = qBound(m_hot - visibleCount() + 1, m_top, m_hot);
     update();
+    QAccessibleAnnouncementEvent say(this, m_items[m_hot].name); // an item is no widget
+    QAccessible::updateAccessibility(&say);
 }
 
 void CrumbMenu::paintEvent(QPaintEvent *)

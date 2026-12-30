@@ -313,3 +313,6 @@ Amazon Q
 
 # zig alternate cache dirs
 .zig-cache2/
+
+# Python
+__pycache__/

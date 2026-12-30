@@ -1,6 +1,7 @@
 #include "titlebar.h"
 #include "commands.h"
 #include "glyphs.h"
+#include "partbutton.h"
 #include <QApplication>
 #include <QHelpEvent>
 #include <QMenu>
@@ -19,7 +20,64 @@ TitleBar::TitleBar(Commands *commands, QWidget *parent)
 {
     setFixedHeight(Height);
     setMouseTracking(true);
-    connect(commands, &Commands::changed, this, qOverload<>(&QWidget::update));
+    setAccessibleName(QStringLiteral("Title bar"));
+    for (int i = 0; i < 3; ++i) {
+        m_caption[size_t(i)] = new PartButton({}, this);
+        m_caption[size_t(i)]->setFocusPolicy(Qt::NoFocus);
+        connect(m_caption[size_t(i)], &QAbstractButton::clicked, this, [this, i] { press(Min + i); });
+    }
+    tellParts();
+    connect(commands, &Commands::changed, this, [this] {
+        tellParts();
+        update();
+    });
+}
+// The buttons for the screen reader and the keys.
+void TitleBar::tellParts()
+{
+    while (m_keys.size() <= m_ids.size()) {
+        auto *b = new PartButton({}, this);
+        b->installEventFilter(this);
+        connect(b, &QAbstractButton::clicked, this, [this, i = int(m_keys.size())] { press(i < m_ids.size() ? i : More); });
+        m_keys.append(b);
+    }
+    for (int i = 0; i < m_keys.size(); ++i) {
+        PartButton *b = m_keys[i];
+        const bool more = i == m_ids.size();
+        b->setVisible(i <= m_ids.size()); // it stays, because its click can bring us here
+        if (i > m_ids.size())
+            continue;
+        b->setGeometry(more ? moreRect() : buttonRect(i));
+        b->setAccessibleName(more ? QStringLiteral("Customise Quick Access Toolbar") : m_commands->find(m_ids[i])->label());
+        b->setEnabled(more || m_commands->isEnabled(m_ids[i]));
+        b->setFrame(m_pal->titleText);
+    }
+    const QString names[] = {QStringLiteral("Minimise"), window()->isMaximized() ? QStringLiteral("Restore") : QStringLiteral("Maximise"), QStringLiteral("Close")};
+    for (int i = 0; i < 3; ++i) {
+        m_caption[size_t(i)]->setGeometry(captionRect(i));
+        m_caption[size_t(i)]->setAccessibleName(names[i]);
+    }
+}
+void TitleBar::takeFocus() { moveFocus(-1, 1); }
+void TitleBar::moveFocus(int from, int step)
+{
+    const int n = int(m_ids.size()) + 1;
+    for (int i = from + step, tried = 0; tried < n; i += step, ++tried)
+        if (PartButton *b = m_keys[(i + n) % n]; b->isEnabled()) {
+            b->setFocus(Qt::TabFocusReason);
+            return;
+        }
+}
+bool TitleBar::eventFilter(QObject *o, QEvent *e)
+{
+    if (e->type() == QEvent::KeyPress)
+        switch (const int at = int(m_keys.indexOf(static_cast<PartButton *>(o))); static_cast<QKeyEvent *>(e)->key()) {
+        case Qt::Key_Left: moveFocus(at, -1); return true;
+        case Qt::Key_Right: moveFocus(at, 1); return true;
+        case Qt::Key_Escape: Q_EMIT focusLeft(); return true;
+        default: break;
+        }
+    return QWidget::eventFilter(o, e);
 }
 void TitleBar::setButtons(const QStringList &ids)
 {
@@ -28,6 +86,7 @@ void TitleBar::setButtons(const QStringList &ids)
         if (m_commands->find(id) && !known.contains(id))
             known.append(id);
     m_ids = known;
+    tellParts();
     update();
 }
 QRect TitleBar::buttonRect(int i) const { return {FirstButton + i * ButtonWidth, 0, ButtonWidth, Height}; }
@@ -108,13 +167,13 @@ void TitleBar::paintEvent(QPaintEvent *)
     }
 }
 
-void TitleBar::toggleMaximised() { window()->isMaximized() ? window()->showNormal() : window()->showMaximized(); }
+void TitleBar::toggleMaximised() { window()->isMaximized() || window()->isFullScreen() ? window()->showNormal() : window()->showMaximized(); }
 void TitleBar::windowMenu(QPoint global)
 {
     // The window manager draws no title bar for us, so we give its menu.
     QMenu m(this);
     QWidget *w = window();
-    const bool big = w->isMaximized();
+    const bool big = w->isMaximized() || w->isFullScreen();
     m.addAction(QStringLiteral("Restore"), w, &QWidget::showNormal)->setEnabled(big);
     m.addAction(QStringLiteral("Minimise"), w, &QWidget::showMinimized);
     m.addAction(QStringLiteral("Maximise"), w, &QWidget::showMaximized)->setEnabled(!big);
@@ -168,7 +227,7 @@ void TitleBar::mousePressEvent(QMouseEvent *e)
     m_down = part;
     m_pressAt = p;
     if (part == More)
-        customiseMenu(mapToGlobal(moreRect().bottomLeft()));
+        press(More);
 }
 void TitleBar::mouseMoveEvent(QMouseEvent *e)
 {
@@ -186,10 +245,15 @@ void TitleBar::mouseReleaseEvent(QMouseEvent *e)
 {
     const int part = partAt(e->position().toPoint());
     const int down = std::exchange(m_down, int(None));
-    if (e->button() != Qt::LeftButton || part != down)
-        return;
+    if (e->button() == Qt::LeftButton && part == down && part != More) // its menu opens at the press
+        press(part);
+}
+void TitleBar::press(int part)
+{
     if (part >= 0 && part < m_ids.size())
         m_commands->run(QString(m_ids[part]));
+    else if (part == More)
+        customiseMenu(mapToGlobal(moreRect().bottomLeft()));
     else if (part == Icon)
         windowMenu(mapToGlobal(QPoint(0, Height)));
     else if (part == Min)

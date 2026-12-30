@@ -49,6 +49,7 @@ public:
 
 protected:
     bool eventFilter(QObject *o, QEvent *e) override;
+    bool focusNextPrevChild(bool next) override; // Tab
     void changeEvent(QEvent *e) override;
     void showEvent(QShowEvent *e) override;
     void closeEvent(QCloseEvent *e) override;
@@ -56,6 +57,8 @@ protected:
 
 private:
     void addCommands();
+    void addFocusKeys();
+    void moveFocus(bool next, bool part); // to the next place, or to the next part of the window
     void syncView(); // the current view, or its location, is different
     void applyTheme();
     void openWindow(const QUrl &url);

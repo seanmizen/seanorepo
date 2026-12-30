@@ -5,6 +5,7 @@
 #include "filelist.h"
 #include "glyphs.h"
 #include "historylist.h"
+#include "partbutton.h"
 #include "plaintext.h"
 #include <QAbstractItemView>
 #include <QApplication>
@@ -39,6 +40,7 @@ AddressBar::AddressBar(Files *files, QWidget *parent)
     setMouseTracking(true);
     setAccessibleName(QStringLiteral("Address"));
 
+    m_edit->setAccessibleName(QStringLiteral("Address"));
     m_edit->setFrame(false);
     usePlainStyle(m_edit);
     usePlainStyle(m_completer->popup());
@@ -53,6 +55,7 @@ AddressBar::AddressBar(Files *files, QWidget *parent)
     connect(m_edit, &QLineEdit::textEdited, this, [this](const QString &text) {
         m_changed = true;
         m_shown = QUrl();
+        tellParts();
         update();
         suggest(text);
     });
@@ -159,6 +162,7 @@ void AddressBar::setBusy(bool on)
     m_busy = on;
     if (on)
         m_busySince.start();
+    tellParts();
     moveBusy();
     update();
 }
@@ -256,6 +260,7 @@ void AddressBar::layoutCrumbs()
             m_chevrons[i] = QRect(x, 1, c[i], Height - 2);
         x += c[i];
     }
+    tellParts();
     update();
 }
 
@@ -462,18 +467,58 @@ void AddressBar::mouseReleaseEvent(QMouseEvent *e)
     // As for all buttons: a release on a different part does nothing.
     if (e->button() != Qt::LeftButton || down != hitTest(e->position().toPoint()))
         return;
-    if (down.part == Icon)
+    press(down);
+}
+void AddressBar::press(Hit h)
+{
+    if (h.part == Icon)
         edit();
-    else if (down.part == Name && m_searching) // the results themselves
+    else if (h.part == Root || h.part == Chevron)
+        openMenu(h);
+    else if (h.part == Name && m_searching) // the results themselves
         Q_EMIT refresh();
-    else if (down.part == Name)
-        Q_EMIT navigate(m_crumbs[down.i].url);
-    else if (down.part == History)
+    else if (h.part == Name)
+        Q_EMIT navigate(m_crumbs[h.i].url);
+    else if (h.part == History)
         openHistory(true);
-    else if (down.part == Refresh && isChanged())
+    else if (h.part == Refresh && isChanged())
         accept(m_edit->text());
-    else if (down.part == Refresh)
+    else if (h.part == Refresh)
         m_busy ? Q_EMIT stop() : Q_EMIT refresh();
+}
+void AddressBar::tellParts()
+{
+    struct Told { Hit hit; QRect place; QString name; };
+    QList<Told> all;
+    if (!isEditing()) {
+        all.append({{Root}, rootRect(), m_first > 0 ? QStringLiteral("Folders above") : QStringLiteral("Places")});
+        for (int i = m_first; i < m_crumbs.size(); ++i) {
+            all.append({{Name, i}, m_names[i], m_crumbs[i].name});
+            if (!m_chevrons[i].isEmpty())
+                all.append({{Chevron, i}, m_chevrons[i], QStringLiteral("Folders in %1").arg(m_crumbs[i].name)});
+        }
+    }
+    all.append({{History}, historyRect(), QStringLiteral("Previous locations")});
+    all.append({{Refresh}, refreshRect(), isChanged() ? QStringLiteral("Go") : m_busy ? QStringLiteral("Stop") : QStringLiteral("Refresh")});
+    while (m_parts.size() < all.size()) {
+        auto *b = new PartButton({}, this);
+        b->setFocusPolicy(Qt::NoFocus);
+        connect(b, &QAbstractButton::clicked, this, [this, i = m_parts.size()] { press(m_parts[i].first); });
+        m_parts.append(std::pair{Hit(), b});
+    }
+    for (qsizetype i = 0; i < m_parts.size(); ++i) {
+        PartButton *b = m_parts[i].second;
+        b->setVisible(i < all.size()); // it stays, because a click can bring us here
+        if (i >= all.size())
+            continue;
+        m_parts[i].first = all[i].hit;
+        b->setGeometry(all[i].place);
+        if (b->accessibleName() != all[i].name)
+            b->setAccessibleName(all[i].name);
+    }
+    const QString name = m_searching ? m_crumbs.last().name : QStringLiteral("Address: %1").arg(m_files->toText(m_url));
+    if (!m_url.isEmpty() && accessibleName() != name)
+        setAccessibleName(name);
 }
 void AddressBar::contextMenuEvent(QContextMenuEvent *e)
 {
@@ -554,6 +599,7 @@ void AddressBar::edit()
     setFocusPolicy(Qt::ClickFocus);
     m_edit->setFocus(Qt::ShortcutFocusReason);
     m_edit->selectAll();
+    tellParts();
     update();
 }
 void AddressBar::openHistory(bool select)
@@ -576,6 +622,7 @@ void AddressBar::showPlace(const Crumb &place)
     m_edit->selectAll();
     m_shown = place.url;
     m_changed = true;
+    tellParts();
     update();
 }
 void AddressBar::cancelEdit()
@@ -589,6 +636,7 @@ void AddressBar::cancelEdit()
     setFocusPolicy(Qt::NoFocus);
     setFocusProxy(nullptr);
     m_edit->hide();
+    tellParts();
     if (focus && parentWidget())
         parentWidget()->setFocus();
     update();

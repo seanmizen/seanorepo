@@ -1,4 +1,5 @@
 #include "filelist.h"
+#include "access.h"
 #include "filetable.h"
 #include "glyphs.h"
 #include "plaintext.h"
@@ -56,6 +57,58 @@ FileHeader::FileHeader(QWidget *parent)
     setStretchLastSection(false);
     setMinimumSectionSize(30);
     setMouseTracking(true);
+    setFocusPolicy(Qt::TabFocus); // a click keeps the focus in the files
+    setAccessibleName(QStringLiteral("Sort buttons")); // later, the name of the column with the focus
+}
+void FileHeader::focusInEvent(QFocusEvent *e)
+{
+    // Windows starts at the column that gives the order. A menu or another window gives the focus back.
+    if (const auto why = e->reason(); m_at < 0 || isSectionHidden(m_at) || (why != Qt::PopupFocusReason && why != Qt::ActiveWindowFocusReason))
+        go(qMax(0, visualIndex(sortIndicatorSection())), 1);
+    viewport()->update();
+}
+void FileHeader::focusOutEvent(QFocusEvent *) { viewport()->update(); }
+void FileHeader::go(int visual, int step)
+{
+    for (int v = visual; v >= 0 && v < count(); v += step)
+        if (const int s = logicalIndex(v); !isSectionHidden(s)) {
+            m_at = s;
+            Q_EMIT shown(s);
+            tell();
+            viewport()->update();
+            return;
+        }
+}
+void FileHeader::tell()
+{
+    setAccessibleName(model()->headerData(m_at, Qt::Horizontal).toString());
+    setAccessibleDescription(sortIndicatorSection() != m_at ? QString()
+                             : sortIndicatorOrder() == Qt::AscendingOrder ? QStringLiteral("Sorted ascending") : QStringLiteral("Sorted descending"));
+    QStringList words{accessibleName(), accessibleDescription()};
+    words.removeAll(QString());
+    QAccessibleAnnouncementEvent say(this, words.join(QStringLiteral(", "))); // a column is no widget
+    QAccessible::updateAccessibility(&say);
+}
+void FileHeader::keyPressEvent(QKeyEvent *e)
+{
+    switch (e->modifiers() & ~Qt::KeypadModifier ? 0 : e->key()) {
+    case Qt::Key_Left: go(visualIndex(m_at) - 1, -1); return;
+    case Qt::Key_Right: go(visualIndex(m_at) + 1, 1); return;
+    case Qt::Key_Return:
+    case Qt::Key_Enter:
+    case Qt::Key_Space: // as a click
+        setSortIndicator(m_at, sortIndicatorSection() == m_at && sortIndicatorOrder() == Qt::AscendingOrder ? Qt::DescendingOrder : Qt::AscendingOrder);
+        Q_EMIT sectionClicked(m_at);
+        tell();
+        return;
+    default: e->ignore();
+    }
+}
+QVariant FileHeader::inputMethodQuery(Qt::InputMethodQuery q) const
+{
+    if (q == Qt::ImCursorRectangle && m_at >= 0)
+        return QRect(sectionViewportPosition(m_at), 0, sectionSize(m_at), height());
+    return QHeaderView::inputMethodQuery(q);
 }
 void FileHeader::paintEvent(QPaintEvent *e)
 {
@@ -80,6 +133,10 @@ void FileHeader::paintSection(QPainter *p, const QRect &r, int section) const
         p->drawPolyline(QList<QPointF>{c + QPointF(-3, d), c - QPointF(0, d), c + QPointF(3, d)});
     }
     p->restore();
+    if (hasFocus() && m_at == section) {
+        p->setPen(pal->headerText);
+        p->drawRect(QRect(r.x(), 0, r.width() - 2, HeaderHeight - 1));
+    }
 }
 
 QString FileDelegate::display(const QModelIndex &index) const
@@ -389,6 +446,13 @@ FileList::FileList(QWidget *parent)
     setDragDropMode(QAbstractItemView::NoDragDrop); // The view of the folder handles drops later.
     setMouseTracking(true);
     setContextMenuPolicy(Qt::CustomContextMenu);
+    Access::install();
+    setAccessibleName(QStringLiteral("Items View"));
+    connect(m_header, &FileHeader::shown, this, [this](int c) {
+        const int x = columnViewportPosition(c), over = x + columnWidth(c) - viewport()->width();
+        if (x < 0 || over > 0)
+            horizontalScrollBar()->setValue(horizontalScrollBar()->value() + (x < 0 ? x : qMin(over, x)));
+    });
     usePlainStyle(this);
     // A file that is on the screen without its picture: ask for all of them, soon.
     m_delegate->thumbnail = [this](const FileInfo &file) -> const QPixmap * {
@@ -1410,6 +1474,16 @@ QString scrollBarStyle(const WindowPalette &p)
                "QScrollBar::add-line{subcontrol-position:bottom right}QScrollBar::sub-line{subcontrol-position:top left}"
                "QScrollBar::add-page,QScrollBar::sub-page{background:%1}")
         .arg(p.scrollTrack.name(), p.scrollBar.name());
+}
+void FileList::focusInEvent(QFocusEvent *e)
+{
+    const bool keys = e->reason() == Qt::TabFocusReason || e->reason() == Qt::BacktabFocusReason;
+    m_keys = m_keys || keys;
+    QTreeView::focusInEvent(e);
+    // The keys start on a file, and it has the frame. It is not selected.
+    if (keys && !currentIndex().isValid() && model()->rowCount())
+        selectionModel()->setCurrentIndex(moveCursor(MoveHome, Qt::NoModifier), QItemSelectionModel::NoUpdate);
+    viewport()->update();
 }
 void FileList::keyPressEvent(QKeyEvent *e)
 {

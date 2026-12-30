@@ -95,6 +95,7 @@ class TextPane : public QWidget
 public:
     TextPane(const Files *files, QWidget *parent);
     TextResults *results() const { return m_results; }
+    QWidgetList stops() const; // for Tab, in its order
     TextList *list() const { return m_list; }
     void add(const QList<TextMatch> &matches); // the first visible row stays at its place
     QList<FileInfo> selectedItems() const; // files. Folders only if no file is selected
