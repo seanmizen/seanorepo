@@ -45,6 +45,8 @@ microphone ──► words ──► director ──► stage direction ──�
    with the sound provider when sound is on.
 5. **Page.** The page gets each event on one long connection
    (`GET /api/stories/:id/events`) and shows the new picture with a fade.
+   It also shows all the words of the story. They fade away at the top, and
+   a scroll shows them from the start.
 
 ## How the bear keeps its look
 
@@ -179,8 +181,10 @@ A change applies to the next picture.
 - A picture file has a URL with 32 random bytes and no session, because
   the image provider must fetch a character sheet. The URL is the
   permission.
-- The server keeps no recording of a voice. It keeps the words of the
-  story only inside the scene prompts.
+- The server keeps no recording of a voice. It keeps all the words that it
+  hears, with the story, so the page can show them again. This includes talk
+  that is not part of the story. Only the owner of the story can read them on
+  the site. They are not encrypted, and there is no way to delete them yet.
 - An app that records speech near a child needs a privacy notice and terms
   before it is open to the public. They are not written.
 

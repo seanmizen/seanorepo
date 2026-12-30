@@ -322,13 +322,9 @@ button:disabled {
 }
 
 .caption {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 11.5rem;
   margin: 0 auto;
   width: fit-content;
-  max-width: calc(100% - 2rem);
+  max-width: 100%;
   padding: 0.5rem 1.1rem;
   border-radius: 0.9rem;
   background: rgb(12 16 34 / 72%);
@@ -402,6 +398,49 @@ button:disabled {
   flex-direction: column;
   gap: 0.7rem;
   background: linear-gradient(transparent, rgb(0 0 0 / 70%) 45%);
+  /* The empty parts let a tap through to the picture. */
+  pointer-events: none;
+}
+
+.transcript {
+  pointer-events: auto;
+  position: relative;
+  width: 100%;
+  max-width: 40rem;
+  margin: 0 auto;
+}
+
+.transcript-scroll {
+  --fade: min(4rem, 13dvh);
+  max-height: 27dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* The oldest words can scroll down out of the fade. */
+  padding-top: var(--fade);
+  mask-image: linear-gradient(transparent, #000 var(--fade));
+  scrollbar-width: none;
+  font-size: 1.05rem;
+  text-align: center;
+  overflow-wrap: anywhere;
+  text-shadow: 0 1px 3px rgb(0 0 0 / 80%);
+}
+
+.transcript-scroll p + p {
+  margin-top: 0.35rem;
+}
+
+.transcript-scroll .interim {
+  color: rgb(246 239 224 / 65%);
+}
+
+.transcript-scroll .failed {
+  color: var(--red);
+}
+
+.transcript-end {
+  position: absolute;
+  right: 0;
+  bottom: 0;
 }
 
 .status {
@@ -415,11 +454,13 @@ button:disabled {
 }
 
 .typed {
+  pointer-events: auto;
   display: flex;
   gap: 0.5rem;
 }
 
 .controls {
+  pointer-events: auto;
   display: flex;
   align-items: center;
   justify-content: center;

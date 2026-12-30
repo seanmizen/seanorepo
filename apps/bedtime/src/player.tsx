@@ -11,6 +11,7 @@ import {
   api,
   type Character,
   type Config,
+  type Line,
   type Scene,
   type Settings,
   type StoryEvent,
@@ -22,6 +23,7 @@ import {
   listenWithBrowser,
   listenWithServer,
 } from './listen';
+import { Transcript, type Unsent } from './transcript';
 
 type Props = { storyId: string; config: Config; onLeave: () => void };
 
@@ -30,6 +32,18 @@ const WORKING: Record<string, string> = {
   scene: 'Painting the scene…',
   design: 'Drawing a new character…',
   edit: 'Changing a character…',
+};
+
+/** The time before a new connection when the server gave an error. */
+const RETRY_MS = 3000;
+/** The server sends something each 15 seconds. */
+const SILENT_MS = 35_000;
+
+/** Adds the items that the page does not have, in the order of the story. */
+const withNew = <T extends { id: number }>(all: T[], more: T[]) => {
+  const known = new Set(all.map((x) => x.id));
+  const added = more.filter((x) => !known.has(x.id));
+  return added.length ? [...all, ...added].sort((a, b) => a.id - b.id) : all;
 };
 
 const Player: FC<Props> = ({ storyId, config, onLeave }) => {
@@ -41,7 +55,9 @@ const Player: FC<Props> = ({ storyId, config, onLeave }) => {
   const [pinned, setPinned] = useState<number | null>(null);
   const [tokens, setTokens] = useState<number | null>(null);
   const [working, setWorking] = useState('');
-  const [heard, setHeard] = useState('');
+  const [lines, setLines] = useState<Line[]>([]);
+  const [unsent, setUnsent] = useState<Unsent[]>([]);
+  const lastUnsent = useRef(0);
   const [interim, setInterim] = useState('');
   const [notice, setNotice] = useState('');
   const [paused, setPaused] = useState(false);
@@ -57,16 +73,11 @@ const Player: FC<Props> = ({ storyId, config, onLeave }) => {
     let closed = false;
     const onEvent = (event: StoryEvent) => {
       if (event.type === 'heard') {
-        setHeard(event.text);
-        setInterim('');
+        setLines((all) => withNew(all, [event.line]));
       } else if (event.type === 'working') {
         setWorking(WORKING[event.kind] ?? '');
       } else if (event.type === 'scene') {
-        setScenes((all) =>
-          all.some((s) => s.id === event.scene.id)
-            ? all
-            : [...all, event.scene],
-        );
+        setScenes((all) => withNew(all, [event.scene]));
         setPinned(null);
         setWorking('');
       } else if (event.type === 'character') {
@@ -92,6 +103,43 @@ const Player: FC<Props> = ({ storyId, config, onLeave }) => {
         setPaused(true);
       }
     };
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let lastEvent = 0;
+    const connect = () => {
+      clearTimeout(retry);
+      source?.close();
+      lastEvent = Date.now();
+      const events = api.events(storyId);
+      source = events;
+      events.onmessage = (message) => {
+        lastEvent = Date.now();
+        onEvent(JSON.parse(message.data));
+      };
+      // A phone that sleeps drops the connection. Get what it missed.
+      events.onopen = () => {
+        api
+          .story(storyId)
+          .then((now) => {
+            setLines((all) => withNew(all, now.lines));
+            setScenes((all) => withNew(all, now.scenes));
+          })
+          .catch(() => {});
+      };
+      // The browser connects again by itself, but not after an error answer,
+      // for example while the server starts.
+      events.onerror = () => {
+        if (closed || events.readyState !== EventSource.CLOSED) return;
+        retry = setTimeout(connect, RETRY_MS);
+      };
+    };
+    // A connection can die with no error. Then the beat of the server stops.
+    const check = setInterval(() => {
+      if (source && Date.now() - lastEvent > SILENT_MS) connect();
+    }, 5000);
+    const onShow = () => {
+      if (source && document.visibilityState === 'visible') connect();
+    };
+    document.addEventListener('visibilitychange', onShow);
     api
       .story(storyId)
       .then((story) => {
@@ -100,19 +148,36 @@ const Player: FC<Props> = ({ storyId, config, onLeave }) => {
         setSettings(story.settings);
         setScenes(story.scenes);
         setCharacters(story.characters);
-        source = api.events(storyId);
-        source.onmessage = (message) => onEvent(JSON.parse(message.data));
+        setLines(story.lines);
+        connect();
       })
       .catch((err: ApiError) => setNotice(err.message));
     return () => {
       closed = true;
+      clearTimeout(retry);
+      clearInterval(check);
+      document.removeEventListener('visibilitychange', onShow);
       source?.close();
     };
   }, [storyId]);
 
   const say = useCallback(
     (text: string) => {
-      api.say(storyId, text).catch((err: ApiError) => setNotice(err.message));
+      // The words stay on the screen until the server has them.
+      const id = ++lastUnsent.current;
+      setUnsent((all) => [...all, { id, text, failed: false }]);
+      api
+        .say(storyId, text)
+        .then(({ line }) => {
+          if (line) setLines((all) => withNew(all, [line]));
+          setUnsent((all) => all.filter((u) => u.id !== id));
+        })
+        .catch((err: ApiError) => {
+          setNotice(err.message);
+          setUnsent((all) =>
+            all.map((u) => (u.id === id ? { ...u, failed: true } : u)),
+          );
+        });
     },
     [storyId],
   );
@@ -147,6 +212,7 @@ const Player: FC<Props> = ({ storyId, config, onLeave }) => {
     return () => {
       listener.current?.stop();
       listener.current = null;
+      setInterim('');
     };
   }, [listening, mode, say, storyId]);
 
@@ -246,11 +312,6 @@ const Player: FC<Props> = ({ storyId, config, onLeave }) => {
             </p>
           </div>
         )}
-        {scene && settings.captions && scene.caption && (
-          <p key={`c${scene.id}`} className="caption">
-            {scene.caption}
-          </p>
-        )}
         {index > 0 && (
           <button
             type="button"
@@ -300,16 +361,26 @@ const Player: FC<Props> = ({ storyId, config, onLeave }) => {
       </header>
 
       <footer className="player-bottom">
+        {scene && settings.captions && scene.caption && (
+          <p key={`c${scene.id}`} className="caption">
+            {scene.caption}
+          </p>
+        )}
+        {(lines.length > 0 || unsent.length > 0 || interim) && (
+          <Transcript lines={lines} unsent={unsent} interim={interim} />
+        )}
         <p className="status" aria-live="polite">
           {paused
             ? 'No pictures left. Leave the story to get more.'
-            : notice || working || interim || heard}
+            : notice || working}
         </p>
         {mode === 'typed' && (
           <form className="typed" onSubmit={submitTyped}>
             <input
               value={typed}
               onChange={(event) => setTyped(event.target.value)}
+              // The server keeps this many characters of one piece.
+              maxLength={2000}
               placeholder="Type the story…"
               aria-label="The words of the story"
             />
