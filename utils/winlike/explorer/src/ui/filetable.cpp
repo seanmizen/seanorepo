@@ -3,6 +3,7 @@
 #include <QLocale>
 #include <QTimerEvent>
 #include <algorithm>
+#include <cmath>
 
 bool isWithin(const Files *files, const QUrl &url, const QSet<QUrl> &places)
 {
@@ -25,7 +26,9 @@ QString sizeText(quint64 bytes)
     for (; v >= 1000 && unit < 4; ++unit)
         v /= 1024;
     static const char *const units[] = {"KB", "MB", "GB", "TB", "PB"};
-    return QLocale().toString(v, 'f', v < 10 ? 2 : v < 100 ? 1 : 0) + QLatin1Char(' ') + QLatin1String(units[unit]);
+    // Windows does not round: 3000 bytes are 2.92 KB.
+    const int digits = v < 10 ? 2 : v < 100 ? 1 : 0, whole = digits == 2 ? 100 : digits == 1 ? 10 : 1;
+    return QLocale().toString(std::floor(v * whole) / whole, 'f', digits) + QLatin1Char(' ') + QLatin1String(units[unit]);
 }
 
 QString dateText(const QDateTime &t) { return QLocale().toString(t.toLocalTime(), QStringLiteral("dd/MM/yyyy HH:mm")); }

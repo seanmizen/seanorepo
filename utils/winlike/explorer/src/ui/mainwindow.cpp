@@ -382,14 +382,18 @@ void MainWindow::openWindow(const QUrl &url)
 }
 void MainWindow::makeLinks(const QList<QUrl> &places, const QUrl &folder)
 {
-    connect(m_files->makeLinks(places, folder, this), &Task::done, this, [this](Task::End end, const QString &error) {
+    Task *work = m_files->makeLinks(places, folder, this);
+    view()->selectResult(work, folder);
+    connect(work, &Task::done, this, [this](Task::End end, const QString &error) {
         if (end == Task::End::Failed)
             showError(error);
     });
 }
 void MainWindow::transfer(const QList<QUrl> &files, const QUrl &folder, DropAction action)
 {
-    connect(m_files->transfer(files, folder, action, this), &Task::done, this, [this](Task::End end, const QString &error) {
+    Task *work = m_files->transfer(files, folder, action, this);
+    view()->selectResult(work, folder);
+    connect(work, &Task::done, this, [this](Task::End end, const QString &error) {
         if (end == Task::End::Failed && !error.isEmpty())
             showError(error);
     });

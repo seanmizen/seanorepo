@@ -355,10 +355,21 @@ Ours:
   plus to it. The plus covers a part of our sign. A cursor theme of winlike can
   repair this.
 - Where a drop does nothing, KWin shows a forbidden sign. Windows shows the arrow.
-- Each copy in its own folder is one step of Undo.
+- A copy and paste in one folder makes "notes - Copy.txt" too, and asks nothing.
+- One drop is one step of Undo, also for many copies in their own folder. A drop
+  that makes more than one link has one step for each link.
 - A drag with a file whose name is not valid text does not start. A message tells why.
-- We do not select the copy after a drop yet. A drag near an edge does not scroll
-  yet, and a folder in the navigation pane does not open during a drag yet.
+- After a drop or a paste, the new files are selected, and the list goes to the first
+  one. If the user selects a different file before the end, that selection stays.
+
+| Drag that stays at one place | Value | From |
+|---|---|---|
+| Edge of a list or of the navigation pane where it scrolls | 11 px | `DD_DEFSCROLLINSET` of the Windows SDK |
+| Time to the first step, and between two steps | 50 ms | `DD_DEFSCROLLDELAY`, `DD_DEFSCROLLINTERVAL` |
+| One step | One line of the scroll bar | Ours |
+| Time until a closed folder in the navigation pane opens | 1000 ms | Not measured. Firefox has this value for Windows |
+
+The folder stays open after the drag. A folder in the list does not open.
 
 ## Columns
 
@@ -483,7 +494,7 @@ those of Windows. The tests are in `explorer/tests/test-hostile.cpp`.
 
 The results have their own layout, which is remembered. It is the Content view
 until the user chooses another view. The view of the folders does not change. x
-counts from the left of the list, which is 859 px wide in the captures. y counts
+counts from 1 px before the list, which is 858 px wide in the captures. y counts
 from the top of a row.
 
 | Content view of the results | Value |
@@ -596,33 +607,46 @@ What makes the difference:
   for each file, also for each file that a search of names only passes.
 - `ripgrep` was not the slow part: 640 ms of processor time. It has the lowest
   priority now, and half of the processors, for a slow disk or a small computer.
+- A thread reads the output of `ripgrep`, makes the lines and looks up their files.
+  The main thread gets complete lines, at most 500 at a time. If it is busy, the
+  search waits. A stop does not wait for the thread, so a disk that never answers
+  does not matter. No line of an old search shows in a new one.
 
 ## The eight views
 
-Measured on a folder of six files, in a list that is 859 x 519. x and y count
-from the left and the top of the list. `src/ui/viewlayout.cpp` has these numbers,
+Measured in two lists: 6 files in 858 x 519, and 22 files in 788 x 427, where a scroll
+bar takes 17. x and y count from the left and the top of the list. `src/ui/viewlayout.cpp` has these numbers,
 and no other file has them.
 
 | View | Picture | Highlight | From one file to the next | Name, from the highlight |
 |---|---|---|---|---|
-| Extra large icons | 256 | 271 x 276 | 275 to the right, 277 down | Below the picture, in the centre |
-| Large icons | 96 | 105 x 116 | 120 to the right | Below the picture, in the centre |
-| Medium icons | 48 | 74 x 68 | 76 to the right | Below the picture, in the centre |
+| Extra large icons | 256 | 271 x 276 | Shared width, 277 down | Below the picture, in the centre |
+| Large icons | 96 | 105 x 116 | Shared width, 117 down | Below the picture, in the centre |
+| Medium icons | 48 | 74 x 68 | Shared width, 69 down | Below the picture, in the centre |
 | Small icons | 16 | 308 x 20 | 309 to the right, 21 down | x 20, 202 wide |
 | List | 16 | 20 high. Width: longest name + 24 | 21 down. Then right | x 20 |
 | Details | 16 | See the Details view | 21 down | |
-| Tiles | 48 | 250 x 52 | 254 to the right, 56 down | x 55, 191 wide |
+| Tiles | 48 | 250 x 52 | 254 to the right, 56 down | x 57, 189 wide |
 | Content | 32 | 49 high, up to the right edge | 48 down | x 43, 15 px font |
 
-- The first highlight is at 15, 6 in all views but Details.
+- The first highlight is at 14, 6 in all views but Details.
+- Shared width: a row has as many files as fit, with 1 px or more between two
+  highlights. The files then share the full width from x 14 on. So Large icons are
+  120 apart in the first list, and 108 in the second.
+- A thumbnail is smaller than an icon and stands at the bottom of its place. Free
+  around it, left and top, right, bottom: 1, 4, 3 for 48 px and 2, 4, 4 for 96 px. In
+  Tiles it is the middle of the picture, 45 x 43. A shadow of 3 px is at the right and
+  at the bottom.
 - In the icon views the picture is 2 below the top of the highlight, and the name
   is 2 below the picture. Each line of a name is 15 high. A second line makes the
   highlight 15 higher.
 - Tiles: a file has its name, its type and its size, at y 2, 18 and 34. A folder
   has only its name, at y 9.
-- Content: "Date modified:" and "Size:" start 298 from the right edge, with base
-  lines at y 21 and 38 of the row. A folder has no size. The line between two rows
-  is the one of the search results.
+- Content: "Date modified:" and "Size:" start at x 560 in the first list and 488 in
+  the second (771 without the scroll bar), with base lines at y 21 and 38 of the row.
+  "Type:" is below the name. A folder has no size and no type.
+- Tiles and Content do not round a size: 3,000 bytes are 2.92 KB.
+- Content: the line between two rows is the one of the search results.
 - We measured the List view with one column. In This PC, columns have different
   widths, 8 apart.
 
@@ -645,6 +669,7 @@ Large icons (96), up gives 102 and down gives 89. The wheel stops at both ends.
 
 Ours, not measured:
 
+- The thumbnails of 256 px. They have the free space of 96 px.
 - The width of an icon view between two measured sizes. We use the line between
   them.
 - A row is as high as its longest name, and 1 px more. Windows showed this for one

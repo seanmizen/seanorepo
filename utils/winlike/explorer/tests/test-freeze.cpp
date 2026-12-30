@@ -13,6 +13,7 @@
 #include <QMenu>
 #include <QMimeDatabase>
 #include <QTemporaryDir>
+#include <sys/resource.h>
 
 class TestFreeze : public QObject
 {
@@ -103,9 +104,85 @@ private Q_SLOTS:
         QEXPECT_FAIL("", "KDE looks at the folder for its menu entries.", Continue);
         ANSWERS("menu of a file", w->fillMenu(&file, true, false), true);
         logCalls();
-        QEXPECT_FAIL("", "The search looks up its folder and each result on the main thread.", Continue);
+        QEXPECT_FAIL("", "The search looks for the list of hidden names of its folder on the main thread.", Continue);
         ANSWERS("search", v->setSearch("pin"), v->isSearch() && !v->isSearching());
         logCalls();
+    }
+    // The lines of a text search. The first folder has long lines with many matches,
+    // so that the work with the text is large. The second is on a slow disk.
+    void textLines()
+    {
+        const QString large = m_home.path() + "/lines", slow = m_home.path() + "/slow lines";
+        for (const auto &[dir, count, line] : {std::tuple{large, 2000, QByteArray("pin ").repeated(250) + '\n'}, std::tuple{slow, 5, QByteArray("pin\n")}}) {
+            QVERIFY(QDir().mkpath(dir));
+            for (int i = 0; i < count; ++i) {
+                QFile f(dir + QStringLiteral("/f%1.txt").arg(i));
+                QVERIFY(f.open(QIODevice::WriteOnly) && f.write(line) > 0);
+            }
+        }
+        KdeFiles files;
+        QObject owner;
+        int lines = 0;
+        bool ended = false;
+        const auto search = [&](const QString &dir) {
+            lines = 0;
+            ended = false;
+            Task *t = files.searchText({.folder = u(dir), .text = "pin"}, &owner);
+            connect(t, &Task::lines, this, [&](const QList<TextMatch> &m) { lines += int(m.size()); });
+            connect(t, &Task::done, this, [&] { ended = true; });
+        };
+        const auto used = [] { // ms of processor time of this thread
+            rusage r;
+            getrusage(RUSAGE_THREAD, &r);
+            return (r.ru_utime.tv_sec + r.ru_stime.tv_sec) * 1000 + (r.ru_utime.tv_usec + r.ru_stime.tv_usec) / 1000;
+        };
+        const auto before = used();
+        ANSWERS("2,000 long lines of text", search(large), ended);
+        qInfo("processor time of the main thread: %ld ms", long(used() - before));
+        QCOMPARE(lines, 2000);
+        SlowDisk::slow(slow.toUtf8(), Freeze::limit() + 60);
+        SlowDisk::forgetCalls();
+        ANSWERS("lines of text on a slow disk", search(slow), ended);
+        QCOMPARE(lines, 5);
+        QCOMPARE(SlowDisk::mainCalls(), QByteArrayList());
+    }
+    // The thread waits for a disk that never answers. A stop does not wait for the thread.
+    void textSearchStopsAtOnce()
+    {
+        const QString dead = m_home.path() + "/dead lines", good = m_home.path() + "/good lines";
+        for (const QString &dir : {dead, good}) {
+            QVERIFY(QDir().mkpath(dir));
+            QFile f(dir + "/a.txt");
+            QVERIFY(f.open(QIODevice::WriteOnly) && f.write("pin\n") > 0);
+        }
+        KdeFiles files;
+        QObject owner;
+        int old = 0;
+        SlowDisk::slow(dead.toUtf8(), SlowDisk::Never);
+        QElapsedTimer time;
+        for (int i = 0; i < 3; ++i) {
+            QPointer<Task> t = files.searchText({.folder = u(dead), .text = "pin"}, &owner);
+            connect(t, &Task::lines, this, [&] { ++old; });
+            connect(t, &Task::done, this, [&] { ++old; });
+            QTest::qWait(150);
+            QCOMPARE(old, 0);
+            time.start();
+            if (i == 1)
+                delete t.data();
+            else
+                t->cancel();
+            QVERIFY2(time.elapsed() < Freeze::limit() / 2, qPrintable(QString::number(time.elapsed())));
+        }
+        int lines = 0;
+        bool ended = false;
+        Task *t = files.searchText({.folder = u(good), .text = "pin"}, &owner);
+        connect(t, &Task::lines, this, [&](const QList<TextMatch> &m) { lines += int(m.size()); });
+        connect(t, &Task::done, this, [&] { ended = true; });
+        QTRY_VERIFY(ended);
+        QCOMPARE(lines, 1);
+        SlowDisk::fast(); // the old threads go on now
+        QTest::qWait(200);
+        QCOMPARE(old, 0);
     }
     // The pictures of the files, from a disk that is slow.
     void slowThumbnails()

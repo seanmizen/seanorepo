@@ -41,7 +41,7 @@ PACKAGES=(
     kde-plasma-desktop kwin-wayland kwin-common sddm plasma-systemmonitor
     dolphin kde-spectacle ark kio-extras ffmpegthumbs kdegraphics-thumbnailers
     baloo6 fsearch ripgrep featherpad
-    fonts-open-sans breeze-cursor-theme locales wget
+    fonts-open-sans breeze-cursor-theme locales wget network-manager plasma-nm
 )
 missing=()
 for p in "${PACKAGES[@]}"; do
@@ -111,6 +111,13 @@ fi
 if ! grep -qx 'XKBLAYOUT="\?gb"\?' /etc/default/keyboard 2> /dev/null; then
     sudo sed -i 's/^XKBLAYOUT=.*/XKBLAYOUT="gb"/' /etc/default/keyboard
     changed "system keyboard layout"
+fi
+
+# The network. The Debian installer keeps the network card for itself, and then the
+# desktop cannot show or change the connection. It has an effect after a restart.
+# Without NetworkManager, the card would have no connection then.
+if [ "$(systemctl is-enabled NetworkManager 2> /dev/null)" = enabled ]; then
+    while read -r line; do changed "$line"; done < <(sudo python3 "$HERE/network-to-desktop.py")
 fi
 
 #------------------------------------------------------------------------------
