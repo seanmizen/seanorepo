@@ -131,8 +131,11 @@ export const dismissAll = () =>
   call<{ dismissed: number }>('/notifications/dismiss-all', { method: 'POST' });
 
 /** REQ-HABITS-011. tracking false: holiday mode. resumeOn: the day it ends by itself. */
+export type Reviews = { week: boolean; month: boolean; year: boolean };
+
 export type Settings = {
   sendEmails: boolean;
+  reviews: Reviews;
   tracking: boolean;
   resumeOn: string | null;
   pauses: Pause[];
@@ -144,4 +147,5 @@ export const putSettings = (change: {
   sendEmails?: boolean;
   tracking?: boolean;
   resumeOn?: string | null;
+  reviews?: Partial<Reviews>;
 }) => call<Settings>('/settings', { method: 'PUT', body: change });

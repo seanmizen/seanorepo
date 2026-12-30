@@ -80,6 +80,18 @@ const openDatabase = (path: string): Database => {
       'ALTER TABLE users ADD COLUMN send_emails INTEGER NOT NULL DEFAULT 1',
     );
   }
+  // Review emails (REQ-HABITS-012). Month and year are on by default.
+  for (const [col, on] of [
+    ['review_week', 0],
+    ['review_month', 1],
+    ['review_year', 1],
+  ] as const) {
+    if (!hasCol('users', col)) {
+      db.run(
+        `ALTER TABLE users ADD COLUMN ${col} INTEGER NOT NULL DEFAULT ${on}`,
+      );
+    }
+  }
   if (!hasCol('notifications', 'dismissed_at')) {
     db.run('ALTER TABLE notifications ADD COLUMN dismissed_at INTEGER');
   }

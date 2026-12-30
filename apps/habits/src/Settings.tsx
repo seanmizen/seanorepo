@@ -42,7 +42,7 @@ export const SettingsGroup = ({
           <span className="grow">
             Send emails
             <span className="muted small sub">
-              Off: the noon reminder still goes to your inbox.
+              The noon reminder. Off: it still goes to your inbox.
             </span>
           </span>
           <Switch
@@ -76,6 +76,32 @@ export const SettingsGroup = ({
             />
           </label>
         )}
+      </div>
+      <div className="section-label">REVIEW EMAILS</div>
+      <div className="group">
+        {(
+          [
+            ['week', 'Week in review', 'Each Monday.'],
+            ['month', 'Month in review', 'On the 1st of each month.'],
+            [
+              'year',
+              'Year in review',
+              'On the Spotify Wrapped day, early December.',
+            ],
+          ] as const
+        ).map(([k, name, when]) => (
+          <div className="row static setting" key={k}>
+            <span className="grow">
+              {name}
+              <span className="muted small sub">{when}</span>
+            </span>
+            <Switch
+              on={s.reviews[k]}
+              label={name}
+              onChange={(v) => save({ reviews: { [k]: v } })}
+            />
+          </div>
+        ))}
       </div>
       {error && <p className="error small hint">{error}</p>}
     </>

@@ -69,6 +69,9 @@ The service keeps the runs for 30 days. The API gives the last 48 runs of each j
 |---|---|---|
 | `obell-uptime` | `*/5 * * * *` | Fetches obell.dev. Sends one email when the site goes down, and one when it comes back. A down is an HTTP status that is not 2xx, a network error, or no answer in 15 s. |
 | `habits-reminder` | `0 12 * * *` | Asks habits-be (`HABITS_API_URL`) to remind each user of habits.seanmizen.com who has no entry for yesterday (London). habits-be sends the emails and adds the inbox items. A failed call or a failed email is an `error` run. |
+| `habits-week-review` | `0 9 * * 1` | Asks habits-be to email the week in review to each habits user who has it on (REQ-HABITS-012). |
+| `habits-month-review` | `0 9 1 * *` | The same, for the month before. |
+| `habits-year-review` | `0 9 * 11,12 3` | The same, for the 12 months before. It sends only on the Spotify Wrapped day: the Wednesday after US Thanksgiving. |
 | `obell-snapshot` | `0 * * * *` | Fetches obell.dev, and compares it with the last snapshot. A change is a `notice`, and its detail is a unified diff. The job also sends one email with the diff. The first snapshot sends no email. |
 
 ## Run it

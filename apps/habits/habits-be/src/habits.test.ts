@@ -4,6 +4,7 @@ import { buildApp, londonDate } from './app';
 import { dayStatus, emptyDay, isDate, parseDay, sharedDay } from './day';
 import { createDayStore, openDatabase } from './db';
 import { offMailer } from './mail';
+import { periodOf, summarise } from './review';
 
 const setup = (opts: { ownerEmail?: string } = {}) => {
   const db = openDatabase(':memory:');
@@ -261,7 +262,7 @@ describe('the log', () => {
     expect(theirs.json().days).toHaveLength(0);
   });
 
-  test('an empty day deletes the row, and bad input gets 400', async () => {
+  test('a save of nothing keeps an acknowledged row, and bad input gets 400', async () => {
     const { app, days, signIn } = setup();
     const cookie = await signIn('a@example.com');
     await app.inject({
@@ -276,7 +277,9 @@ describe('the log', () => {
       headers: { cookie },
       payload: emptyDay(),
     });
-    expect(days.range(1, '2026-12-01', '2026-12-31')).toHaveLength(0);
+    const rows = days.range(1, '2026-12-01', '2026-12-31');
+    expect(rows).toHaveLength(1);
+    expect(rows[0].day).toEqual({ ...emptyDay(), acknowledged: true });
     const bad = await app.inject({
       method: 'PUT',
       url: '/api/habits/days/2026-12-30',
@@ -441,7 +444,7 @@ describe('the reminder (REQ-HABITS-005, REQ-HABITS-009)', () => {
   });
 });
 
-describe('not done, dismiss and settings (REQ-HABITS-010, REQ-HABITS-011)', () => {
+describe('acknowledged, dismiss and settings (REQ-HABITS-010, REQ-HABITS-011)', () => {
   const remind = (app: ReturnType<typeof setup>['app'], date: string) =>
     app.inject({
       method: 'POST',
@@ -453,36 +456,39 @@ describe('not done, dismiss and settings (REQ-HABITS-010, REQ-HABITS-011)', () =
     app: ReturnType<typeof setup>['app'],
     cookie: string,
     date: string,
+    payload: object = sample(),
   ) =>
     app.inject({
       method: 'PUT',
       url: `/api/habits/days/${date}`,
       headers: { cookie },
-      payload: sample(),
+      payload,
     });
 
-  test('a reminder marks the day not done, which is not the same as unset', async () => {
+  test('a day changed back to nothing is acknowledged, and gets no reminder', async () => {
     const { app, signIn } = setup();
     const ann = await signIn('a@example.com', 'ann');
     await logDay(app, ann, '2026-12-27');
-    await remind(app, '2026-12-28');
+    await logDay(app, ann, '2026-12-28', { ...emptyDay(), runKm: 5 });
+    await logDay(app, ann, '2026-12-28', emptyDay());
     const day = await app.inject({
       url: '/api/habits/days/2026-12-28',
       headers: { cookie: ann },
     });
-    expect(day.json().day.notDone).toBe(true);
-    expect(dayStatus(day.json().day)).toBe('missed');
-    // The real entry on the 27th keeps the reminders going.
-    await remind(app, '2026-12-29');
-    const inbox = await app.inject({
-      url: '/api/habits/notifications',
+    expect(day.json().day.acknowledged).toBe(true);
+    expect(dayStatus(day.json().day)).toBe('empty');
+    expect((await remind(app, '2026-12-28')).json().reminded).toBe(0);
+    // The reminder itself changes nothing in the day: unset stays unset.
+    expect((await remind(app, '2026-12-29')).json().reminded).toBe(1);
+    const unset = await app.inject({
+      url: '/api/habits/days/2026-12-29',
       headers: { cookie: ann },
     });
-    expect(inbox.json().notifications).toHaveLength(2);
+    expect(unset.json().day.acknowledged).toBe(false);
   });
 
-  test('dismiss and dismiss all take reminders out of the inbox', async () => {
-    const { app, signIn } = setup();
+  test('dismiss and dismiss all acknowledge the days', async () => {
+    const { app, days, signIn } = setup();
     const ann = await signIn('a@example.com', 'ann');
     await logDay(app, ann, '2026-12-26');
     await remind(app, '2026-12-27');
@@ -493,7 +499,7 @@ describe('not done, dismiss and settings (REQ-HABITS-010, REQ-HABITS-011)', () =
           url: '/api/habits/notifications',
           headers: { cookie: ann },
         })
-      ).json().notifications as { id: number }[];
+      ).json().notifications as { id: number; date: string }[];
     const first = (await list())[0];
     const one = await app.inject({
       method: 'POST',
@@ -501,6 +507,7 @@ describe('not done, dismiss and settings (REQ-HABITS-010, REQ-HABITS-011)', () =
       headers: { cookie: ann },
     });
     expect(one.statusCode).toBe(200);
+    expect(days.get(1, first.date).acknowledged).toBe(true);
     expect(await list()).toHaveLength(1);
     const all = await app.inject({
       method: 'POST',
@@ -509,6 +516,7 @@ describe('not done, dismiss and settings (REQ-HABITS-010, REQ-HABITS-011)', () =
     });
     expect(all.json().dismissed).toBe(1);
     expect(await list()).toHaveLength(0);
+    expect(days.get(1, '2026-12-27').acknowledged).toBe(true);
   });
 
   test('send emails off still gives the inbox item, with no email', async () => {
@@ -555,5 +563,112 @@ describe('not done, dismiss and settings (REQ-HABITS-010, REQ-HABITS-011)', () =
     expect(on.json()).toMatchObject({ tracking: true, sendEmails: false });
     expect(on.json().pauses).toHaveLength(0);
     expect((await put({ resumeOn: today })).statusCode).toBe(400);
+  });
+});
+
+describe('reviews (REQ-HABITS-012)', () => {
+  test('the period of each review', () => {
+    expect(periodOf('week', '2026-12-28')).toEqual({
+      from: '2026-12-21',
+      to: '2026-12-27',
+    });
+    expect(periodOf('month', '2027-01-01')).toEqual({
+      from: '2026-12-01',
+      to: '2026-12-31',
+    });
+    expect(periodOf('year', '2027-12-01')).toEqual({
+      from: '2026-12-01',
+      to: '2027-11-30',
+    });
+  });
+
+  test('the summary counts days, totals and the best green run', () => {
+    const green = {
+      ...emptyDay(),
+      runKm: 5.5,
+      minoxidil: { am: true, pm: true },
+      floss: { am: true, pm: true },
+      creatineScoops: 1,
+    };
+    const s = summarise(
+      [
+        { date: '2026-12-01', day: green },
+        {
+          date: '2026-12-02',
+          day: {
+            ...green,
+            gym: { minutes: 60, groups: ['Legs'], rest: false },
+          },
+        },
+        {
+          date: '2026-12-04',
+          day: {
+            ...emptyDay(),
+            guitarMinutes: 30,
+            oneRepMax: { bench: null, squat: 140, deadlift: null },
+          },
+        },
+        { date: '2026-12-05', day: { ...emptyDay(), acknowledged: true } },
+      ],
+      '2026-12-01',
+      '2026-12-07',
+    );
+    expect(s).toMatchObject({
+      days: 7,
+      logged: 3,
+      green: 2,
+      orange: 1,
+      bestGreenRun: 2,
+      gymSessions: 1,
+      gymMinutes: 60,
+      topGroups: ['Legs'],
+      runs: 2,
+      runKm: 11,
+      guitarMinutes: 30,
+    });
+    expect(s.best1RM.squat).toBe(140);
+  });
+
+  test('month and year are on by default, week is off, and each one can change', async () => {
+    const { app, mailer, signIn } = setup();
+    const ann = await signIn('a@example.com', 'ann');
+    await app.inject({
+      method: 'PUT',
+      url: '/api/habits/days/2026-12-10',
+      headers: { cookie: ann },
+      payload: sample(),
+    });
+    const review = (period: string, date: string) =>
+      app.inject({
+        method: 'POST',
+        url: '/api/habits/internal/review',
+        payload: { period, date },
+      });
+    const sent = mailer.outbox.length;
+    expect((await review('month', '2027-01-01')).json()).toMatchObject({
+      users: 1,
+      emailed: 1,
+    });
+    expect(mailer.outbox.at(-1)?.subject).toBe(
+      'Your month in review: December 2026',
+    );
+    expect(mailer.outbox.at(-1)?.text).toContain('1 of 31 days logged');
+    expect((await review('week', '2026-12-14')).json().users).toBe(0);
+    await app.inject({
+      method: 'PUT',
+      url: '/api/habits/settings',
+      headers: { cookie: ann },
+      payload: { reviews: { week: true, year: false } },
+    });
+    expect((await review('week', '2026-12-14')).json().users).toBe(1);
+    expect((await review('year', '2027-12-01')).json().users).toBe(0);
+    expect(mailer.outbox.length).toBe(sent + 2);
+    const tunnel = await app.inject({
+      method: 'POST',
+      url: '/api/habits/internal/review',
+      headers: { 'cf-connecting-ip': '203.0.113.1' },
+      payload: { period: 'week', date: '2026-12-14' },
+    });
+    expect(tunnel.statusCode).toBe(404);
   });
 });

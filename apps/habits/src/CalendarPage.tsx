@@ -186,10 +186,6 @@ export const CalendarPage = ({ date, days, load, openDay }: Props) => {
             Partly
           </span>
           <span>
-            <span className="dot tiny missed" />
-            Not done
-          </span>
-          <span>
             <span className="dot tiny paused" />
             Paused
           </span>

@@ -1,5 +1,6 @@
 import type { Database } from 'bun:sqlite';
 import { createHash, randomBytes, randomInt } from 'node:crypto';
+import type { Period } from './review';
 
 /**
  * Users, sign-in codes, sessions, follows and notifications
@@ -277,10 +278,10 @@ const createAccounts = (db: Database) => {
 
     /**
      * The users to remind about `date` (REQ-HABITS-009): a username, no
-     * row for `date`, a real entry in the 30 days before it (not only a
-     * "not done" mark), tracking on that day (REQ-HABITS-011), and no
-     * reminder for `date` yet. A user who stopped logging gets no more
-     * reminders.
+     * row for `date` (no entry, and not acknowledged: REQ-HABITS-010), a row
+     * in the 30 days before it, tracking on that day (REQ-HABITS-011), and
+     * no reminder for `date` yet. A user who stopped using the app gets no
+     * more reminders.
      */
     toRemind: (date: string, since: string) =>
       db
@@ -291,8 +292,7 @@ const createAccounts = (db: Database) => {
           `SELECT u.id, u.email, u.send_emails FROM users u
            WHERE u.username IS NOT NULL
              AND NOT EXISTS (SELECT 1 FROM user_days d WHERE d.user_id = u.id AND d.date = ?)
-             AND EXISTS (SELECT 1 FROM user_days d WHERE d.user_id = u.id AND d.date >= ? AND d.date < ?
-               AND IFNULL(json_extract(d.data, '$.notDone'), 0) = 0)
+             AND EXISTS (SELECT 1 FROM user_days d WHERE d.user_id = u.id AND d.date >= ? AND d.date < ?)
              AND NOT EXISTS (SELECT 1 FROM pauses p WHERE p.user_id = u.id
                AND p.start <= ? AND (p.end IS NULL OR p.end > ?))
              AND NOT EXISTS (SELECT 1 FROM notifications n
@@ -312,22 +312,24 @@ const createAccounts = (db: Database) => {
           'SELECT kind, date FROM notifications WHERE id = ? AND user_id = ? AND dismissed_at IS NULL',
         )
         .get(id, userId);
-      if (!row) return false;
+      if (!row) return null;
       db.query('UPDATE notifications SET dismissed_at = ? WHERE id = ?').run(
         now,
         id,
       );
-      return true;
+      return { date: row.kind === 'reminder' ? row.date : null };
     },
 
-    /** Takes each reminder out of the inbox. Gives the count. */
+    /** Takes each reminder out of the inbox. Gives their dates. */
     dismissReminders: (userId: number, now = Date.now()) =>
       db
-        .query(
+        .query<{ date: string }, [number, number]>(
           `UPDATE notifications SET dismissed_at = ?
-           WHERE user_id = ? AND kind = 'reminder' AND dismissed_at IS NULL`,
+           WHERE user_id = ? AND kind = 'reminder' AND dismissed_at IS NULL
+           RETURNING date`,
         )
-        .run(now, userId).changes,
+        .all(now, userId)
+        .map((r) => r.date),
 
     /** The pauses of the user (REQ-HABITS-011), oldest first. */
     pauses: (userId: number) =>
@@ -339,8 +341,16 @@ const createAccounts = (db: Database) => {
 
     settings: (userId: number, today: string) => {
       const u = db
-        .query<{ send_emails: number }, [number]>(
-          'SELECT send_emails FROM users WHERE id = ?',
+        .query<
+          {
+            send_emails: number;
+            review_week: number;
+            review_month: number;
+            review_year: number;
+          },
+          [number]
+        >(
+          'SELECT send_emails, review_week, review_month, review_year FROM users WHERE id = ?',
         )
         .get(userId);
       const active = db
@@ -351,10 +361,33 @@ const createAccounts = (db: Database) => {
         .get(userId, today, today);
       return {
         sendEmails: u?.send_emails !== 0,
+        reviews: {
+          week: u?.review_week === 1,
+          month: u?.review_month !== 0,
+          year: u?.review_year !== 0,
+        },
         tracking: !active,
         resumeOn: active?.end ?? null,
       };
     },
+
+    setReview: (userId: number, period: Period, on: boolean) => {
+      db.query(`UPDATE users SET review_${period} = ? WHERE id = ?`).run(
+        on ? 1 : 0,
+        userId,
+      );
+    },
+
+    /** The users with this review on, a username, and a row in the period. */
+    toReview: (period: Period, from: string, to: string) =>
+      db
+        .query<{ id: number; email: string }, [string, string]>(
+          `SELECT u.id, u.email FROM users u
+           WHERE u.username IS NOT NULL AND u.review_${period} = 1
+             AND EXISTS (SELECT 1 FROM user_days d WHERE d.user_id = u.id
+               AND d.date >= ? AND d.date <= ?)`,
+        )
+        .all(from, to),
 
     setSendEmails: (userId: number, on: boolean) => {
       db.query('UPDATE users SET send_emails = ? WHERE id = ?').run(

@@ -25,10 +25,11 @@ type Day = {
   guitarMinutes: number;
   singingMinutes: number;
   /**
-   * Not done: the noon reminder found no entry (REQ-HABITS-010). It is
-   * different from a day with no row. An entry on the day clears it.
+   * The user touched the day: changed any value, even back to nothing, or
+   * dismissed its reminder (REQ-HABITS-010). Like "dirty" on a form. An
+   * acknowledged day gets no reminder. It does not change the colour.
    */
-  notDone: boolean;
+  acknowledged: boolean;
 };
 
 const emptyDay = (): Day => ({
@@ -41,7 +42,7 @@ const emptyDay = (): Day => ({
   creatineScoops: 0,
   guitarMinutes: 0,
   singingMinutes: 0,
-  notDone: false,
+  acknowledged: false,
 });
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -96,8 +97,9 @@ const parseDay = (v: unknown): Day | null => {
   const guitarMinutes = num(v.guitarMinutes ?? 0, 24 * 60);
   const singingMinutes = num(v.singingMinutes ?? 0, 24 * 60);
   if (guitarMinutes === null || singingMinutes === null) return null;
-  const notDone = v.notDone ?? false;
-  if (typeof notDone !== 'boolean') return null;
+  // A day saved before the flag: not acknowledged.
+  const acknowledged = v.acknowledged ?? false;
+  if (typeof acknowledged !== 'boolean') return null;
   return {
     gym: { minutes, groups, rest },
     oneRepMax,
@@ -108,11 +110,11 @@ const parseDay = (v: unknown): Day | null => {
     creatineScoops,
     guitarMinutes,
     singingMinutes,
-    notDone,
+    acknowledged,
   };
 };
 
-type DayStatus = 'full' | 'partial' | 'missed' | 'empty';
+type DayStatus = 'full' | 'partial' | 'empty';
 
 /**
  * The colour of the day (REQ-HABITS-004). The frontend has the same rule in
@@ -133,7 +135,7 @@ const dayStatus = (d: Day): DayStatus => {
     d.guitarMinutes > 0 ||
     d.singingMinutes > 0 ||
     LIFTS.some((l) => d.oneRepMax[l] !== null);
-  if (!any) return d.notDone ? 'missed' : 'empty';
+  if (!any) return 'empty';
   const all =
     trained &&
     d.minoxidil.am &&

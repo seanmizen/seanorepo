@@ -18,7 +18,7 @@ The page has four tabs:
   the last tap.
 - **Calendar**: one month. Green: a gym session or a run, creatine, and
   both ticks for minoxidil and flossing. Orange: some other entry. Grey: none
-  (REQ-HABITS-004). An outline with a cross: not done (REQ-HABITS-010).
+  (REQ-HABITS-004). An unset day and a day with nothing done look the same.
   A dashed ghost outline: tracking off (REQ-HABITS-011). Guitar and singing
   do not change green. A rest day for
   gym or for run is an entry, so a rest day for one keeps the day green, and
@@ -32,7 +32,10 @@ The page has four tabs:
 Your own page (Feed → My page) has the settings (REQ-HABITS-011): "Send
 emails", and "Stop tracking my habits", which is also holiday mode. With
 tracking off, a date field turns tracking on again on that date. Neither
-setting changes the other.
+setting changes the other. The review emails: week (off by default), month
+and year (on by default). The year review goes out on the Spotify Wrapped
+day, the Wednesday after US Thanksgiving, for the 12 months before
+(REQ-HABITS-012).
 
 `/users/<username>` is the page of a user: the colour of each day for 6
 weeks, the recent shared days, and Follow. `/users/<username>?add` also asks
@@ -65,10 +68,13 @@ The cron job `habits-reminder` (`apps/cron`) runs at 12:00 London time. It
 calls `POST /internal/remind` on habits-be, on the Docker network `edge`.
 habits-be finds each user with no entry for yesterday and an entry in the
 30 days before it, and tracking on. Each one gets an inbox item, and an
-email with a link to that day when "Send emails" is on. The day becomes
-"not done" (`notDone` in the day), which is not the same as no row. An entry
-on the day clears it. Dismiss takes the item out of the inbox, and the day
-stays "not done".
+email with a link to that day when "Send emails" is on.
+
+The user acknowledges a day (`acknowledged` in the day) with a change to any
+value of it, also back to nothing, or when they dismiss its reminder
+(REQ-HABITS-010). It is like "dirty" on a form. An acknowledged day gets no
+reminder, and has a row even with nothing in it. The flag does not change
+the colour: not done is the same as unset.
 
 ## API
 
@@ -85,16 +91,17 @@ All routes start with `/api/habits`. "Session": the cookie from sign-in.
 | `PUT /me` | session | `{ username, name }`. |
 | `GET /days?from=&to=` | session | Each day of the user from `from` to `to` (YYYY-MM-DD, both included, at most 400 days) that has an entry: `{ days: [{ date, day }] }`. |
 | `GET /days/:date` | session | One day. A day with no entry gives the empty day. |
-| `PUT /days/:date` | session | Saves the day (the whole object). An empty day deletes the row. |
+| `PUT /days/:date` | session | Saves the day (the whole object), and sets `acknowledged`. |
 | `GET /users/:username?from=&to=` | username | The page of a user: counts, follow state, shared days. |
 | `PUT`, `DELETE /users/:username/follow` | username | Follow, stop. |
 | `GET /feed?to=` | username | The shared days of each followed user, for 14 days. |
 | `GET /notifications` | session | The inbox. |
 | `POST /notifications/read` | session | Marks all as read. |
-| `POST /notifications/:id/dismiss` | session | Takes one item out of the inbox. |
-| `POST /notifications/dismiss-all` | session | Takes each reminder out of the inbox. |
-| `GET /settings` | session | `{ sendEmails, tracking, resumeOn, pauses }`. |
-| `PUT /settings` | session | Any of `{ sendEmails, tracking, resumeOn }`. `tracking: false` starts a pause today. `resumeOn` is a later date, or null. |
+| `POST /notifications/:id/dismiss` | session | Takes one item out of the inbox. For a reminder, acknowledges its day. |
+| `POST /notifications/dismiss-all` | session | Takes each reminder out of the inbox, and acknowledges their days. |
+| `GET /settings` | session | `{ sendEmails, reviews: { week, month, year }, tracking, resumeOn, pauses }`. |
+| `PUT /settings` | session | Any of `{ sendEmails, reviews, tracking, resumeOn }`. `tracking: false` starts a pause today. `resumeOn` is a later date, or null. |
+| `POST /internal/review` | the Docker network | `{ period, date }`. Emails the review of `period` (week, month, year) to each user with it on (REQ-HABITS-012). |
 | `POST /internal/remind` | the Docker network | `{ date }`. Reminds each user who missed the day. A request through the tunnel gets 404 (REQ-HABITS-005). |
 
 A day:
@@ -110,7 +117,7 @@ A day:
   "creatineScoops": 1,
   "guitarMinutes": 20,
   "singingMinutes": 0,
-  "notDone": false
+  "acknowledged": true
 }
 ```
 

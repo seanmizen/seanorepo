@@ -34,7 +34,7 @@ export const FeedPage = ({
   const people = (feed?.people ?? [])
     .map((p) => ({
       ...p,
-      latest: p.days.filter((d) => d.day.status !== 'missed').at(-1),
+      latest: p.days.filter((d) => d.day.status !== 'empty').at(-1),
     }))
     .sort(
       (a, b) =>

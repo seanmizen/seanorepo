@@ -142,18 +142,20 @@ read and change only their own log, and followers see only a part of it.
 - **Verification:** Test — `apps/habits/habits-be/src/habits.test.ts`
 - **Relations:** none
 
-## REQ-HABITS-010 — A missed day is "not done", apart from unset
+## REQ-HABITS-010 — A touched day gets no reminder
 
 - **Status:** active
 - **Source:** sean
 - **Origin:** #1526
 - **Type:** functional
 - **Priority:** P2
-- **Statement:** The noon reminder shall mark each day that it reminds about
-  as "not done", until the day gets an entry.
-- **Rationale:** Sean asked for a "not done" state that is different from
-  unset. Dismiss takes the reminder out of the inbox, and the day stays
-  "not done". The calendar shows it as the outline with a cross.
+- **Statement:** The noon reminder shall skip each day that the user
+  acknowledged, by a change to any value of that day or by a dismissed
+  reminder.
+- **Rationale:** Sean wants "not done" to stay the same as unset. The
+  acknowledged flag is like "dirty" on a form: a change back to nothing
+  still sets it. So a user gets a reminder only when they did not open the
+  app and change that day.
 - **Verification:** Test — `apps/habits/habits-be/src/habits.test.ts`
 - **Relations:** none
 
@@ -170,6 +172,21 @@ read and change only their own log, and followers see only a part of it.
   still marks the day "not done". Stop tracking is also holiday mode: no
   reminders, and a ghost look on the calendar. It can end by itself on a
   date that the user picks.
+- **Verification:** Test — `apps/habits/habits-be/src/habits.test.ts`
+- **Relations:** none
+
+## REQ-HABITS-012 — Week, month and year in review emails
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1526
+- **Type:** functional
+- **Priority:** P3
+- **Statement:** The habits backend shall email each user the review of each
+  period that the user has on, with month and year on by default.
+- **Rationale:** Sean asked for week, month and year in review emails. The
+  year review goes out on the Spotify Wrapped day (the Wednesday after US
+  Thanksgiving, early December), and covers the 12 months before it.
 - **Verification:** Test — `apps/habits/habits-be/src/habits.test.ts`
 - **Relations:** none
 

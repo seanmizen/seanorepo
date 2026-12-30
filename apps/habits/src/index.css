@@ -756,34 +756,6 @@ input.inline {
   margin: 8px 24px 4px;
 }
 
-/* Not done (REQ-HABITS-010): the outline, with a cross. */
-.dot.missed {
-  position: relative;
-  border-color: var(--rest);
-  color: var(--muted);
-  font-weight: 400;
-}
-
-.dot.missed::after {
-  content: "";
-  position: absolute;
-  inset: 22%;
-  background:
-    linear-gradient(
-      45deg,
-      transparent 45%,
-      var(--rest) 45% 55%,
-      transparent 55%
-    ),
-    linear-gradient(
-      -45deg,
-      transparent 45%,
-      var(--rest) 45% 55%,
-      transparent 55%
-    );
-  opacity: 0.55;
-}
-
 /* Paused, or holiday mode (REQ-HABITS-011): a ghost of the outline. */
 .dot.paused {
   border-style: dashed;

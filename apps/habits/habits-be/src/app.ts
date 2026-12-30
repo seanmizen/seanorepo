@@ -8,9 +8,16 @@ import {
   SESSION_TTL_MS,
   type User,
 } from './accounts';
-import { emptyDay, isDate, parseDay, sharedDay } from './day';
+import { isDate, parseDay, sharedDay } from './day';
 import type { DayStore } from './db';
 import type { Mailer } from './mail';
+import {
+  PERIODS,
+  type Period,
+  periodOf,
+  reviewEmail,
+  summarise,
+} from './review';
 
 type LogLevel = 'error' | 'warn' | 'info' | 'debug';
 
@@ -273,8 +280,10 @@ const buildApp = ({
         return reply
           .code(400)
           .send({ error: 'The day has a missing or bad field.' });
-      days.put((request.user as User).id, date, day);
-      return { date, day };
+      // Each save acknowledges the day, also a save of nothing (REQ-HABITS-010).
+      const saved = { ...day, acknowledged: true };
+      days.put((request.user as User).id, date, saved);
+      return { date, day: saved };
     },
   );
 
@@ -388,29 +397,37 @@ const buildApp = ({
     },
   );
 
-  /** Takes one item out of the inbox (REQ-HABITS-010). */
+  /** Dismiss acknowledges the day of a reminder (REQ-HABITS-010). */
+  const acknowledge = (userId: number, date: string | null) => {
+    if (!date) return;
+    days.put(userId, date, { ...days.get(userId, date), acknowledged: true });
+  };
+
+  /** Takes one item out of the inbox. */
   app.post<{ Params: { id: string } }>(
     '/api/habits/notifications/:id/dismiss',
     { preHandler: signedIn },
     async (request, reply) => {
+      const userId = (request.user as User).id;
       const id = Number(request.params.id);
-      if (
-        !Number.isInteger(id) ||
-        !accounts.dismiss((request.user as User).id, id)
-      ) {
+      const done = Number.isInteger(id) ? accounts.dismiss(userId, id) : null;
+      if (!done)
         return reply.code(404).send({ error: 'No such item in the inbox.' });
-      }
+      acknowledge(userId, done.date);
       return { ok: true };
     },
   );
 
-  /** Takes each reminder out of the inbox (REQ-HABITS-010). */
+  /** Takes each reminder out of the inbox. */
   app.post(
     '/api/habits/notifications/dismiss-all',
     { preHandler: signedIn },
-    async (request) => ({
-      dismissed: accounts.dismissReminders((request.user as User).id),
-    }),
+    async (request) => {
+      const userId = (request.user as User).id;
+      const dates = accounts.dismissReminders(userId);
+      for (const d of dates) acknowledge(userId, d);
+      return { dismissed: dates.length };
+    },
   );
 
   // --- Settings (REQ-HABITS-011) ---
@@ -431,13 +448,31 @@ const buildApp = ({
    * changes another.
    */
   app.put<{
-    Body: { sendEmails?: unknown; tracking?: unknown; resumeOn?: unknown };
+    Body: {
+      sendEmails?: unknown;
+      tracking?: unknown;
+      resumeOn?: unknown;
+      reviews?: unknown;
+    };
   }>(
     '/api/habits/settings',
     { preHandler: signedIn },
     async (request, reply) => {
       const userId = (request.user as User).id;
-      const { sendEmails, tracking, resumeOn } = request.body ?? {};
+      const { sendEmails, tracking, resumeOn, reviews } = request.body ?? {};
+      const reviewsOk =
+        reviews === undefined ||
+        (typeof reviews === 'object' &&
+          reviews !== null &&
+          Object.entries(reviews).every(
+            ([k, v]) => PERIODS.includes(k as Period) && typeof v === 'boolean',
+          ));
+      if (!reviewsOk) {
+        return reply.code(400).send({
+          error:
+            'reviews must be an object of week, month and year, each true or false.',
+        });
+      }
       const today = londonDate();
       if (sendEmails !== undefined && typeof sendEmails !== 'boolean') {
         return reply
@@ -460,6 +495,11 @@ const buildApp = ({
       }
       if (typeof sendEmails === 'boolean')
         accounts.setSendEmails(userId, sendEmails);
+      for (const [k, v] of Object.entries(
+        (reviews ?? {}) as Record<string, boolean>,
+      )) {
+        accounts.setReview(userId, k as Period, v);
+      }
       if (tracking === true) accounts.startTracking(userId, today);
       else if (tracking === false) {
         accounts.stopTracking(
@@ -495,8 +535,6 @@ const buildApp = ({
       let failed = 0;
       for (const u of users) {
         accounts.addReminder(u.id, date);
-        // The day is now "not done", not unset (REQ-HABITS-010).
-        days.put(u.id, date, { ...emptyDay(), notDone: true });
         if (!u.sendEmails) continue;
         try {
           await mailer.send({
@@ -518,6 +556,50 @@ const buildApp = ({
         }
       }
       return { date, reminded: users.length, emailed, failed };
+    },
+  );
+
+  /**
+   * For the cron job habits-review (REQ-HABITS-012): send the review of
+   * `period` to each user with it on. `date` is the send day. Docker
+   * network only, as /internal/remind.
+   */
+  app.post<{ Body: { period?: unknown; date?: unknown } }>(
+    '/api/habits/internal/review',
+    async (request, reply) => {
+      if (request.headers['cf-connecting-ip']) return reply.code(404).send();
+      const { period, date } = request.body ?? {};
+      if (!PERIODS.includes(period as Period) || !isDate(date)) {
+        return reply
+          .code(400)
+          .send({
+            error: 'Give period (week, month or year) and date (YYYY-MM-DD).',
+          });
+      }
+      const { from, to } = periodOf(period as Period, date);
+      const users = accounts.toReview(period as Period, from, to);
+      let emailed = 0;
+      let failed = 0;
+      for (const u of users) {
+        const mail = reviewEmail(
+          period as Period,
+          from,
+          to,
+          summarise(days.range(u.id, from, to), from, to),
+          siteUrl,
+        );
+        try {
+          await mailer.send({ to: u.email, ...mail });
+          emailed++;
+        } catch (err) {
+          failed++;
+          request.log.error(
+            { err },
+            `the ${period} review to user ${u.id} did not send`,
+          );
+        }
+      }
+      return { period, from, to, users: users.length, emailed, failed };
     },
   );
 

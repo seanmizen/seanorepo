@@ -27,8 +27,8 @@ export type Day = {
   creatineScoops: number;
   guitarMinutes: number;
   singingMinutes: number;
-  /** Not done: the noon reminder found no entry. An entry clears it. */
-  notDone: boolean;
+  /** The user touched the day (REQ-HABITS-010). No reminder for it. */
+  acknowledged: boolean;
 };
 
 export const emptyDay = (): Day => ({
@@ -41,7 +41,7 @@ export const emptyDay = (): Day => ({
   creatineScoops: 0,
   guitarMinutes: 0,
   singingMinutes: 0,
-  notDone: false,
+  acknowledged: false,
 });
 
 /** The habits. A habit is done when it has an entry that is not a rest. */
@@ -96,10 +96,10 @@ export const habitState = (d: Day, h: Habit): HabitState => {
 };
 
 /**
- * missed: not done (REQ-HABITS-010). paused: no entry, on a day with
- * tracking off (REQ-HABITS-011).
+ * paused: no entry, on a day with tracking off (REQ-HABITS-011). An
+ * unset day and a day with nothing done are the same: empty.
  */
-export type DayStatus = 'full' | 'partial' | 'missed' | 'paused' | 'empty';
+export type DayStatus = 'full' | 'partial' | 'paused' | 'empty';
 
 /**
  * The colour of a day in the calendar (REQ-HABITS-004). Full: a gym session
@@ -113,7 +113,7 @@ export const dayStatus = (d: Day | undefined, paused = false): DayStatus => {
   const any =
     HABITS.some((h) => habitLogged(d, h)) ||
     LIFTS.some((l) => d.oneRepMax[l] !== null);
-  if (!any) return paused ? 'paused' : d.notDone ? 'missed' : 'empty';
+  if (!any) return paused ? 'paused' : 'empty';
   const all =
     (habitDone(d, 'gym') || habitDone(d, 'run')) &&
     d.minoxidil.am &&
@@ -145,7 +145,6 @@ export const todayKey = () => dateKey(new Date());
 export const STATUS_WORDS: Record<DayStatus | 'future', string> = {
   full: 'all done',
   partial: 'partly done',
-  missed: 'not done',
   paused: 'not tracked',
   empty: 'nothing logged',
   future: 'later',
