@@ -1729,7 +1729,7 @@ private Q_SLOTS:
 
         FileList *l = w->view()->list();
         // The first row starts at 7. A highlight starts one line higher.
-        QCOMPARE(l->visualRect(l->model()->index(0, 0)), QRect(15, 6, l->viewport()->width() - 15, 49));
+        QCOMPARE(l->visualRect(l->model()->index(0, 0)), QRect(14, 6, l->viewport()->width() - 14, 49));
         QCOMPARE(l->visualRect(l->model()->index(1, 0)).y(), 54);
         auto image = [&] { return l->viewport()->grab(l->look() == Looks::Content ? QRect(0, 7, -1, -1) : QRect(0, 0, -1, -1)).toImage(); };
         auto is = [](const QImage &im, int x, int y, QRgb c) { near(im.pixelColor(x, y), QColor(c), 2); };
@@ -1740,9 +1740,9 @@ private Q_SLOTS:
         is(im, 100, 4, 0xffab00);
         is(im, 100, 6, dark ? 0xa68c0d : 0xffe566);
         for (int y : {47, 95}) {
-            is(im, 19, y, 0xdcdcdc);
+            is(im, 18, y, 0xdcdcdc);
             is(im, right - 11, y, 0xdcdcdc);
-            is(im, 18, y, dark ? 0x202020 : 0xffffff);
+            is(im, 17, y, dark ? 0x202020 : 0xffffff);
             is(im, right - 10, y, dark ? 0x202020 : 0xffffff);
         }
         is(im, 100, 143, dark ? 0x202020 : 0xffffff); // no line after the last row
@@ -1755,8 +1755,8 @@ private Q_SLOTS:
         is(im, 100, 25, dark ? 0x202020 : 0xffffff);
         l->selectionModel()->select(l->model()->index(1, 0), QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
         im = image();
-        is(im, 15, 60, dark ? 0x3c3c3c : 0x99d1ff);
-        is(im, 16, 60, dark ? 0x777777 : 0xcce8ff);
+        is(im, 14, 60, dark ? 0x3c3c3c : 0x99d1ff);
+        is(im, 15, 60, dark ? 0x777777 : 0xcce8ff);
         is(im, right - 1, 60, dark ? 0x3c3c3c : 0x99d1ff);
         is(im, 30, 47, dark ? 0xadadad : 0x84bcea); // on the line of the row above
         shot(w.get(), dark ? "content-dark" : "content-light");
@@ -1880,9 +1880,9 @@ private Q_SLOTS:
         QCOMPARE(a->role(), QAccessible::RadioButton);
         QVERIFY(a->state().checked && !bar->largeIcons()->toolTip().isEmpty());
 
-        // Seven files in a row, 120 from one to the next. The keys follow them.
+        // Seven files in a row. The scroll bar takes 17, so they are 118 apart and not 120.
         QVERIFY(l->header()->isHidden());
-        QCOMPARE(l->visualRect(l->model()->index(8, 0)), QRect(135, 6 + 117, 105, 116));
+        QCOMPARE(l->visualRect(l->model()->index(8, 0)), QRect(132, 6 + 117, 105, 116));
         const int n = 7;
         l->setFocus();
         l->setCurrentIndex(l->model()->index(0, 0));
@@ -1925,17 +1925,17 @@ private Q_SLOTS:
         l = w->view()->list();
         QTRY_VERIFY(l->names()->markAge >= FileDelegate::MarkHold + FileDelegate::MarkFade);
         const QImage im = l->viewport()->grab().toImage();
-        near(im.pixelColor(7 + 120 + 40, 104), QColor(0xfffd00)); // the capture: y 194 of the window
-        near(im.pixelColor(7 + 120 + 40, 119), QColor(0xfffd00));
-        near(im.pixelColor(7 + 120 + 25, 112), QColor(0xfffd00)); // and x 378
-        near(im.pixelColor(7 + 120 + 40, 103), QColor(dark ? 0x202020 : 0xffffff));
+        near(im.pixelColor(4 + 120 + 40, 104), QColor(0xfffd00)); // the capture: y 194 of the window
+        near(im.pixelColor(4 + 120 + 40, 119), QColor(0xfffd00));
+        near(im.pixelColor(4 + 120 + 25, 112), QColor(0xfffd00)); // and x 378, without a scroll bar
+        near(im.pixelColor(4 + 120 + 40, 103), QColor(dark ? 0x202020 : 0xffffff));
         shot(w.get(), dark ? "large-results-dark" : "large-results-light");
         // The editor is below the picture.
         l->setCurrentIndex(l->model()->index(1, 0));
         QVERIFY(run(w.get(), "rename"));
         QLineEdit *edit = nullptr;
         QTRY_VERIFY((edit = l->viewport()->findChild<QLineEdit *>()));
-        QTRY_COMPARE(edit->geometry(), QRect(135, 101, 105, 21));
+        QTRY_COMPARE(edit->geometry(), QRect(132, 101, 105, 21));
         QTest::keyClick(edit, Qt::Key_Escape);
         // Both choices stay.
         auto later = open("D:\\Many");
@@ -2095,7 +2095,7 @@ private Q_SLOTS:
             m->putFolder(QString("D:\\Alpha\\") + name);
         for (const char *name : {"data.csv", "needle one.txt", "notes.txt"})
             m->put(QString("D:\\Alpha\\") + name, "123456789");
-        const QRect fourth[] = {{15, 283, 271, 276}, {375, 6, 105, 116}, {243, 6, 74, 68}, {324, 27, 308, 20}, {15, 69, 0, 20}, {}, {15, 62, 250, 52}, {15, 150, 844, 49}};
+        const QRect fourth[] = {{14, 283, 271, 276}, {374, 6, 105, 116}, {242, 6, 74, 68}, {323, 27, 308, 20}, {14, 69, 0, 20}, {}, {14, 62, 250, 52}, {14, 150, 845, 49}};
         for (bool dark : {true, false}) {
             auto w = open("D:\\Alpha", dark);
             w->resize(1086, 633);

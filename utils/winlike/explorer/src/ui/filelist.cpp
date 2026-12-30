@@ -24,9 +24,10 @@
 static constexpr int HeaderHeight = 25, RowInset = 14, IconInset = 18, NameInset = 39;
 // The Content view, from the top of a row and from the left of the list. The
 // results have their own columns, and a larger space at the left.
-static constexpr int ContentTextX = 58, ContentResultsX = 29, ContentLineX = 19, ContentLineEnd = 10;
+static constexpr int ContentTextX = 57, ContentResultsX = 29, ContentLineX = 18, ContentLineEnd = 10;
 static constexpr int ContentBase1 = 20, ContentBase2 = 38, ContentBase3 = 21, ContentNameSize = 15;
-static constexpr int ContentDateX = 298; // from the right
+// The date moves with the width of the list. Windows gave 488 of 771, and 560 of 858.
+static constexpr int contentDateX(int width) { return 488 + (width - 771) * 72 / 87; }
 static constexpr double ContentPathX = 387 / 859.0, ContentSizeX = 561 / 859.0;
 
 // The space bar of a disk. It has the same colours in both modes.
@@ -144,11 +145,28 @@ void FileDelegate::paintPicture(QPainter *p, const QRect &r, const QModelIndex &
     if (file.hidden || !file.note.isEmpty())
         p->setOpacity(0.5);
     if (const QPixmap *small = thumbnail ? thumbnail(file) : nullptr) {
-        // All of the picture, in the middle, and never larger than it is.
+        // Never larger than the picture is. It stands at the bottom, as in Windows.
+        const QRect space = r.marginsRemoved(layout.aroundThumbnail);
         const QSizeF own = QSizeF(small->size()) / p->device()->devicePixelRatio();
-        const QSizeF size = own.width() > r.width() || own.height() > r.height() ? own.scaled(r.size(), Qt::KeepAspectRatio) : own;
+        QRectF from(small->rect());
+        QSize size = (own.width() > space.width() || own.height() > space.height() ? own.scaled(space.size(), Qt::KeepAspectRatio) : own).toSize();
+        if (layout.squareThumbnail && own.width() >= space.width() && own.height() >= space.height()) { // the middle of it
+            size = space.size();
+            const QSizeF part = QSizeF(size).scaled(from.size(), Qt::KeepAspectRatio);
+            from = QRectF(QPointF((from.width() - part.width()) / 2, (from.height() - part.height()) / 2), part);
+        }
+        size = size.expandedTo({1, 1});
+        const QRect to(QPoint(space.x() + (space.width() - size.width()) / 2, space.y() + space.height() - size.height()), size);
         p->setRenderHint(QPainter::SmoothPixmapTransform);
-        p->drawPixmap(QRectF(QPointF(r.x() + int((r.width() - size.width()) / 2), r.y() + int((r.height() - size.height()) / 2)), size), *small, QRectF(small->rect()));
+        p->drawPixmap(QRectF(to), *small, from);
+        if (!layout.aroundThumbnail.isNull()) {
+            static constexpr int Shadow[] = {70, 32, 8}; // of 255, from the edge
+            for (int n = 0; n < 3; ++n) {
+                const QColor c(0, 0, 0, Shadow[n]);
+                p->fillRect(to.right() + 1 + n, to.y() + 2 + n, 1, to.height() - 2, c);
+                p->fillRect(to.x() + 2 + n, to.bottom() + 1 + n, to.width() - 1, 1, c);
+            }
+        }
     } else if (const QIcon icon = file.place || !file.folder ? i.data(Qt::DecorationRole).value<QIcon>() : QIcon(); file.place && !icon.isNull()) {
         // The small icons of a theme have one dark colour, so a large one gets smaller.
         p->setRenderHint(QPainter::SmoothPixmapTransform);
@@ -203,7 +221,7 @@ void FileDelegate::paintContent(QPainter *p, const QRect &item, const QModelInde
     // From the left of the list. The highlight starts on the line of the row above.
     const QRect row(item.x() - ViewLayout::Left, item.y() + 1, item.width() + ViewLayout::Left, item.height() - 1);
     const int text = row.x() + ContentTextX + (results ? ContentResultsX : 0), size = row.x() + qRound(row.width() * ContentSizeX);
-    const int path = row.x() + (results ? qRound(row.width() * ContentPathX) : qMax(row.width() / 2, row.width() - ContentDateX));
+    const int path = row.x() + (results ? qRound(row.width() * ContentPathX) : qMax(row.width() / 2, contentDateX(row.width())));
     const QFont normal = p->font();
     QFont large = normal;
     large.setPixelSize(ContentNameSize);
@@ -235,8 +253,10 @@ void FileDelegate::paintContent(QPainter *p, const QRect &item, const QModelInde
         return;
     if (!results) {
         put(path, ContentBase3, row.right() - 8, QStringLiteral("Date modified: "), dateText(file.modified));
-        if (!file.folder)
+        if (!file.folder) {
             put(path, ContentBase2, row.right() - 8, QStringLiteral("Size: "), sizeText(file.size));
+            put(text, ContentBase2, path - 10, QStringLiteral("Type: "), i.siblingAtColumn(FileTable::Type).data().toString());
+        }
         return;
     }
     put(text, ContentBase2, path - 10, QStringLiteral("Date modified: "), dateText(file.modified));
@@ -624,7 +644,8 @@ void FileList::setModel(QAbstractItemModel *model)
     });
     QTreeView::setModel(model);
 }
-int FileList::thumbnailPixels() const { return int(std::ceil(look().picture * devicePixelRatioF())); }
+// A square shows only the middle, so it needs a larger picture.
+int FileList::thumbnailPixels() const { return int(std::ceil(look().picture * (layout().squareThumbnail ? 2 : 1) * devicePixelRatioF())); }
 const FileList::Thumbnail *FileList::thumbnailOf(const FileInfo &file) const
 {
     const Thumbnail *t = m_pictures.object(file.url);

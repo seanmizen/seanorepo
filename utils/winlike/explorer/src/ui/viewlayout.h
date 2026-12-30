@@ -6,6 +6,7 @@
 // A list can have sections. Each one is a small Cells of its own at its place.
 #pragma once
 #include <QList>
+#include <QMargins>
 #include <QRect>
 #include <QString>
 #include <array>
@@ -44,17 +45,22 @@ struct ViewLayout {
     // From one file to the next one. Width 0: one file in a row, or columns that
     // are as wide as their longest name.
     QSize step;
+    bool shared = false; // the files of a row share the width. Then step has the smallest one
     QSize item;       // the highlight, for a name of one line. Width 0: as wide as the list
     QPoint pictureAt; // from here on, from the highlight
     QPoint nameAt;
     int nameSpace = 0;    // the width of a name. 0: up to the end of the highlight
     int nameLines = 1;    // at most
     bool centred = false; // the name is below the picture
+    // In an icon view, a thumbnail is smaller than the icon and has a shadow.
+    // From a space of the size of the icon.
+    QMargins aroundThumbnail;
+    bool squareThumbnail = false;
     int markedAt = -1;    // where a name with a match starts. -1: in the centre
     int top = 6;          // of the first highlight
     int left = Left;
 
-    static constexpr int Left = 15, NameLine = 15;
+    static constexpr int Left = 14, NameLine = 15;
     static ViewLayout of(Look look);
     int nameWidth(int itemWidth, bool marked) const;
     // Tiles have three lines, below each other. With one or two of them, they

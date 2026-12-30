@@ -92,29 +92,52 @@ private Q_SLOTS:
     }
 
     // The rectangles that Windows gave for a folder of six files, from the left
-    // and the top of the list (859 x 519).
+    // and the top of the list (858 x 519).
     void placesOfWindows_data()
     {
         QTest::addColumn<int>("look");
         QTest::addColumn<int>("row");
         QTest::addColumn<QRect>("place");
         auto add = [](const char *name, int look, int row, QRect r) { QTest::addRow("%s %d", name, row) << look << row << r; };
-        add("extra large", 0, 2, {565, 6, 271, 276});
-        add("extra large", 0, 3, {15, 283, 271, 276});
-        add("large", 1, 5, {615, 6, 105, 116});
-        add("medium", 2, 5, {395, 6, 74, 68});
-        add("small", 3, 3, {324, 27, 308, 20});
-        add("list", 4, 5, {15, 111, 103, 20});
-        add("tiles", 6, 2, {523, 6, 250, 52});
-        add("tiles", 6, 3, {15, 62, 250, 52});
-        add("content", 7, 5, {15, 246, 844, 49});
+        add("extra large", 0, 2, {564, 6, 271, 276});
+        add("extra large", 0, 3, {14, 283, 271, 276});
+        add("large", 1, 5, {614, 6, 105, 116});
+        add("medium", 2, 5, {394, 6, 74, 68});
+        add("small", 3, 3, {323, 27, 308, 20});
+        add("list", 4, 5, {14, 111, 103, 20});
+        add("tiles", 6, 2, {522, 6, 250, 52});
+        add("tiles", 6, 3, {14, 62, 250, 52});
+        add("content", 7, 5, {14, 246, 844, 49});
     }
     void placesOfWindows()
     {
         QFETCH(int, look);
         QFETCH(int, row);
-        const Cells c(ViewLayout::of(NamedLooks[look].look), 6, {859, 519}, 17, false, [](int, int) { return 60 + 17; });
+        const Cells c(ViewLayout::of(NamedLooks[look].look), 6, {858, 519}, 17, false, [](int, int) { return 60 + 17; });
         QTEST(c.item(row), "place");
+    }
+    // A folder of 22 files in a list of 788 x 427. The files of a row share the
+    // width, so they are not as far apart as in the wider list.
+    void otherWidthOfWindows()
+    {
+        const auto cells = [](int look) { return Cells(ViewLayout::of(NamedLooks[look].look), 22, {788, 427}, 17, false, [](int, int) { return 60; }); };
+        QCOMPARE(cells(0).item(1), QRect(392, 6, 271, 276));
+        QCOMPARE(cells(0).perLine, 2);
+        QCOMPARE(cells(1).item(6), QRect(662, 6, 105, 116));
+        QCOMPARE(cells(1).item(7), QRect(14, 123, 105, 116));
+        QCOMPARE(cells(2).item(9), QRect(707, 6, 74, 68));
+        QCOMPARE(cells(2).perLine, 10);
+        QCOMPARE(cells(3).item(1), QRect(323, 6, 308, 20));
+        QCOMPARE(cells(6).item(3), QRect(268, 62, 250, 52));
+        QCOMPARE(cells(7).item(1), QRect(14, 54, 757, 49));
+    }
+    void sizes()
+    {
+        QCOMPARE(sizeText(900), "900 bytes");
+        QCOMPARE(sizeText(3000), "2.92 KB");
+        QCOMPARE(sizeText(7200000), "6.86 MB");
+        QCOMPARE(sizeText(1024), "1.00 KB");
+        QCOMPARE(sizeText(24500), "23.9 KB");
     }
     // This PC on Windows: 7 folders and 4 disks. The space is 858 x 519.
     void sectionsOfWindows_data()
@@ -313,10 +336,10 @@ private Q_SLOTS:
     }
     void nameLinesOfATile()
     {
-        const QRect tile(15, 62, 250, 52);
+        const QRect tile(14, 62, 250, 52);
         QCOMPARE(ViewLayout::tileLine(tile, 0, 1).y(), 71); // a folder
         for (int n : {0, 1, 2})
-            QCOMPARE(ViewLayout::tileLine(tile, n, 3), QRect(71, 64 + 16 * n, 190, 15));
+            QCOMPARE(ViewLayout::tileLine(tile, n, 3), QRect(71, 64 + 16 * n, 189, 15));
     }
     // The search for the files in a rectangle must find what a look at each file
     // finds, in each view and for each scroll bar.
