@@ -11,19 +11,23 @@ type Lift = (typeof LIFTS)[number];
 type Ticks = { am: boolean; pm: boolean };
 
 type Day = {
-  gym: { minutes: number; groups: Group[] };
+  /** rest: Sean chose not to train that day. It counts as an entry. */
+  gym: { minutes: number; groups: Group[]; rest: boolean };
   /** A 1RM attempt in kg, only on a day with an attempt. Null: none. */
   oneRepMax: Record<Lift, number | null>;
   runKm: number;
+  /** A rest day for running. It counts as an entry. */
+  runRest: boolean;
   minoxidil: Ticks;
   floss: Ticks;
   creatineScoops: number;
 };
 
 const emptyDay = (): Day => ({
-  gym: { minutes: 0, groups: [] },
+  gym: { minutes: 0, groups: [], rest: false },
   oneRepMax: { bench: null, squat: null, deadlift: null },
   runKm: 0,
+  runRest: false,
   minoxidil: { am: false, pm: false },
   floss: { am: false, pm: false },
   creatineScoops: 0,
@@ -57,6 +61,10 @@ const parseDay = (v: unknown): Day | null => {
   if (minutes === null || !Array.isArray(groupsIn)) return null;
   if (!groupsIn.every((g) => GROUPS.includes(g as Group))) return null;
   const groups = GROUPS.filter((g) => groupsIn.includes(g));
+  // A day saved before the rest flags has none: it means no rest.
+  const rest = v.gym.rest ?? false;
+  const runRest = v.runRest ?? false;
+  if (typeof rest !== 'boolean' || typeof runRest !== 'boolean') return null;
   const oneRepMax = emptyDay().oneRepMax;
   for (const lift of LIFTS) {
     const kg = v.oneRepMax[lift];
@@ -74,9 +82,10 @@ const parseDay = (v: unknown): Day | null => {
   }
   if (!Number.isInteger(creatineScoops)) return null;
   return {
-    gym: { minutes, groups },
+    gym: { minutes, groups, rest },
     oneRepMax,
     runKm,
+    runRest,
     minoxidil,
     floss,
     creatineScoops,

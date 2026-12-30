@@ -37,6 +37,41 @@ describe('day', () => {
   });
 });
 
+describe('rest days', () => {
+  test('a day saved before the rest flags reads as no rest', () => {
+    const old = {
+      ...sample(),
+      gym: { minutes: 45, groups: ['Push'] },
+    } as Record<string, unknown>;
+    delete old.runRest;
+    const d = parseDay(old);
+    expect(d?.gym.rest).toBe(false);
+    expect(d?.runRest).toBe(false);
+  });
+
+  test('a rest day alone counts as an entry for the cron job', async () => {
+    const { app } = setup();
+    const rest = {
+      ...emptyDay(),
+      gym: { minutes: 0, groups: [], rest: true },
+      runRest: true,
+    };
+    await app.inject({
+      method: 'PUT',
+      url: '/api/habits/days/2026-12-29',
+      payload: rest,
+    });
+    const res = await app.inject({
+      url: '/api/habits/internal/logged?date=2026-12-29',
+    });
+    expect(res.json().logged).toBe(true);
+  });
+
+  test('refuses a rest flag that is not a boolean', () => {
+    expect(parseDay({ ...sample(), runRest: 'yes' })).toBeNull();
+  });
+});
+
 describe('api', () => {
   test('saves a day and reads it back in a range', async () => {
     const { app } = setup();

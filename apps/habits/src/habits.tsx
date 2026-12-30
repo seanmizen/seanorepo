@@ -9,14 +9,19 @@ export const HABIT_INFO: Record<Habit, { name: string; color: string }> = {
   creatine: { name: 'Creatine', color: 'var(--purple)' },
 };
 
-/** The square at the left of a habit: its colour with a tick when done, an outline when not. */
+/**
+ * The square at the left of a habit: its colour with a tick when done, grey
+ * with a moon on a rest day, an outline when not logged.
+ */
 export const HabitIcon = ({
   habit,
   done,
+  rest = false,
   size = 30,
 }: {
   habit: Habit;
   done: boolean;
+  rest?: boolean;
   size?: number;
 }) => (
   <span
@@ -24,10 +29,31 @@ export const HabitIcon = ({
     style={{
       width: size,
       height: size,
-      background: done ? HABIT_INFO[habit].color : 'transparent',
-      borderColor: done ? HABIT_INFO[habit].color : 'var(--outline)',
+      background: done
+        ? HABIT_INFO[habit].color
+        : rest
+          ? 'var(--rest)'
+          : 'transparent',
+      borderColor: done
+        ? HABIT_INFO[habit].color
+        : rest
+          ? 'var(--rest)'
+          : 'var(--outline)',
     }}
   >
+    {!done && rest && (
+      <svg
+        width={size * 0.53}
+        height={size * 0.53}
+        viewBox="0 0 24 24"
+        aria-hidden="true"
+      >
+        <path
+          d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"
+          fill="#fff"
+        />
+      </svg>
+    )}
     {done && (
       <svg
         width={size * 0.53}

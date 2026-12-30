@@ -18,24 +18,26 @@ export type Lift = (typeof LIFTS)[number];
 export type Ticks = { am: boolean; pm: boolean };
 
 export type Day = {
-  gym: { minutes: number; groups: Group[] };
+  gym: { minutes: number; groups: Group[]; rest: boolean };
   oneRepMax: Record<Lift, number | null>;
   runKm: number;
+  runRest: boolean;
   minoxidil: Ticks;
   floss: Ticks;
   creatineScoops: number;
 };
 
 export const emptyDay = (): Day => ({
-  gym: { minutes: 0, groups: [] },
+  gym: { minutes: 0, groups: [], rest: false },
   oneRepMax: { bench: null, squat: null, deadlift: null },
   runKm: 0,
+  runRest: false,
   minoxidil: { am: false, pm: false },
   floss: { am: false, pm: false },
   creatineScoops: 0,
 });
 
-/** The five habits. A habit is done when it has any entry. */
+/** The five habits. A habit is done when it has an entry that is not a rest. */
 export const HABITS = ['gym', 'run', 'minoxidil', 'floss', 'creatine'] as const;
 export type Habit = (typeof HABITS)[number];
 
@@ -54,22 +56,30 @@ export const habitDone = (d: Day, h: Habit): boolean => {
   }
 };
 
+/** A rest day for gym or run. */
+export const habitRest = (d: Day, h: Habit): boolean =>
+  (h === 'gym' && d.gym.rest) || (h === 'run' && d.runRest);
+
+/** The habit has an entry for the day: done, or a rest day. */
+export const habitLogged = (d: Day, h: Habit): boolean =>
+  habitDone(d, h) || habitRest(d, h);
+
 export type DayStatus = 'full' | 'partial' | 'empty';
 
 /**
- * The colour of a day in the calendar (REQ-HABITS-004). Full: each habit has
- * an entry, and both ticks of minoxidil and flossing are on. Partial: some
- * entry. Empty: no entry.
+ * The colour of a day in the calendar (REQ-HABITS-004). Full: a gym session
+ * or a run (one rest day is fine, two are not), creatine, and both ticks of
+ * minoxidil and flossing. Partial: some entry, a rest day too. Empty: no
+ * entry.
  */
 export const dayStatus = (d: Day | undefined): DayStatus => {
   if (!d) return 'empty';
   const any =
-    HABITS.some((h) => habitDone(d, h)) ||
+    HABITS.some((h) => habitLogged(d, h)) ||
     LIFTS.some((l) => d.oneRepMax[l] !== null);
   if (!any) return 'empty';
   const all =
-    habitDone(d, 'gym') &&
-    habitDone(d, 'run') &&
+    (habitDone(d, 'gym') || habitDone(d, 'run')) &&
     d.minoxidil.am &&
     d.minoxidil.pm &&
     d.floss.am &&

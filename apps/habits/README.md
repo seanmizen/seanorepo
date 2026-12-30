@@ -16,11 +16,14 @@ The page has two tabs:
   the habit's colour when the habit has an entry for that day. The arrows
   and the week strip move to other days. `?date=YYYY-MM-DD` opens that day.
   A change saves 0.5 s after the last tap.
-- **Calendar**: one month. Green: each habit has an entry (both ticks for
-  minoxidil and flossing). Orange: some entry. Grey: none (REQ-HABITS-004).
+- **Calendar**: one month. Green: a gym session or a run, creatine, and
+  both ticks for minoxidil and flossing. Orange: some other entry. Grey: none
+  (REQ-HABITS-004). A rest day for gym or for run is an entry, so a rest day
+  for one keeps the day green, and a rest day for both makes it orange.
 
 The habits: gym (minutes, muscle groups, and a 1RM attempt in kg for bench,
-squat or deadlift on a day with an attempt), run (km), minoxidil (morning,
+squat or deadlift on a day with an attempt, or a rest day), run (km, or a
+rest day), minoxidil (morning,
 evening), flossing (morning, evening) and creatine (scoops).
 
 ## Who can use it
@@ -52,9 +55,10 @@ A day:
 
 ```json
 {
-  "gym": { "minutes": 45, "groups": ["Chest", "Push"] },
+  "gym": { "minutes": 45, "groups": ["Chest", "Push"], "rest": false },
   "oneRepMax": { "bench": 100, "squat": null, "deadlift": null },
-  "runKm": 5,
+  "runKm": 0,
+  "runRest": true,
   "minoxidil": { "am": true, "pm": false },
   "floss": { "am": false, "pm": false },
   "creatineScoops": 1

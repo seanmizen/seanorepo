@@ -9,6 +9,8 @@ import {
   HABITS,
   type Habit,
   habitDone,
+  habitLogged,
+  habitRest,
   LIFTS,
   todayKey,
 } from './day';
@@ -45,6 +47,7 @@ const ticksText = (t: { am: boolean; pm: boolean }) =>
   t.am && t.pm ? 'Both' : t.am ? 'Morning' : t.pm ? 'Evening' : 'Not done';
 
 const summary = (d: Day, h: Habit): string => {
+  if (habitRest(d, h) && !habitDone(d, h)) return 'Rest day';
   if (!habitDone(d, h)) return 'Not done';
   switch (h) {
     case 'gym':
@@ -110,11 +113,26 @@ export const LogPage = ({
       : date === addDays(today, -1)
         ? 'Yesterday'
         : DAY_NAMES[dt.getDay()];
-  const doneCount = HABITS.filter((h) => habitDone(day, h)).length;
+  const doneCount = HABITS.filter((h) => habitLogged(day, h)).length;
 
   const body: Record<Habit, ReactNode> = {
     gym: (
       <>
+        <div className="sub-row">
+          <span>Rest day</span>
+          <Switch
+            on={day.gym.rest}
+            label="Gym rest day"
+            onChange={(v) =>
+              set((d) => ({
+                ...d,
+                gym: v
+                  ? { minutes: 0, groups: [], rest: true }
+                  : { ...d.gym, rest: false },
+              }))
+            }
+          />
+        </div>
         <div className="sub-row">
           <span>Time</span>
           <Stepper
@@ -128,7 +146,11 @@ export const LogPage = ({
             onUp={() =>
               set((d) => ({
                 ...d,
-                gym: { ...d.gym, minutes: Math.min(600, d.gym.minutes + 15) },
+                gym: {
+                  ...d.gym,
+                  rest: false,
+                  minutes: Math.min(600, d.gym.minutes + 15),
+                },
               }))
             }
             labelDown="15 minutes less"
@@ -149,6 +171,7 @@ export const LogPage = ({
                     ...d,
                     gym: {
                       ...d.gym,
+                      rest: on ? d.gym.rest : false,
                       groups: on
                         ? d.gym.groups.filter((x) => x !== g)
                         : GROUPS.filter(
@@ -181,20 +204,36 @@ export const LogPage = ({
       </>
     ),
     run: (
-      <div className="sub-row">
-        <span>Distance</span>
-        <Stepper
-          value={`${day.runKm.toFixed(1)} km`}
-          onDown={() =>
-            set((d) => ({ ...d, runKm: Math.max(0, d.runKm - 0.5) }))
-          }
-          onUp={() =>
-            set((d) => ({ ...d, runKm: Math.min(500, d.runKm + 0.5) }))
-          }
-          labelDown="0.5 km less"
-          labelUp="0.5 km more"
-        />
-      </div>
+      <>
+        <div className="sub-row">
+          <span>Rest day</span>
+          <Switch
+            on={day.runRest}
+            label="Run rest day"
+            onChange={(v) =>
+              set((d) => ({ ...d, runRest: v, runKm: v ? 0 : d.runKm }))
+            }
+          />
+        </div>
+        <div className="sub-row">
+          <span>Distance</span>
+          <Stepper
+            value={`${day.runKm.toFixed(1)} km`}
+            onDown={() =>
+              set((d) => ({ ...d, runKm: Math.max(0, d.runKm - 0.5) }))
+            }
+            onUp={() =>
+              set((d) => ({
+                ...d,
+                runRest: false,
+                runKm: Math.min(500, d.runKm + 0.5),
+              }))
+            }
+            labelDown="0.5 km less"
+            labelUp="0.5 km more"
+          />
+        </div>
+      </>
     ),
     minoxidil: (['am', 'pm'] as const).map((k) => (
       <div className="sub-row" key={k}>
@@ -313,7 +352,7 @@ export const LogPage = ({
                 aria-expanded={open[h]}
                 onClick={() => setOpen((o) => ({ ...o, [h]: !o[h] }))}
               >
-                <HabitIcon habit={h} done={done} />
+                <HabitIcon habit={h} done={done} rest={habitRest(day, h)} />
                 <span className="grow">{HABIT_INFO[h].name}</span>
                 <span className="muted">{summary(day, h)}</span>
                 <span className="chev">
@@ -326,8 +365,8 @@ export const LogPage = ({
         })}
       </div>
       <p className="footnote">
-        A filled square means the habit has an entry for this day. Tap a row to
-        log it.
+        A coloured square means done, and a grey moon means a rest day. Tap a
+        row to log it.
       </p>
     </main>
   );

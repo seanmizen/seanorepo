@@ -8,6 +8,7 @@ import {
   HABITS,
   type Habit,
   habitDone,
+  habitRest,
   todayKey,
 } from './day';
 import { Chevron, HABIT_INFO, HabitIcon } from './habits';
@@ -37,6 +38,7 @@ const DAY_NAMES = [
 ];
 
 const detail = (d: Day, h: Habit): string => {
+  if (habitRest(d, h) && !habitDone(d, h)) return 'Rest day';
   if (!habitDone(d, h)) return '–';
   const t = (x: { am: boolean; pm: boolean }) =>
     x.am && x.pm ? 'Both' : x.am ? 'Morning' : 'Evening';
@@ -189,7 +191,12 @@ export const CalendarPage = ({ date, days, load, openDay }: Props) => {
       <div className="group">
         {HABITS.map((h) => (
           <div className="row static" key={h}>
-            <HabitIcon habit={h} done={habitDone(selDay, h)} size={22} />
+            <HabitIcon
+              habit={h}
+              done={habitDone(selDay, h)}
+              rest={habitRest(selDay, h)}
+              size={22}
+            />
             <span className="grow">{HABIT_INFO[h].name}</span>
             <span className="muted">{detail(selDay, h)}</span>
           </div>

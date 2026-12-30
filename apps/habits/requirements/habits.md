@@ -56,10 +56,13 @@ his iPhone. The log holds health data, so only Sean can read it.
 - **Origin:** #1500
 - **Type:** functional
 - **Priority:** P2
-- **Statement:** The calendar shall colour each past day: green when each
-  habit has an entry (both ticks for minoxidil and flossing), orange when
-  some habit has an entry, and grey when none has.
-- **Rationale:** Sean wants to see gaps at a glance.
+- **Statement:** The calendar shall colour each past day green when the day
+  has a gym session or a run, creatine, and both ticks for minoxidil and
+  flossing, orange when the day has some other entry (a rest day too), and
+  grey when the day has no entry.
+- **Rationale:** Sean wants to see gaps at a glance. He trains each day, gym
+  or run. One rest day keeps a day green. A rest day for both makes it
+  orange.
 - **Verification:** Inspection — `apps/habits/src/day.ts` (`dayStatus`)
 - **Relations:** none
 
