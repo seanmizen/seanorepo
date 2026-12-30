@@ -21,6 +21,9 @@ type Day = {
   minoxidil: Ticks;
   floss: Ticks;
   creatineScoops: number;
+  /** Practice time in minutes. */
+  guitarMinutes: number;
+  singingMinutes: number;
 };
 
 const emptyDay = (): Day => ({
@@ -31,6 +34,8 @@ const emptyDay = (): Day => ({
   minoxidil: { am: false, pm: false },
   floss: { am: false, pm: false },
   creatineScoops: 0,
+  guitarMinutes: 0,
+  singingMinutes: 0,
 });
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -81,6 +86,10 @@ const parseDay = (v: unknown): Day | null => {
     return null;
   }
   if (!Number.isInteger(creatineScoops)) return null;
+  // A day saved before guitar and singing has neither: it means 0.
+  const guitarMinutes = num(v.guitarMinutes ?? 0, 24 * 60);
+  const singingMinutes = num(v.singingMinutes ?? 0, 24 * 60);
+  if (guitarMinutes === null || singingMinutes === null) return null;
   return {
     gym: { minutes, groups, rest },
     oneRepMax,
@@ -89,6 +98,8 @@ const parseDay = (v: unknown): Day | null => {
     minoxidil,
     floss,
     creatineScoops,
+    guitarMinutes,
+    singingMinutes,
   };
 };
 

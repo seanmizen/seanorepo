@@ -59,6 +59,10 @@ const detail = (d: Day, h: Habit): string => {
       return t(d.floss);
     case 'creatine':
       return `${d.creatineScoops} scoop${d.creatineScoops === 1 ? '' : 's'}`;
+    case 'guitar':
+      return `${d.guitarMinutes} min`;
+    case 'singing':
+      return `${d.singingMinutes} min`;
   }
 };
 
