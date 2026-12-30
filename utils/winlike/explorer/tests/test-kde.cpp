@@ -1,5 +1,6 @@
 // The rules of task.h, on the implementation for Linux.
 #include "kdefiles.h"
+#include "ripgrep.h"
 #include <KIO/PreviewJob>
 #include <QElapsedTimer>
 #include <QStandardPaths>
@@ -17,6 +18,7 @@
 #include <QDialog>
 #include <QLabel>
 #include <QTest>
+#include <QThread>
 #include <QWidget>
 
 class TestKde : public QObject
@@ -128,6 +130,67 @@ private Q_SLOTS:
         QVERIFY(!here);
         QTest::qWait(200);
         QCOMPARE(calls, 1);
+    }
+    // The lines of an old search never come into a new one, at each moment of the stop.
+    void oldTextSearches()
+    {
+        const QString top = m_home.path() + "/two";
+        for (const char *word : {"old", "new"}) {
+            QVERIFY(QDir().mkpath(top + u'/' + word));
+            for (int i = 0; i < 200; ++i) {
+                QFile f(top + QStringLiteral("/%1/%2.txt").arg(QLatin1String(word)).arg(i));
+                QVERIFY(f.open(QIODevice::WriteOnly) && f.write(QByteArray(word) + " pin\n") > 0);
+            }
+        }
+        QObject owner;
+        for (int wait = 0; wait < 40; wait += 2) {
+            int late = 0;
+            bool stopped = false;
+            QPointer<Task> before = m_files->searchText({.folder = u(top + "/old"), .text = "pin"}, &owner);
+            connect(before, &Task::lines, this, [&] { late += stopped; });
+            connect(before, &Task::done, this, [&] { late += stopped; });
+            QTest::qWait(wait);
+            stopped = true;
+            if (before)
+                before->cancel();
+            QStringList got;
+            bool ended = false;
+            Task *now = m_files->searchText({.folder = u(top + "/new"), .text = "pin"}, &owner);
+            connect(now, &Task::lines, this, [&](const QList<TextMatch> &all) { for (const TextMatch &m : all) got << m.text; });
+            connect(now, &Task::done, this, [&] { ended = true; });
+            QTRY_VERIFY(ended);
+            QCOMPARE(got.size(), 200);
+            QCOMPARE(got.count("new pin"), 200);
+            QCOMPARE(late, 0);
+        }
+    }
+    // A window that is busy gets the lines later, and they do not fill the memory.
+    void textSearchWaits()
+    {
+        const QString top = m_home.path() + "/much";
+        QVERIFY(QDir().mkpath(top));
+        for (int i = 0; i < 100; ++i) {
+            QFile f(top + QStringLiteral("/%1.txt").arg(i));
+            QVERIFY(f.open(QIODevice::WriteOnly) && f.write(QByteArray("pin\n").repeated(100)) > 0);
+        }
+        QObject owner;
+        int lines = 0;
+        qsizetype most = 0;
+        bool ended = false;
+        QHash<QUrl, int> last;
+        Task *t = m_files->searchText({.folder = u(top), .text = "pin", .lines = 100000}, &owner);
+        connect(t, &Task::lines, this, [&](const QList<TextMatch> &all) {
+            most = qMax(most, all.size());
+            lines += int(all.size());
+            for (const TextMatch &m : all) // each line one time, in the order of its file
+                QCOMPARE(m.line, ++last[m.file.url]);
+            QThread::msleep(20);
+        });
+        connect(t, &Task::done, this, [&] { ended = true; });
+        QThread::msleep(400);
+        QTRY_VERIFY(ended);
+        QCOMPARE(lines, 10000);
+        QVERIFY2(most <= Ripgrep::MostReady, qPrintable(QString::number(most)));
     }
     void ownerEndsAtOnce()
     {
