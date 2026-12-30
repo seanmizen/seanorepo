@@ -192,10 +192,15 @@ const entryParts = (spec: Spec, e: Entry | undefined): string[] => {
 const isObj = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 
-/** One line of text with no control characters, or null. */
+/**
+ * One line of text, or null. It has no control character, and none that
+ * changes the direction of text. The joiner in an emoji such as 👩‍👩‍👧 stays.
+ */
 const line = (v: unknown, max: number): string | null => {
   if (typeof v !== 'string') return null;
-  const text = v.replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim();
+  const text = v
+    .replace(/[\p{Cc}\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff\s]+/gu, ' ')
+    .trim();
   return text.length > 0 && text.length <= max ? text : null;
 };
 

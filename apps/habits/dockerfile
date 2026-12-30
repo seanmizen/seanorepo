@@ -5,7 +5,7 @@
 # (habits-be/dockerfile).
 #
 #   prod-build  RSBuild bundles src/ and public/
-#   prod        serve the static files on 4140
+#   prod        serve the files on 4140, with the card of an invite (server.mjs)
 #   dev         RSBuild dev server from the bind mount
 
 FROM node:24-slim AS dev
@@ -35,7 +35,7 @@ RUN yarn workspace habits rsbuild build
 
 FROM node:24-slim AS prod
 WORKDIR /app
-COPY --from=prod-build /app/apps/habits/dist .
-RUN npm install -g serve
+COPY apps/habits/server.mjs .
+COPY --from=prod-build /app/apps/habits/dist ./dist
 EXPOSE 4140
-CMD ["serve", "-s", ".", "-l", "4140"]
+CMD ["node", "server.mjs"]
