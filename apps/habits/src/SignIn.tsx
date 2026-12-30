@@ -9,12 +9,21 @@ const message = (e: unknown) =>
  * home-screen app on an iPhone does not share cookies with Safari, so the
  * user types the code here. The link in the email is for a browser.
  */
-export const SignIn = ({ onSignedIn }: { onSignedIn: (me: Me) => void }) => {
+export const SignIn = ({
+  oldLink,
+  onSignedIn,
+}: {
+  /** The visitor opened a sign-in link that did not work. */
+  oldLink: boolean;
+  onSignedIn: (me: Me) => void;
+}) => {
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
   const [step, setStep] = useState<'email' | 'code'>('email');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(
+    oldLink ? 'That sign-in link is used or too old. Get a new code.' : '',
+  );
   const [devCode, setDevCode] = useState('');
 
   const send = async (e: FormEvent) => {

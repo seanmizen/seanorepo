@@ -289,6 +289,11 @@ const buildApp = ({
 
   // --- Profiles, follows and the feed (REQ-HABITS-007, REQ-HABITS-008) ---
 
+  /** Only people with a connection to the user, never each user (REQ-HABITS-014). */
+  app.get('/api/habits/users', { preHandler: hasUsername }, async (request) =>
+    accounts.people((request.user as User).id),
+  );
+
   app.get<{
     Params: { username: string };
     Querystring: { from?: string; to?: string };
@@ -543,7 +548,7 @@ const buildApp = ({
             text: [
               `There is no entry in your habit log for ${longDate(date)}.`,
               '',
-              `Fill it in: ${siteUrl}/?date=${date}`,
+              `Fill it in: ${siteUrl}/log/${date}`,
             ].join('\n'),
           });
           emailed++;

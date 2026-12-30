@@ -6,29 +6,21 @@ import { inPause, type Pause, todayKey } from './day';
 import { FeedPage } from './FeedPage';
 import { InboxPage } from './InboxPage';
 import { LogPage } from './LogPage';
+import { PeoplePage } from './PeoplePage';
 import { ProfilePage } from './ProfilePage';
 import { PausedContext } from './paused';
+import {
+  go,
+  Link,
+  logPath,
+  parseRoute,
+  type Route,
+  replace,
+  useUrl,
+} from './route';
 import { PickName, SignIn } from './SignIn';
 import { useDays } from './useDays';
 import './index.css';
-
-type View = 'log' | 'calendar' | 'feed' | 'inbox';
-
-/** ?date=YYYY-MM-DD opens that day. The reminder email links to it. */
-const startDate = () => {
-  const q = new URLSearchParams(window.location.search).get('date');
-  return q && /^\d{4}-\d{2}-\d{2}$/.test(q) && q <= todayKey() ? q : todayKey();
-};
-
-/** /users/<username>: the profile page (REQ-HABITS-007). */
-const userInPath = () =>
-  window.location.pathname.match(/^\/users\/([a-z0-9_]{3,20})\/?$/)?.[1] ??
-  null;
-
-const go = (path: string) => {
-  window.history.pushState(null, '', path);
-  window.dispatchEvent(new PopStateEvent('popstate'));
-};
 
 const Icon = ({ d }: { d: string }) => (
   <svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true">
@@ -43,28 +35,55 @@ const Icon = ({ d }: { d: string }) => (
   </svg>
 );
 
-const TABS: { view: View; label: string; icon: string }[] = [
+const TABS = [
   {
     view: 'log',
+    href: '/log',
     label: 'Log',
     icon: 'M9 11l3 3 8-8M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9',
   },
   {
     view: 'calendar',
+    href: '/calendar',
     label: 'Calendar',
     icon: 'M6 5h12a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3zM3 10h18M8 3v4M16 3v4',
   },
   {
     view: 'feed',
+    href: '/feed',
     label: 'Feed',
     icon: 'M16 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M9 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM22 19v-1a4 4 0 0 0-3-3.9M16 4.1a3 3 0 0 1 0 5.8',
   },
   {
     view: 'inbox',
+    href: '/inbox',
     label: 'Inbox',
     icon: 'M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0',
   },
-];
+] as const;
+
+const TITLES: Record<Route['view'], string> = {
+  log: 'Log',
+  calendar: 'Calendar',
+  feed: 'Feed',
+  inbox: 'Inbox',
+  people: 'People',
+  user: 'People',
+  missing: 'Not found',
+};
+
+/** An unknown path (REQ-HABITS-013). The tabs below it work too. */
+const MissingPage = () => (
+  <main className="page">
+    <header className="head">
+      <h1>Not found</h1>
+    </header>
+    <p className="muted hint">There is nothing at this address.</p>
+    <Link className="link" href="/log">
+      Go to today
+    </Link>
+  </main>
+);
 
 /** The four tabs of a signed-in user with a username. */
 const Main = ({
@@ -78,12 +97,12 @@ const Main = ({
   setUnread: (n: number) => void;
   onSignedOut: () => void;
 }) => {
-  const [view, setView] = useState<View>('log');
-  const [date, setDate] = useState(startDate);
-  const [user, setUser] = useState(userInPath);
-  const [ask, setAsk] = useState(() =>
-    new URLSearchParams(window.location.search).has('add'),
-  );
+  const url = useUrl();
+  const [path, search] = url.split('?');
+  const route = parseRoute(path, search ?? '');
+  // "Today" of the open page. It changes when the page comes back to the
+  // screen on a new day.
+  const [today, setToday] = useState(todayKey);
   const { days, load, update, saveState, loadError } = useDays();
   const [pauses, setPauses] = useState<Pause[]>([]);
   useEffect(() => {
@@ -94,35 +113,29 @@ const Main = ({
   }, []);
   const paused = useCallback((d: string) => inPause(pauses, d), [pauses]);
 
+  // The app can stay open overnight on the home screen. /log and /calendar
+  // have no date, so they move to the new day.
   useEffect(() => {
-    const onPop = () => {
-      setUser(userInPath());
-      setAsk(new URLSearchParams(window.location.search).has('add'));
-    };
-    window.addEventListener('popstate', onPop);
-    return () => window.removeEventListener('popstate', onPop);
-  }, []);
-
-  // The app can stay open overnight on the home screen. When it comes back,
-  // "today" moves to the new day if the open day was today.
-  useEffect(() => {
-    let last = todayKey();
-    const onShow = () => {
-      const now = todayKey();
-      if (document.visibilityState === 'visible' && now !== last) {
-        setDate((d) => (d === last ? now : d));
-        last = now;
-      }
-    };
+    const onShow = () => setToday(todayKey());
     document.addEventListener('visibilitychange', onShow);
     return () => document.removeEventListener('visibilitychange', onShow);
   }, []);
 
-  const openUser = (u: string) => go(`/users/${u}`);
-  const toTab = (v: View) => {
-    if (user) go('/');
-    setView(v);
-  };
+  // One address for each view: / and /?date= become /log and /log/<date>.
+  const isRoot = path === '/';
+  const rootDate = route.view === 'log' ? route.date : null;
+  useEffect(() => {
+    if (isRoot) replace(rootDate ? logPath(rootDate) : '/log');
+  }, [isRoot, rootDate]);
+
+  const title =
+    route.view === 'user' ? `@${route.username}` : TITLES[route.view];
+  useEffect(() => {
+    document.title = `${title} · Habits`;
+  }, [title]);
+
+  const month =
+    route.view === 'calendar' ? (route.month ?? today.slice(0, 7)) : '';
   const onRead = useCallback(() => setUnread(0), [setUnread]);
 
   return (
@@ -133,58 +146,50 @@ const Main = ({
             Could not load the log. Check the connection and open the app again.
           </div>
         )}
-        {user ? (
+        {route.view === 'user' ? (
           <ProfilePage
-            key={user}
-            username={user}
-            ask={ask}
-            back={() =>
-              window.history.length > 1 ? window.history.back() : go('/')
-            }
+            key={route.username}
+            username={route.username}
+            ask={route.add}
             onSignedOut={onSignedOut}
             onSettings={(s) => setPauses(s.pauses)}
           />
-        ) : view === 'log' ? (
+        ) : route.view === 'people' ? (
+          <PeoplePage
+            me={{ username: me.username, name: me.name || me.username }}
+          />
+        ) : route.view === 'log' ? (
           <LogPage
-            date={date}
-            setDate={setDate}
+            date={route.date ?? today}
             days={days}
             load={load}
             update={update}
             saveState={saveState}
           />
-        ) : view === 'calendar' ? (
+        ) : route.view === 'calendar' ? (
           <CalendarPage
-            date={date}
+            key={month}
+            month={month}
+            chosen={route.habits}
             days={days}
             load={load}
-            openDay={(d) => {
-              setDate(d);
-              setView('log');
-            }}
           />
-        ) : view === 'feed' ? (
-          <FeedPage username={me.username} openUser={openUser} />
+        ) : route.view === 'feed' ? (
+          <FeedPage username={me.username} />
+        ) : route.view === 'inbox' ? (
+          <InboxPage onRead={onRead} />
         ) : (
-          <InboxPage
-            openDay={(d) => {
-              setDate(d);
-              setView('log');
-            }}
-            openUser={openUser}
-            onRead={onRead}
-          />
+          <MissingPage />
         )}
         <nav className="tabs">
           {TABS.map((t) => {
-            const on = !user && view === t.view;
+            const on = route.view === t.view;
             return (
-              <button
+              <Link
                 key={t.view}
-                type="button"
                 className={on ? 'tab on' : 'tab'}
                 aria-current={on ? 'page' : undefined}
-                onClick={() => toTab(t.view)}
+                href={t.href}
               >
                 <Icon d={t.icon} />
                 {t.label}
@@ -193,7 +198,7 @@ const Main = ({
                     {unread > 9 ? '9+' : unread}
                   </output>
                 )}
-              </button>
+              </Link>
             );
           })}
         </nav>
@@ -211,6 +216,7 @@ const App = () => {
   const [me, setMe] = useState<Me | null | undefined>(undefined);
   const [unread, setUnread] = useState(0);
   const [failed, setFailed] = useState(false);
+  const [oldLink, setOldLink] = useState(false);
 
   const refresh = useCallback(() => {
     getMe()
@@ -228,7 +234,10 @@ const App = () => {
       const email = q.get('email') ?? '';
       const code = q.get('code') ?? '';
       window.history.replaceState(null, '', '/');
-      verifyCode(email, code).then(refresh, refresh);
+      verifyCode(email, code).then(refresh, () => {
+        setOldLink(true);
+        refresh();
+      });
     } else refresh();
     const onShow = () => document.visibilityState === 'visible' && refresh();
     document.addEventListener('visibilitychange', onShow);
@@ -242,7 +251,8 @@ const App = () => {
       </div>
     ) : null;
   }
-  if (me === null) return <SignIn onSignedIn={(m) => setMe(m)} />;
+  if (me === null)
+    return <SignIn oldLink={oldLink} onSignedIn={(m) => setMe(m)} />;
   if (!me.username) return <PickName me={me} onDone={(m) => setMe(m)} />;
   return (
     <Main

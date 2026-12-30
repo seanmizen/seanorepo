@@ -17,6 +17,10 @@
 | [`REQ-HABITS-010`](habits.md#req-habits-010--a-touched-day-gets-no-reminder) | A touched day gets no reminder | active | functional | P2 | sean |
 | [`REQ-HABITS-011`](habits.md#req-habits-011--send-emails-and-stop-tracking-are-separate-settings) | Send emails and stop tracking are separate settings | active | functional | P2 | sean |
 | [`REQ-HABITS-012`](habits.md#req-habits-012--week-month-and-year-in-review-emails) | Week, month and year in review emails | active | functional | P3 | sean |
+| [`REQ-HABITS-013`](habits.md#req-habits-013--each-view-has-its-own-url) | Each view has its own URL | active | functional | P1 | sean |
+| [`REQ-HABITS-014`](habits.md#req-habits-014--the-people-page-shows-only-the-users-own-connections) | The people page shows only the user's own connections | active | constraint | P1 | claude |
+| [`REQ-HABITS-015`](habits.md#req-habits-015--the-calendar-can-show-only-the-chosen-habits) | The calendar can show only the chosen habits | active | functional | P2 | sean |
+| [`REQ-HABITS-016`](habits.md#req-habits-016--a-rest-day-and-an-empty-day-look-different) | A rest day and an empty day look different | active | functional | P2 | sean |
 
 ## Dependency graph
 

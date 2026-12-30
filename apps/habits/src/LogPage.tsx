@@ -19,6 +19,7 @@ import {
 import { Chevron, HABIT_INFO, HabitIcon, Stepper, Switch } from './habits';
 import { LiftInput } from './LiftInput';
 import { PausedContext } from './paused';
+import { Link, logPath } from './route';
 import type { SaveState } from './useDays';
 
 const DAY_NAMES = [
@@ -80,7 +81,6 @@ const saveText: Record<SaveState, string> = {
 
 type Props = {
   date: string;
-  setDate: (d: string) => void;
   days: Record<string, Day>;
   load: (from: string, to: string) => void;
   update: (date: string, change: (d: Day) => Day) => void;
@@ -88,14 +88,7 @@ type Props = {
 };
 
 /** One day: each habit is a row that opens (REQ-HABITS-003). */
-export const LogPage = ({
-  date,
-  setDate,
-  days,
-  load,
-  update,
-  saveState,
-}: Props) => {
+export const LogPage = ({ date, days, load, update, saveState }: Props) => {
   const today = todayKey();
   const paused = useContext(PausedContext);
   const [open, setOpen] = useState<Record<Habit, boolean>>({
@@ -349,23 +342,31 @@ export const LogPage = ({
           <h1>{title}</h1>
         </div>
         <div className="nav-buttons">
-          <button
-            type="button"
+          <Link
             className="round"
             aria-label="Previous day"
-            onClick={() => setDate(addDays(date, -1))}
+            href={logPath(addDays(date, -1))}
           >
             <Chevron dir="left" />
-          </button>
-          <button
-            type="button"
-            className="round"
-            aria-label="Next day"
-            disabled={date >= today}
-            onClick={() => setDate(addDays(date, 1))}
-          >
-            <Chevron dir="right" />
-          </button>
+          </Link>
+          {date >= today ? (
+            <button
+              type="button"
+              className="round"
+              aria-label="Next day"
+              disabled
+            >
+              <Chevron dir="right" />
+            </button>
+          ) : (
+            <Link
+              className="round"
+              aria-label="Next day"
+              href={logPath(addDays(date, 1))}
+            >
+              <Chevron dir="right" />
+            </Link>
+          )}
         </div>
       </header>
 
@@ -374,17 +375,16 @@ export const LogPage = ({
           const st = dayStatus(days[k], paused(k));
           const d = fromKey(k);
           return (
-            <button
-              type="button"
+            <Link
               key={k}
               className={k === date ? 'strip-day sel' : 'strip-day'}
               aria-label={`${DAY_NAMES[d.getDay()]} ${d.getDate()}, ${STATUS_WORDS[st]}`}
               aria-current={k === date ? 'date' : undefined}
-              onClick={() => setDate(k)}
+              href={logPath(k)}
             >
               <span className="strip-wd">{DAY_NAMES[d.getDay()][0]}</span>
               <span className={`dot ${st}`}>{d.getDate()}</span>
-            </button>
+            </Link>
           );
         })}
       </div>
@@ -420,8 +420,8 @@ export const LogPage = ({
         })}
       </div>
       <p className="footnote">
-        Green means done, yellow means half done, and a grey moon means a rest
-        day. Tap a row to log it.
+        Green means done, yellow means partly done, and purple means a rest day.
+        Tap a row to log it.
       </p>
     </main>
   );

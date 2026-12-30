@@ -8,7 +8,7 @@
   --sep: #c6c6c8;
   --fill: #e5e5ea;
   --outline: #c7c7cc;
-  --rest: #8e8e93;
+  --rest: #5856d6;
   --blue: #007aff;
   --red: #ff3b30;
   --green: #34c759;
@@ -28,7 +28,7 @@
     --sep: #38383a;
     --fill: #2c2c2e;
     --outline: #48484a;
-    --rest: #636366;
+    --rest: #5e5ce6;
     --blue: #0a84ff;
     --red: #ff453a;
     --green: #30d158;
@@ -183,6 +183,12 @@ h1 {
   color: var(--partial-fg);
 }
 
+.dot.rest {
+  background: var(--rest);
+  border-color: var(--rest);
+  color: #fff;
+}
+
 .dot.empty {
   font-weight: 400;
 }
@@ -323,19 +329,32 @@ h1 {
   border-left: 0.5px solid var(--sep);
 }
 
+/* One chip shape. A button chip is larger, so that a finger can hit it. */
 .chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  align-items: center;
+  gap: 6px;
 }
 
 .chip {
-  height: 32px;
-  padding: 0 14px;
+  padding: 3px 10px;
   border-radius: 16px;
   border: none;
   background: var(--fill);
+  color: var(--text);
+  font-size: 13px;
+}
+
+button.chip {
+  height: 32px;
+  padding: 0 14px;
   font-size: 15px;
+}
+
+.chip.rest {
+  background: var(--rest);
+  color: #fff;
 }
 
 .chip.on {
@@ -700,19 +719,6 @@ input.inline {
   min-width: 0;
 }
 
-.chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.chip {
-  padding: 2px 8px;
-  border-radius: 6px;
-  background: var(--fill);
-  font-size: 13px;
-}
-
 .week {
   display: flex;
   gap: 4px;
@@ -830,4 +836,69 @@ input.date {
 
 .legend > span {
   white-space: nowrap;
+}
+
+/* Links that look like the buttons beside them (REQ-HABITS-013). */
+a {
+  color: inherit;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+a:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
+a.link {
+  display: flex;
+  align-items: center;
+  width: fit-content;
+  color: var(--blue);
+}
+
+a.round,
+a.pill,
+.text-link {
+  color: var(--blue);
+}
+
+a.pill {
+  display: inline-flex;
+  align-items: center;
+}
+
+a.tab.on {
+  color: var(--blue);
+}
+
+.find {
+  display: flex;
+  align-items: center;
+  padding-right: 12px;
+}
+
+.pill:disabled {
+  color: var(--outline);
+}
+
+/* The habits that colour the calendar (REQ-HABITS-015). */
+.choose {
+  border: none;
+  margin: 0 16px 12px;
+  padding: 0;
+  min-width: 0;
+}
+
+.choose .section-label {
+  padding: 8px 16px 6px;
+}
+
+.choose .chip:not(.on) {
+  background: var(--card);
+}
+
+.choose .chip.clear {
+  background: none;
+  color: var(--blue);
 }

@@ -114,7 +114,7 @@ const parseDay = (v: unknown): Day | null => {
   };
 };
 
-type DayStatus = 'full' | 'partial' | 'empty';
+type DayStatus = 'full' | 'partial' | 'rest' | 'empty';
 
 /**
  * The colour of the day (REQ-HABITS-004). The frontend has the same rule in
@@ -125,8 +125,6 @@ const dayStatus = (d: Day): DayStatus => {
   const trained = d.gym.minutes > 0 || d.gym.groups.length > 0 || d.runKm > 0;
   const any =
     trained ||
-    d.gym.rest ||
-    d.runRest ||
     d.minoxidil.am ||
     d.minoxidil.pm ||
     d.floss.am ||
@@ -135,7 +133,8 @@ const dayStatus = (d: Day): DayStatus => {
     d.guitarMinutes > 0 ||
     d.singingMinutes > 0 ||
     LIFTS.some((l) => d.oneRepMax[l] !== null);
-  if (!any) return 'empty';
+  // A rest day is a choice. An empty day has no entry (REQ-HABITS-016).
+  if (!any) return d.gym.rest || d.runRest ? 'rest' : 'empty';
   const all =
     trained &&
     d.minoxidil.am &&

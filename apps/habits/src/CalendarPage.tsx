@@ -1,8 +1,8 @@
 import { useContext, useEffect, useState } from 'react';
 import {
+  chosenStatus,
   type Day,
   dateKey,
-  dayStatus,
   emptyDay,
   fromKey,
   HABITS,
@@ -15,6 +15,7 @@ import {
 } from './day';
 import { Chevron, HABIT_INFO, HabitIcon } from './habits';
 import { PausedContext } from './paused';
+import { calendarPath, Link, logPath, replace } from './route';
 
 const MONTHS = [
   'January',
@@ -69,25 +70,25 @@ const detail = (d: Day, h: Habit): string => {
 };
 
 type Props = {
-  date: string;
+  /** YYYY-MM. */
+  month: string;
+  /** The habits that colour the days. None: the normal rule. */
+  chosen: Habit[];
   days: Record<string, Day>;
   load: (from: string, to: string) => void;
-  openDay: (date: string) => void;
 };
 
 /** A month. Each day has the colour of its status (REQ-HABITS-004). */
-export const CalendarPage = ({ date, days, load, openDay }: Props) => {
+export const CalendarPage = ({ month: key, chosen, days, load }: Props) => {
   const paused = useContext(PausedContext);
   const today = todayKey();
-  const [month, setMonth] = useState(() => {
-    const d = fromKey(date);
-    return { y: d.getFullYear(), m: d.getMonth() };
-  });
-  const [sel, setSel] = useState(date);
+  const month = { y: Number(key.slice(0, 4)), m: Number(key.slice(5)) - 1 };
   const first = new Date(month.y, month.m, 1);
   const count = new Date(month.y, month.m + 1, 0).getDate();
   const from = dateKey(first);
   const to = dateKey(new Date(month.y, month.m, count));
+  // Today, or the last day of a past month.
+  const [sel, setSel] = useState(to < today ? to : today);
   useEffect(() => {
     load(from, to);
   }, [load, from, to]);
@@ -99,13 +100,17 @@ export const CalendarPage = ({ date, days, load, openDay }: Props) => {
   const atLatest = to >= today;
   const counted = keys
     .filter((k) => k <= today)
-    .map((k) => dayStatus(days[k], paused(k)));
+    .map((k) => chosenStatus(days[k], chosen, paused(k)));
   const full = counted.filter((s) => s === 'full').length;
   const partial = counted.filter((s) => s === 'partial').length;
-  const move = (n: number) => {
-    const d = new Date(month.y, month.m + n, 1);
-    setMonth({ y: d.getFullYear(), m: d.getMonth() });
-  };
+  const rest = counted.filter((s) => s === 'rest').length;
+  const other = (n: number) =>
+    calendarPath(
+      dateKey(new Date(month.y, month.m + n, 1)).slice(0, 7),
+      chosen,
+    );
+  // A choice adds no step for the Back button.
+  const choose = (habits: Habit[]) => replace(calendarPath(key, habits));
   const selDay = days[sel] ?? emptyDay();
   const sd = fromKey(sel);
 
@@ -114,25 +119,56 @@ export const CalendarPage = ({ date, days, load, openDay }: Props) => {
       <header className="head">
         <h1>Calendar</h1>
         <div className="nav-buttons">
-          <button
-            type="button"
-            className="round"
-            aria-label="Previous month"
-            onClick={() => move(-1)}
-          >
+          <Link className="round" aria-label="Previous month" href={other(-1)}>
             <Chevron dir="left" />
-          </button>
-          <button
-            type="button"
-            className="round"
-            aria-label="Next month"
-            disabled={atLatest}
-            onClick={() => move(1)}
-          >
-            <Chevron dir="right" />
-          </button>
+          </Link>
+          {atLatest ? (
+            <button
+              type="button"
+              className="round"
+              aria-label="Next month"
+              disabled
+            >
+              <Chevron dir="right" />
+            </button>
+          ) : (
+            <Link className="round" aria-label="Next month" href={other(1)}>
+              <Chevron dir="right" />
+            </Link>
+          )}
         </div>
       </header>
+
+      <fieldset className="chips choose">
+        <legend className="section-label">SHOW ONLY</legend>
+        {HABITS.map((h) => {
+          const on = chosen.includes(h);
+          return (
+            <button
+              type="button"
+              key={h}
+              aria-pressed={on}
+              className={on ? 'chip on' : 'chip'}
+              onClick={() =>
+                choose(
+                  HABITS.filter((x) => (x === h ? !on : chosen.includes(x))),
+                )
+              }
+            >
+              {HABIT_INFO[h].name}
+            </button>
+          );
+        })}
+        {chosen.length > 0 && (
+          <button
+            type="button"
+            className="chip clear"
+            onClick={() => choose([])}
+          >
+            Clear
+          </button>
+        )}
+      </fieldset>
 
       <div className="group cal">
         <div className="cal-head">
@@ -141,6 +177,7 @@ export const CalendarPage = ({ date, days, load, openDay }: Props) => {
           </span>
           <span className="muted">
             {full} full, {partial} partial
+            {rest > 0 && `, ${rest} rest`}
           </span>
         </div>
         <div className="cal-grid cal-wd" aria-hidden="true">
@@ -156,7 +193,9 @@ export const CalendarPage = ({ date, days, load, openDay }: Props) => {
           ))}
           {keys.map((k, i) => {
             const future = k > today;
-            const st = future ? 'future' : dayStatus(days[k], paused(k));
+            const st = future
+              ? 'future'
+              : chosenStatus(days[k], chosen, paused(k));
             return (
               <button
                 type="button"
@@ -186,12 +225,16 @@ export const CalendarPage = ({ date, days, load, openDay }: Props) => {
             Partly
           </span>
           <span>
-            <span className="dot tiny paused" />
-            Paused
+            <span className="dot tiny rest" />
+            Rest
           </span>
           <span>
             <span className="dot tiny empty" />
             Nothing
+          </span>
+          <span>
+            <span className="dot tiny paused" />
+            Paused
           </span>
         </div>
       </div>
@@ -211,9 +254,9 @@ export const CalendarPage = ({ date, days, load, openDay }: Props) => {
           </div>
         ))}
       </div>
-      <button type="button" className="link" onClick={() => openDay(sel)}>
+      <Link className="link" href={logPath(sel)}>
         Edit this day
-      </button>
+      </Link>
     </main>
   );
 };

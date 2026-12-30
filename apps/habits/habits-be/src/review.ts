@@ -41,6 +41,8 @@ type Summary = {
   logged: number;
   green: number;
   orange: number;
+  /** Days with only a rest entry. */
+  rest: number;
   bestGreenRun: number;
   gymSessions: number;
   gymMinutes: number;
@@ -67,6 +69,7 @@ const summarise = (
     logged: 0,
     green: 0,
     orange: 0,
+    rest: 0,
     bestGreenRun: 0,
     gymSessions: 0,
     gymMinutes: 0,
@@ -90,6 +93,7 @@ const summarise = (
     if (!d || status === 'empty') continue;
     s.logged++;
     if (status === 'full') s.green++;
+    else if (status === 'rest') s.rest++;
     else s.orange++;
     if (d.gym.minutes > 0 || d.gym.groups.length > 0) s.gymSessions++;
     s.gymMinutes += d.gym.minutes;
@@ -146,7 +150,7 @@ const reviewEmail = (
   siteUrl: string,
 ) => {
   const lines = [
-    `${s.logged} of ${s.days} days logged: ${s.green} green, ${s.orange} orange.`,
+    `${s.logged} of ${s.days} days logged: ${s.green} green, ${s.orange} yellow, ${s.rest} rest.`,
     `Longest green run: ${s.bestGreenRun} ${s.bestGreenRun === 1 ? 'day' : 'days'}.`,
     '',
     `Gym: ${s.gymSessions} sessions, ${hours(s.gymMinutes)}${s.topGroups.length ? ` (most: ${s.topGroups.join(', ')})` : ''}.`,
@@ -161,7 +165,7 @@ const reviewEmail = (
   lines.push(
     `Creatine on ${s.creatineDays} days. Minoxidil twice on ${s.minoxidilBoth} days. Flossed twice on ${s.flossBoth} days.`,
     '',
-    `Your calendar: ${siteUrl}/?date=${to}`,
+    `Your calendar: ${siteUrl}/calendar/${to.slice(0, 7)}`,
     '',
     'You get this email because the review is on in your settings (Feed → My page).',
   );
