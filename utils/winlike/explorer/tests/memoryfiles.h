@@ -55,7 +55,11 @@ public:
     Task *look(const QUrl &url, QWidget *owner) override;
     Task *list(const QUrl &folder, bool hidden, QObject *owner) override;
     Watch *watch(const QUrl &folder, QWidget *owner) override;
-    void describe(FileInfo &file) const override;
+    bool describe(FileInfo &file) const override; // false for the names in `contents`
+    Task *readDetails(const QList<FileInfo> &files, QObject *owner) const override;
+    QHash<QString, QString> contents; // the type that a file itself has, by its name
+    int detailsDelay = 0; // ms, before readDetails() answers
+    mutable QList<QStringList> read; // the names of each call
     QString typeFromName(const FileInfo &file) const override { return file.name.section(u'.', -1).toUpper() + QStringLiteral(" File"); }
     bool isRemote(const QUrl &url) const override;
     bool canSearchIn(const FileInfo &) const override { return true; }

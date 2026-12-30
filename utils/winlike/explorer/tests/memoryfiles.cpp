@@ -1,7 +1,9 @@
 #include "memoryfiles.h"
 #include <QAction>
 #include <QDropEvent>
+#include <QElapsedTimer>
 #include <QMimeData>
+#include <QPixmap>
 #include <QThread>
 #include <QTimer>
 #include <QWidget>
@@ -374,16 +376,37 @@ Watch *MemoryFiles::watch(const QUrl &folder, QWidget *owner)
     m_watches.append(w);
     return w;
 }
-void MemoryFiles::describe(FileInfo &file) const
+bool MemoryFiles::describe(FileInfo &file) const
 {
     ++const_cast<MemoryFiles *>(this)->described;
-    disk("describe");
     file.type = file.folder ? QStringLiteral("File folder") : file.name.section(u'.', -1).toUpper() + QStringLiteral(" File");
     file.owner = QStringLiteral("Ann");
     file.group = QStringLiteral("staff");
     file.permissions = file.folder ? QStringLiteral("drwxr-xr-x") : QStringLiteral("-rw-r--r--");
     file.linkTo = file.link ? toText(file.target) : QString();
     file.attributes = file.hidden ? QStringLiteral("H") : QString();
+    return !contents.contains(file.name);
+}
+Task *MemoryFiles::readDetails(const QList<FileInfo> &files, QObject *owner) const
+{
+    QStringList names;
+    QList<FileInfo> all = files;
+    for (FileInfo &f : all) {
+        names << f.name;
+        f.type = contents.value(f.name, f.type);
+        QPixmap red(16, 16);
+        red.fill(Qt::red);
+        f.icon = red;
+    }
+    read << names;
+    QElapsedTimer since;
+    since.start();
+    return const_cast<MemoryFiles *>(this)->start(owner, true, [all, since, wait = detailsDelay](Task *t) {
+        if (since.elapsed() < wait)
+            return false;
+        Q_EMIT t->found(all);
+        return true;
+    });
 }
 bool MemoryFiles::isRemote(const QUrl &url) const { return !url.host().isEmpty(); }
 Task *MemoryFiles::searchText(const TextQuery &q, QObject *owner)

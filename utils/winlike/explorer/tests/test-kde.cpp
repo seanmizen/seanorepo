@@ -195,7 +195,12 @@ private Q_SLOTS:
                 return QStringLiteral("no answer");
             FileInfo i = look[0][0].value<QList<FileInfo>>().first();
             const QString fast = m_files->typeFromName(i);
-            m_files->describe(i);
+            if (!m_files->describe(i)) {
+                QSignalSpy read(m_files->readDetails({i}, &owner), &Task::found);
+                if (!read.wait())
+                    return QStringLiteral("no details");
+                i = read[0][0].value<QList<FileInfo>>().first();
+            }
             return fast + QLatin1Char('|') + i.type + QLatin1Char('|') + i.attributes;
         };
         const QString png = QMimeDatabase().mimeTypeForName("image/png").comment(), zip = QMimeDatabase().mimeTypeForName("application/x-compressed-tar").comment();

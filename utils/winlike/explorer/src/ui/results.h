@@ -1,5 +1,6 @@
 // What a search found in the text of files: the model and the pane.
 #pragma once
+#include "details.h"
 #include "files.h"
 #include "palette.h"
 #include <QAbstractItemModel>
@@ -50,6 +51,7 @@ private:
     void count(Node *from, int more);
     void take(Node *n); // and each folder that is empty then
     const Files *m_source;
+    Details m_details; // the icons that only the files know
     QUrl m_top;
     std::unique_ptr<Node> m_root;
     QHash<QUrl, Node *> m_folderOf, m_fileOf;

@@ -607,6 +607,137 @@ private Q_SLOTS:
         QVERIFY2(m.described < 200, qPrintable(QString::number(m.described))); // only what shows
     }
 
+    // Only the file tells the type. The row shows a plain one until the answer comes.
+    void typesComeLater()
+    {
+        MemoryFiles m;
+        m.contents = {{"a", "Picture"}, {"b", "Music"}, {"c", "Film"}};
+        m.detailsDelay = 50;
+        FileTable t(&m, false, nullptr);
+        FileList l(nullptr);
+        l.setModel(&t);
+        l.resize(800, 600);
+        const auto type = [&](int row) { return t.index(row, FileTable::Type).data().toString(); };
+        const FileInfo a = file("C:\\x\\a", 1), b = file("C:\\x\\b", 2), c = file("C:\\x\\c", 3), d = file("C:\\x\\d.txt", 4);
+        t.sort(FileTable::Name, Qt::AscendingOrder);
+        t.set({a, b, c, d});
+        QSignalSpy changed(&t, &QAbstractItemModel::dataChanged);
+        l.show();
+        const QString plain = type(0);
+        QVERIFY(plain != "Picture" && type(1) != "Music" && type(2) != "Film");
+        QCOMPARE(type(3), QString("TXT File"));
+        QTRY_COMPARE(type(0), QString("Picture"));
+        QCOMPARE(type(1), QString("Music"));
+        QCOMPARE(type(2), QString("Film"));
+        QVERIFY(!t.at(0).icon.isNull());
+        QCOMPARE(m.read, QList<QStringList>({{"a", "b", "c"}})); // one question for all, and none for d.txt
+        QCOMPARE(changed.size(), 1);
+
+        // A file that changes keeps its old type until the new answer comes.
+        m.contents["a"] = "Book";
+        FileInfo now = a;
+        now.size = 100;
+        t.change({{a.url, now}});
+        QCOMPARE(type(0), QString("Picture"));
+        QTRY_COMPARE(m.read.size(), 2);
+        // It changes again, and the answer to the old question is wrong now.
+        m.contents["a"] = "Letter";
+        now.size = 200;
+        t.change({{a.url, now}});
+        QTest::qWait(1);
+        QStringList seen;
+        QTRY_VERIFY((seen << type(0)).last() == "Letter");
+        QVERIFY(!seen.contains("Book"));
+
+        // Rows go while the question is open, one of them and then all.
+        now = b;
+        now.size = 5;
+        t.change({{b.url, now}, {c.url, c}});
+        type(1);
+        type(2);
+        const qsizetype asked = m.read.size();
+        QTRY_COMPARE(m.read.size(), asked + 1);
+        t.remove({b.url});
+        QTest::qWait(100);
+        QCOMPARE(t.rowCount(), 3);
+        QCOMPARE(type(1), QString("Film"));
+        t.change({{c.url, c}});
+        type(1);
+        QTRY_COMPARE(m.read.size(), asked + 2);
+        changed.clear();
+        t.clear();
+        QTest::qWait(100);
+        QCOMPARE(changed.size(), 0);
+    }
+    void typesOnlyForWhatShows()
+    {
+        MemoryFiles m;
+        QList<FileInfo> files;
+        for (int i = 0; i < 5000; ++i) {
+            const QString name = QStringLiteral("n%1").arg(i);
+            files << file("C:\\x\\" + name, 1);
+            m.contents[name] = "Picture";
+        }
+        FileTable t(&m, false, nullptr);
+        FileList l(nullptr);
+        l.setModel(&t);
+        l.resize(800, 600);
+        l.show();
+        t.set(files);
+        for (int c : {FileTable::Type, FileTable::Owner, FileTable::Attributes, FileTable::LinkTarget, FileTable::Name})
+            l.sortByColumn(c, Qt::AscendingOrder);
+        l.grab();
+        QTRY_COMPARE(t.index(0, FileTable::Type).data().toString(), QString("Picture"));
+        QTest::qWait(50);
+        qsizetype all = 0;
+        for (const QStringList &names : m.read)
+            all += names.size();
+        QVERIFY2(all < 200, qPrintable(QString::number(all)));
+    }
+    // The answer does not write into the box with the new name.
+    void typeComesDuringARename()
+    {
+        MemoryFiles m;
+        m.contents = {{"a", "Picture"}};
+        m.detailsDelay = 200;
+        FileTable t(&m, false, nullptr);
+        FileList l(nullptr);
+        l.setModel(&t);
+        l.resize(800, 600);
+        l.show();
+        t.set({file("C:\\x\\a", 1)});
+        l.setCurrentIndex(t.index(0, 0));
+        l.edit(t.index(0, 0));
+        QLineEdit *edit = nullptr;
+        QTRY_VERIFY((edit = l.viewport()->findChild<QLineEdit *>()));
+        edit->setText("half a na");
+        QVERIFY(t.index(0, FileTable::Type).data().toString() != "Picture");
+        QTRY_COMPARE(t.index(0, FileTable::Type).data().toString(), QString("Picture"));
+        QCOMPARE(edit->text(), QString("half a na"));
+    }
+    void iconsOfTextResultsComeLater()
+    {
+        MemoryFiles m;
+        m.contents = {{"a", "Script"}};
+        TextResults r(&m, nullptr);
+        const FileInfo a = file("C:\\x\\a", 1);
+        r.clear(MemoryFiles::u("C:\\x"));
+        r.add({{a, 1, "one", {}}});
+        QSignalSpy changed(&r, &QAbstractItemModel::dataChanged);
+        const QModelIndex i = r.find(a.url);
+        i.data(Qt::DecorationRole);
+        QTRY_VERIFY(!i.data(Qt::DecorationRole).value<QIcon>().isNull());
+        QCOMPARE(m.read.size(), 1);
+        QCOMPARE(changed.size(), 1);
+        // The search ends before the answer.
+        r.clear(MemoryFiles::u("C:\\x"));
+        r.add({{a, 1, "one", {}}});
+        r.find(a.url).data(Qt::DecorationRole);
+        r.clear();
+        QTest::qWait(50);
+        QCOMPARE(r.files(), 0);
+    }
+
     void foldersAreCompact()
     {
         Pane p(&m);

@@ -588,8 +588,10 @@ What makes the difference:
 - KDE needs 0.5 s to 0.7 s to list the 40,000 files. We cannot make that faster.
 - The table sorts itself, with one ready key for each name. New files show
   together, at most each 100 ms.
-- The end of the name gives the type, as in Windows. KDE reads a file only if its
-  name does not say, and only when its row shows.
+- The end of the name gives the type, as in Windows. Only if the name does not say,
+  or for a link, a thread reads the file, and only when its row shows. The row has a
+  plain icon until then. A file that changes keeps its old icon until the new one comes.
+- To open a file, a thread looks at it first. Thus a slow disk does not stop the window.
 - Dates stay in UTC until a row shows. The change to local time took about 0.012 ms
   for each file, also for each file that a search of names only passes.
 - `ripgrep` was not the slow part: 640 ms of processor time. It has the lowest
