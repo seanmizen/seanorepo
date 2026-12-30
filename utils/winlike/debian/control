@@ -52,6 +52,7 @@ Recommends: plasma-systemmonitor, sexplorer
 Description: more entries in the right-click menu of the KDE taskbar
  The menu keeps all entries of KDE. One new section has System Monitor, Show
  Desktop, and the link to the Recycle Bin on the desktop.
+ The taskbar touches the edges of the screen until the user changes that.
 
 Package: winlike-icons
 Architecture: all

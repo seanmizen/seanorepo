@@ -27,6 +27,9 @@ set_target_properties(taskbarmenu PROPERTIES PREFIX "" OUTPUT_NAME winlike.taskb
 get_target_property(QMAKE Qt6::qmake IMPORTED_LOCATION)
 execute_process(COMMAND ${QMAKE} -query QT_INSTALL_PLUGINS OUTPUT_VARIABLE PLUGINS OUTPUT_STRIP_TRAILING_WHITESPACE)
 install(TARGETS taskbarmenu DESTINATION ${PLUGINS}/${DIR})
+# Plasma finds this only in the folder of its shell. The same folder in the home of a
+# user hides the shell, and then no taskbar starts.
+install(FILES edges.js DESTINATION share/plasma/shells/org.kde.plasma.desktop/contents/updates RENAME winlike-edges.js)
 
 enable_testing()
 # A menu in place of the one of KDE, so that the test knows its entries.
