@@ -660,15 +660,22 @@ character.
 
 ## Icons
 
-`icons/list.toml` has one line for each icon name, and it is the one place for all of
-them. A line names a picture of ours in `icons/pictures/`, the icon of KDE (`kde`), or
-the logo of the program itself (`app`). `icons/make-theme.py` makes the icon theme
-`winlike` from the list. Thus the Explorer, the desktop, Dolphin and the file dialogs
-show the same pictures.
+There are three icon sets: `kde`, `winlike` and `windows`. `winlike-icons use NAME`
+changes to one. `icons/README.md` tells how to add a set, and this section is about ours.
 
-- To change an icon, change its line or its file. Then run `setup.sh`.
-- A name that is not in the list has the icon of Breeze.
-- The theme Breeze brings all icons of KDE back.
+`icons/sets/winlike/list.toml` has one line for each icon name, and it is the one place for
+all of them. A line names a picture of ours in `pictures/`, the icon of KDE (`kde`), or
+the logo of the program itself (`app`). Thus the Explorer, the desktop, Dolphin and the
+file dialogs show the same pictures.
+
+- To change an icon, change its line or its file. Then run `winlike-icons build`.
+- A name that is not in the list has the icon of the parent, here Breeze.
+- The Explorer asks the theme for its symbols too: Quick access (`favorites`), This PC
+  (`computer`), Network (`network-workgroup`), the search results
+  (`folder-saved-search`), the pin (`window-pin`), Properties (`document-properties`) and the two view buttons
+  (`view-list-details`, `view-list-icons`). It draws a symbol only if the theme has none.
+- The Explorer always draws the arrows of the address row and the signs of a drag. Their
+  points are measured on Windows, and they are the same in each set.
 - All pictures are our own drawings, in the style of the yellow folder. None is a copy
   of a picture of Microsoft, and no picture has the logo of Windows.
 - A picture with `-16` in its name is for 16 px, and is on whole pixels. The other
@@ -679,7 +686,7 @@ show the same pictures.
   text. KDE puts the colour of the scheme in them. All other commands are in colour.
 - KDE looks for a similar name in our theme before it asks the parent theme. So
   "folder-new" would give a plain folder, and the speaker of the taskbar would give a
-  page of music. The theme has a link to Breeze for each such name.
+  page of music. The theme has a link to the parent for each such name.
 
 ## Thumbnails
 

@@ -1,5 +1,7 @@
-// The small symbols of the address row. We draw them. They are not copies of
-// Microsoft files. Each function takes the centre of the symbol.
+// The small symbols of the window. The icon theme gives those with a picture:
+// places, commands, the pin, the results, the view buttons. If it has none, we
+// draw it. We always draw the lines of the address row and the signs of a drag,
+// because their points are measured on Windows. None is a copy of a Microsoft file.
 #pragma once
 #include <QColor>
 #include <QPointF>

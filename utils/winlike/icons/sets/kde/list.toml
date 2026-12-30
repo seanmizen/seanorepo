@@ -1,0 +1,4 @@
+# The icons of KDE, with no change. It has only an installed theme, thus nothing to build.
+[set]
+title = "KDE, the Breeze icons"
+theme = "breeze"

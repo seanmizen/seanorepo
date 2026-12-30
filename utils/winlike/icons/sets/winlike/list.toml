@@ -1,4 +1,4 @@
-# The icons of winlike: one line for each name, and one place for all of them.
+# Our own icons: one line for each name.
 #
 #   name = "picture"            pictures/picture.svg, and picture-16.svg for 16 px
 #   name = ["large", "small"]   a different picture for 16 px
@@ -6,10 +6,13 @@
 #   name = "app"                the program has its own icon, and it stays
 #
 # A name with * is for each name of Breeze that it fits. A longer name wins over a
-# shorter one. A name that is not here has the icon of Breeze.
+# shorter one. A name that is not here has the icon of the parent.
 #
-# To change an icon: change its line, or its file in pictures/. Then run setup.sh.
-# To have the icons of KDE again: System Settings, Icons, Breeze.
+# To change an icon: change its line, or its file in pictures/. Then: winlike-icons build
+[set]
+title = "winlike, our own icons"
+theme = "winlike"
+parent = "kde"
 
 [places]
 folder = "folder"
@@ -44,9 +47,13 @@ desktop = "desktop"
 user-desktop = "desktop"
 user-home = "home"
 user-trash = "bin"
+favorites = "favourites"
+folder-saved-search = "results"
+network-workgroup = "network"
 user-trash-full = "bin-full"
 
 [devices]
+computer = "computer"
 drive = "disk"
 "drive-*" = "disk"
 drive-harddisk-root = "system-disk"
@@ -185,6 +192,7 @@ configure = "settings"
 document-new = "new-file"
 document-open = "open-file"
 document-print = "print"
+document-properties = "properties"
 edit-copy = "copy"
 edit-copy-path = "copy-path"
 edit-cut = "cut"
@@ -199,6 +207,9 @@ edit-undo = "undo"
 go-home = "home"
 help-about = "info"
 help-contents = "question"
+view-list-details = "view-details"
+view-list-icons = "view-large"
+window-pin = "pin"
 # Lines, in the colour of the text
 go-down = "arrow-down"
 go-next = "arrow-right"

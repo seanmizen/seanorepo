@@ -89,12 +89,19 @@ void Glyphs::magnifier(QPainter &p, QPointF c, const QColor &col)
     stroke(p, col, 1.8, path);
     stroke(p, col, 1.74, lines({{-0.4, 0.4}, {-4.8, 4.8}}, c));
 }
+// The picture of the icon set. False: the set does not have it, so we draw ours.
+static bool themed(QPainter &p, const QRect &r, const QString &name)
+{
+    const QIcon icon = QIcon::fromTheme(name);
+    if (icon.isNull())
+        return false;
+    icon.paint(&p, r);
+    return true;
+}
 void Glyphs::folder(QPainter &p, const QRect &r)
 {
-    if (const QIcon icon = QIcon::fromTheme(QStringLiteral("folder")); !icon.isNull()) {
-        icon.paint(&p, r);
+    if (themed(p, r, QStringLiteral("folder")))
         return;
-    }
     p.save(); // a system without icon themes
     p.translate(r.topLeft());
     p.scale(r.width() / 16.0, r.height() / 16.0);
@@ -106,6 +113,9 @@ void Glyphs::folder(QPainter &p, const QRect &r)
 
 void Glyphs::place(QPainter &p, const QRect &r, int which)
 {
+    static const QString Names[] = {QStringLiteral("favorites"), QStringLiteral("computer"), QStringLiteral("network-workgroup")};
+    if (themed(p, r, Names[which]))
+        return;
     const QPoint o = r.topLeft();
     const QColor blue(0x2e87cf), sky(0x7cc4f4), grey(0x9aa4ad);
     p.save();
@@ -126,17 +136,6 @@ void Glyphs::place(QPainter &p, const QRect &r, int which)
 }
 void Glyphs::command(QPainter &p, const QRect &r, const QString &id, const QColor &col)
 {
-    const QPoint o = r.topLeft();
-    if (id == QLatin1String("properties")) { // a page with a red tick
-        p.fillRect(QRect(o + QPoint(2, 1), QSize(12, 14)), QColor(0x8f9296));
-        p.fillRect(QRect(o + QPoint(3, 2), QSize(10, 12)), QColor(0xf8f9fa));
-        p.save();
-        p.setRenderHint(QPainter::Antialiasing);
-        p.setPen(QPen(QColor(0xe8590c), 1.8));
-        p.drawPolyline(QList<QPointF>{o + QPointF(5, 8), o + QPointF(7.2, 10.5), o + QPointF(11, 5)});
-        p.restore();
-        return;
-    }
     if (id == QLatin1String("newFolder")) {
         folder(p, r);
         return;
@@ -146,10 +145,19 @@ void Glyphs::command(QPainter &p, const QRect &r, const QString &id, const QColo
         {QStringLiteral("undo"), QStringLiteral("edit-undo")}, {QStringLiteral("copy"), QStringLiteral("edit-copy")},
         {QStringLiteral("cut"), QStringLiteral("edit-cut")}, {QStringLiteral("paste"), QStringLiteral("edit-paste")},
         {QStringLiteral("delete"), QStringLiteral("edit-delete")}, {QStringLiteral("rename"), QStringLiteral("edit-rename")},
-        {QStringLiteral("refresh"), QStringLiteral("view-refresh")}, {QStringLiteral("open"), QStringLiteral("document-open")}};
-    const QIcon icon = QIcon::fromTheme(theme.value(id));
-    if (!icon.isNull()) {
-        icon.paint(&p, r);
+        {QStringLiteral("refresh"), QStringLiteral("view-refresh")}, {QStringLiteral("open"), QStringLiteral("document-open")},
+        {QStringLiteral("properties"), QStringLiteral("document-properties")}};
+    if (themed(p, r, theme.value(id)))
+        return;
+    if (id == QLatin1String("properties")) { // a page with a red tick
+        const QPoint o = r.topLeft();
+        p.fillRect(QRect(o + QPoint(2, 1), QSize(12, 14)), QColor(0x8f9296));
+        p.fillRect(QRect(o + QPoint(3, 2), QSize(10, 12)), QColor(0xf8f9fa));
+        p.save();
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(QPen(QColor(0xe8590c), 1.8));
+        p.drawPolyline(QList<QPointF>{o + QPointF(5, 8), o + QPointF(7.2, 10.5), o + QPointF(11, 5)});
+        p.restore();
         return;
     }
     p.setPen(col); // no symbol yet: the first letter
@@ -158,6 +166,8 @@ void Glyphs::command(QPainter &p, const QRect &r, const QString &id, const QColo
 
 void Glyphs::pin(QPainter &p, QPoint at)
 {
+    if (themed(p, QRect(at - QPoint(2, 3), QSize(16, 16)), QStringLiteral("window-pin")))
+        return;
     p.save();
     p.setRenderHint(QPainter::Antialiasing);
     p.translate(at);
@@ -169,6 +179,8 @@ void Glyphs::pin(QPainter &p, QPoint at)
 }
 void Glyphs::results(QPainter &p, const QRect &r)
 {
+    if (themed(p, r, QStringLiteral("folder-saved-search")))
+        return;
     const QColor edge(0x7ed3fc), low(0x39a0e7), fill(0x7dd5ff), light(0xb7e6f9);
     p.save();
     p.translate(r.topLeft());
@@ -215,6 +227,8 @@ void Glyphs::forbidden(QPainter &p)
 }
 void Glyphs::details(QPainter &p, QPoint at)
 {
+    if (themed(p, QRect(at - QPoint(0, 1), QSize(16, 16)), QStringLiteral("view-list-details")))
+        return;
     const uint dots[] = {0x5f8a7a, 0x6da5fe, 0xd32f2f};
     for (int i = 0; i < 3; ++i) {
         const QPoint o = at + QPoint(0, 4 * i);
@@ -227,6 +241,8 @@ void Glyphs::details(QPainter &p, QPoint at)
 }
 void Glyphs::largeIcons(QPainter &p, QPoint at)
 {
+    if (themed(p, QRect(at - QPoint(1, 2), QSize(16, 16)), QStringLiteral("view-list-icons")))
+        return;
     p.fillRect(QRect(at, QSize(14, 11)), QColor(0xa5a5a5));
     p.fillRect(QRect(at + QPoint(1, 1), QSize(12, 9)), Qt::white);
     // Our own small picture: the sky, a hill and the water.

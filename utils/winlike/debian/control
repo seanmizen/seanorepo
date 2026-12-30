@@ -9,6 +9,7 @@ Build-Depends:
  cmake,
  debhelper-compat (= 13),
  extra-cmake-modules,
+ libkf6iconthemes-dev (>= 6.13),
  libkf6kio-dev (>= 6.13),
  libkf6solid-dev (>= 6.13),
  libkf6windowsystem-dev (>= 6.13),
@@ -21,7 +22,11 @@ Build-Depends:
  kde-style-breeze <!nocheck>,
  kio-extras <!nocheck>,
  kio6 <!nocheck>,
+ libkf6config-bin <!nocheck>,
  libqt6svg6 <!nocheck>,
+ python3-fonttools <!nocheck>,
+ python3-pefile <!nocheck>,
+ python3-pil <!nocheck>,
  ripgrep <!nocheck>
 
 Package: sexplorer
@@ -50,10 +55,13 @@ Description: more entries in the right-click menu of the KDE taskbar
 
 Package: winlike-icons
 Architecture: all
-Depends: breeze-icon-theme, ${misc:Depends}
+Depends: breeze-icon-theme, python3 (>= 3.11), ${misc:Depends}
+Recommends: dbus-bin, libkf6config-bin
+Suggests: python3-fonttools, python3-pefile, python3-pil
 Description: icon theme in the style of Windows 10
  Folders, files, disks, drives and commands for file managers, the desktop
- and file dialogs. Breeze gives all other icons.
+ and file dialogs. Breeze gives all other icons. The command winlike-icons
+ changes between this theme, the icons of KDE and other sets.
 
 Package: winlike-decoration
 Architecture: all
