@@ -69,3 +69,10 @@ Architecture: all
 Depends: kwin-common, ${misc:Depends}
 Description: title bars for KWin as in Windows 10
  Two themes, one dark and one light, for the theme engine Aurorae.
+
+Package: winlike-pointers
+Architecture: all
+Depends: breeze-cursor-theme, ${misc:Depends}
+Description: pointer theme with the usual arrow for a drag, as in Windows 10
+ Breeze gives all other pointers. Without this theme, the pointer of a drag has
+ a green plus or is a closed hand.

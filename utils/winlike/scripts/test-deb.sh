@@ -14,7 +14,7 @@ export DEBIAN_FRONTEND=noninteractive
 fail() { echo "FAIL: $*" >&2; exit 1; }
 ok() { echo "ok: $*"; }
 install() { apt-get install -y -q --no-install-recommends "$@" > /tmp/apt.log 2>&1 || { tail -30 /tmp/apt.log; fail "apt-get install $*"; }; }
-names=(sexplorer winlike-style winlike-taskbar winlike-decoration winlike-icons)
+names=(sexplorer winlike-style winlike-taskbar winlike-decoration winlike-icons winlike-pointers)
 
 (cd "$DIR" && sha256sum --quiet -c SHA256SUMS) || fail "checksums"
 ok "checksums"
@@ -37,11 +37,11 @@ mkdir -p /usr/share/applications
 echo stray > /usr/share/applications/winlike-explorer.desktop
 
 apt-get update -q > /dev/null
-install "$old/sexplorer.deb" "$old/winlike-style.deb" "$old/winlike-taskbar.deb" "$old/winlike-decoration.deb" "$old/winlike-icons.deb"
+install "$old/sexplorer.deb" "$old/winlike-style.deb" "$old/winlike-taskbar.deb" "$old/winlike-decoration.deb" "$old/winlike-icons.deb" "$old/winlike-pointers.deb"
 cmp -s /usr/bin/sexplorer <(echo stray) && fail "the package did not replace the file of cmake --install"
 ok "install over the files of cmake --install"
 
-install "$DIR"/sexplorer_*.deb "$DIR"/winlike-style_*.deb "$DIR"/winlike-taskbar_*.deb "$DIR"/winlike-decoration_*.deb "$DIR"/winlike-icons_*.deb
+install "$DIR"/sexplorer_*.deb "$DIR"/winlike-style_*.deb "$DIR"/winlike-taskbar_*.deb "$DIR"/winlike-decoration_*.deb "$DIR"/winlike-icons_*.deb "$DIR"/winlike-pointers_*.deb
 for n in "${names[@]}"; do
     [ "$(dpkg-query -W -f '${Version}' "$n")" = "$(dpkg-deb -f "$DIR/$n"_*.deb Version)" ] || fail "$n has the wrong version"
     [ ! -e "/usr/share/$n/only-in-old" ] || fail "the upgrade left a file of $n"
@@ -62,6 +62,14 @@ case "$sets" in
     *kreadconfig6*) ok "winlike-icons tells that kreadconfig6 is missing" ;;
     *) fail "winlike-icons list: $sets" ;;
 esac
+# KWin reads the SVG files, and X11 programs read the others.
+pointers=/usr/share/icons/winlike-pointers
+[ -z "$(find "$pointers" -xtype l)" ] || fail "winlike-pointers has a link to nothing"
+for name in copy move alias; do
+    cmp -s "$pointers/cursors/$name" /usr/share/icons/breeze_cursors/cursors/default || fail "winlike-pointers: $name is not the arrow"
+    [ -f "$pointers/cursors_scalable/$name/default.svg" ] || fail "winlike-pointers: $name is not the arrow for KWin"
+done
+ok "links of winlike-pointers"
 
 HOME="$(mktemp -d)" bash "$HERE/rename-explorer.sh"
 [ ! -e /usr/bin/winlike-explorer ] || fail "rename-explorer.sh left the old program"
