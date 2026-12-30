@@ -37,7 +37,7 @@ struct FileInfo {
     QDateTime deleted; // and when it went
     bool ejects = false; // Files::eject() can take it out
     quint64 total = 0, free = 0;            // the space of a disk. Total 0: this is no disk, or nobody knows yet
-    // Empty until Files::describe() fills them, because that can read the file.
+    // Empty until Files::describe() fills them, because that costs time for each file.
     QString type; // "PNG image"
     QIcon icon;
     QString attributes; // the letters of Windows: R read-only, H hidden, D folder, L link

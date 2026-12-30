@@ -36,25 +36,75 @@ QString dateText(const QDateTime &t) { return QLocale().toString(t.toLocalTime()
 struct FileTable::Row {
     FileInfo file;
     QCollatorSortKey name;
+    bool changed = false; // the type and the icon are of the file before
     int came; // the last thing that decides the order
     qint64 number = 0; // of a date or a size
     std::optional<QCollatorSortKey> text = {}; // of all other columns
     int at = 0; // for reorder()
+    enum { No, ByName, Asked, Full } described = No; // ByName: the file itself knows more
 };
 
 FileTable::FileTable(const Files *files, bool isSearch, QObject *parent)
     : QAbstractTableModel(parent)
     , m_source(files)
     , m_isSearch(isSearch)
+    , m_details(files, this)
 {
+    connect(&m_details, &Details::found, this, &FileTable::use);
 }
 FileTable::~FileTable() = default;
 const FileInfo &FileTable::at(int row) const { return m_shown.at(row)->file; }
 const FileInfo &FileTable::described(const Row &row) const
 {
-    if (row.file.type.isEmpty())
-        m_source->describe(const_cast<Row &>(row).file);
+    if (row.described == Row::No) {
+        Row &r = const_cast<Row &>(row);
+        const QString type = r.file.type;
+        const QIcon icon = r.file.icon;
+        const bool full = !type.isEmpty() && !r.changed; // a place has all from the start
+        r.described = full || m_source->describe(r.file) ? Row::Full : Row::ByName;
+        if (r.described == Row::ByName && r.changed) { // the old ones, until the new ones come
+            r.file.type = type;
+            r.file.icon = icon;
+        }
+    }
     return row.file;
+}
+const FileInfo &FileTable::read(const Row &row) const
+{
+    described(row);
+    if (row.described == Row::ByName) {
+        auto *self = const_cast<FileTable *>(this);
+        Row &r = const_cast<Row &>(row);
+        r.described = Row::Asked;
+        self->m_reading.insert(r.file.url, &r);
+        self->m_details.want(r.file);
+    }
+    return row.file;
+}
+void FileTable::forgetRead(Row *row)
+{
+    if (m_reading.remove(row->file.url, row) && !m_reading.contains(row->file.url))
+        m_details.forget(row->file.url);
+}
+void FileTable::use(const QList<FileInfo> &files)
+{
+    int first = rowCount(), last = -1;
+    for (const FileInfo &f : files) {
+        const QList<Row *> rows = m_reading.values(f.url);
+        m_reading.remove(f.url);
+        for (Row *r : rows) {
+            r->file.type = f.type;
+            r->file.icon = f.icon;
+            r->described = Row::Full;
+            if (const int row = int(m_shown.indexOf(r)); row >= 0) {
+                first = qMin(first, row);
+                last = qMax(last, row);
+            }
+        }
+    }
+    // More than one column, because a change of one cell writes into an open editor.
+    if (last >= 0)
+        Q_EMIT dataChanged(index(first, 0), index(last, ColumnCount - 1));
 }
 QVariant FileTable::data(const QModelIndex &i, int role) const
 {
@@ -62,7 +112,7 @@ QVariant FileTable::data(const QModelIndex &i, int role) const
     if (role == FileRole)
         return QVariant::fromValue(r.file);
     if (role == Qt::DecorationRole && i.column() == Name)
-        return described(r).icon;
+        return read(r).icon;
     return role == Qt::DisplayRole ? text(r, i.column()) : QVariant();
 }
 QString FileTable::text(const Row &r, int column) const
@@ -74,7 +124,7 @@ QString FileTable::text(const Row &r, int column) const
     case Type:
         if (!f.note.isEmpty())
             return QStringLiteral("%1 (%2)").arg(f.type, f.note.toLower()); // "Local Disk (not mounted)"
-        return f.folder && !f.place ? QStringLiteral("File folder") : described(r).type;
+        return f.folder && !f.place ? QStringLiteral("File folder") : read(r).type;
     // Windows shows whole kilobytes, rounded up, and no size for a folder.
     case Size: return f.folder ? QString() : QStringLiteral("%L1 KB").arg((f.size + 1023) / 1024);
     case Folder: {
@@ -266,6 +316,8 @@ QStringList FileTable::names()
 void FileTable::clear()
 {
     m_new.clear();
+    m_reading.clear();
+    m_details.clear();
     m_timer.stop();
     m_since.invalidate();
     if (m_all.empty())
@@ -322,7 +374,7 @@ void FileTable::flush()
     const QList<FileInfo> files = std::exchange(m_new, {});
     QList<Row *> rows;
     for (const FileInfo &f : files) {
-        m_all.push_back(std::make_unique<Row>(Row{f, Location::nameKey(f.name), m_next++}));
+        m_all.push_back(std::make_unique<Row>(Row{.file = f, .name = Location::nameKey(f.name), .came = m_next++}));
         makeKey(*m_all.back());
         if (m_hidden || !f.hidden)
             rows.append(m_all.back().get());
@@ -343,6 +395,9 @@ void FileTable::remove(const QList<QUrl> &urls)
     if (rows.isEmpty())
         return;
     hide(rows);
+    for (const auto &r : m_all)
+        if (rows.contains(r.get()))
+            forgetRead(r.get());
     std::erase_if(m_all, [&](const auto &r) { return rows.contains(r.get()); });
 }
 void FileTable::change(const QList<std::pair<QUrl, FileInfo>> &files)
@@ -358,7 +413,15 @@ void FileTable::change(const QList<std::pair<QUrl, FileInfo>> &files)
         if (it == now.constEnd())
             continue;
         const bool was = m_hidden || !r->file.hidden, is = m_hidden || !it->hidden;
-        r->file = *it;
+        forgetRead(r.get());
+        FileInfo file = *it;
+        r->changed = file.type.isEmpty() && r->described != Row::No && file.name == r->file.name && file.folder == r->file.folder && file.link == r->file.link;
+        if (r->changed) {
+            file.type = r->file.type;
+            file.icon = r->file.icon;
+        }
+        r->file = file;
+        r->described = Row::No;
         r->name = Location::nameKey(r->file.name);
         makeKey(*r);
         if (was && !is)

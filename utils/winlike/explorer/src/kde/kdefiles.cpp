@@ -6,6 +6,7 @@
 #include "jobs.h"
 #include "links.h"
 #include "places.h"
+#include "reader.h"
 #include "thumbnails.h"
 #include <KFileItem>
 #include <KFileItemActions>
@@ -17,7 +18,6 @@
 #include <KIO/JobUiDelegateFactory>
 #include <KIO/ListJob>
 #include <KIO/MkdirJob>
-#include <KIO/OpenUrlJob>
 #include <KIO/Paste>
 #include <KIO/PasteJob>
 #include <KIO/StatJob>
@@ -162,22 +162,19 @@ struct Kind {
     QIcon icon;
 };
 }
-static QIcon iconOf(const QString &name)
+QIcon iconOf(const QString &name)
 {
     const QIcon i = QIcon::fromTheme(name);
     return i.isNull() ? QIcon::fromTheme(QStringLiteral("text-x-generic")) : i;
 }
 // As in Windows, the end of the name gives the type. One answer is enough for
 // each ending. The last two parts count, because of "tar.gz".
-static const Kind &kindOf(const FileInfo &file)
+static const Kind &kindOf(const QString &name)
 {
     static QHash<QString, Kind> known;
-    static const Kind unknown;
-    if (file.folder || file.link)
-        return unknown;
-    const qsizetype dot = file.name.lastIndexOf(QLatin1Char('.'));
-    const qsizetype before = dot > 0 ? file.name.lastIndexOf(QLatin1Char('.'), dot - 1) : -1;
-    const QString end = dot <= 0 ? file.name : file.name.mid(before > 0 ? before : dot);
+    const qsizetype dot = name.lastIndexOf(QLatin1Char('.'));
+    const qsizetype before = dot > 0 ? name.lastIndexOf(QLatin1Char('.'), dot - 1) : -1;
+    const QString end = dot <= 0 ? name : name.mid(before > 0 ? before : dot);
     if (const auto it = known.constFind(end); it != known.constEnd())
         return *it;
     if (known.size() > 5000) // names without an ending, in a very large folder
@@ -196,15 +193,13 @@ static QString nameOf(const KFileItem &item, uint field, QString (KFileItem::*re
         name = (item.*read)();
     return name;
 }
-QString KdeFiles::typeFromName(const FileInfo &file) const { return kindOf(file).type; }
-void KdeFiles::describe(FileInfo &file) const
+QString KdeFiles::typeFromName(const FileInfo &file) const { return file.folder || file.link ? QString() : kindOf(file.name).type; }
+bool KdeFiles::describe(FileInfo &file) const
 {
     const KFileItem item = itemOf(file);
-    const Kind kind = kindOf(file);
-    // KDE reads the file if the name does not say. A .desktop file has its own icon.
-    const bool named = !kind.type.isEmpty();
-    file.type = named ? kind.type : item.mimeComment();
-    file.icon = named && !file.name.endsWith(QLatin1String(".desktop")) ? kind.icon : iconOf(item.iconName());
+    const Kind kind = file.folder ? Kind{{}, iconOf(QStringLiteral("folder"))} : kindOf(file.name);
+    file.type = kind.type;
+    file.icon = kind.icon.isNull() ? iconOf(QStringLiteral("text-x-generic")) : kind.icon;
     static QHash<long long, QString> users, groups;
     file.owner = nameOf(item, KIO::UDSEntry::UDS_LOCAL_USER_ID, &KFileItem::user, users);
     file.group = nameOf(item, KIO::UDSEntry::UDS_LOCAL_GROUP_ID, &KFileItem::group, groups);
@@ -216,7 +211,10 @@ void KdeFiles::describe(FileInfo &file) const
     for (const auto &[has, letter] : {std::pair{!(item.permissions() & S_IWUSR), u'R'}, {file.hidden, u'H'}, {file.folder, u'D'}, {file.link, u'L'}})
         if (has)
             file.attributes += QChar(letter);
+    // A .desktop file has its own icon.
+    return !kind.type.isEmpty() && !file.link && !file.name.endsWith(QLatin1String(".desktop"));
 }
+Task *KdeFiles::readDetails(const QList<FileInfo> &files, QObject *owner) const { return new DetailsTask(files, owner); }
 
 namespace {
 class DiskTask : public Task
@@ -249,18 +247,7 @@ Task *KdeFiles::open(const FileInfo &file, QWidget *owner)
         return new DiskTask(m_disks, m_disks->mount(file.own.toString()), true, owner);
     if (const QString why = problemOf(file.url); !why.isEmpty())
         return new RefusedTask(why, owner);
-    // KDE and the programs would wait for a pipe, or read a device without an end.
-    const QString path = file.url.toLocalFile();
-    if (!path.isEmpty() && QFileInfo::exists(path) && !QFileInfo(path).isDir() && !Guard::isFile(path, std::numeric_limits<qint64>::max()))
-        return new RefusedTask(QStringLiteral("'%1' is not a normal file. It is a pipe, a socket or a device, so it cannot open.").arg(Location::shownName(file.url.fileName())), owner);
-    if (const QUrl place = placeInLink(file.url); !place.isEmpty())
-        return new PlaceTask(place, owner);
-    auto *job = file.own.isValid() ? new KIO::OpenUrlJob(itemOf(file).targetUrl(), itemOf(file).mimetype()) : new KIO::OpenUrlJob(file.url);
-    // The delegate asks which program to use. The task gives the errors.
-    job->setUiDelegate(KIO::createDefaultJobUiDelegate(KJobUiDelegate::Flags{}, owner->window()));
-    auto *task = new JobTask(job, JobTask::Change, owner);
-    startSoon(job);
-    return task;
+    return new OpenTask(file, owner);
 }
 Task *KdeFiles::openTerminal(const QUrl &folder, QWidget *owner)
 {
@@ -357,6 +344,17 @@ void KdeFiles::refreshTemplates()
         std::sort(all->begin(), all->end(), [](const FileInfo &a, const FileInfo &b) { return Location::compareNames(a.name, b.name) < 0; });
         m_templates = *all;
         Q_EMIT templatesChanged();
+        if (all->isEmpty())
+            return;
+        // The correct icons come later.
+        m_templatesTask = readDetails(*all, this);
+        connect(m_templatesTask, &Task::found, this, [this](const QList<FileInfo> &files) {
+            for (const FileInfo &f : files)
+                for (FileInfo &t : m_templates)
+                    if (t.url == f.url)
+                        t = f;
+            Q_EMIT templatesChanged();
+        });
     });
 }
 Task *KdeFiles::makeFile(const QUrl &folder, const FileInfo &from, const QString &name, QWidget *owner)

@@ -28,7 +28,8 @@ public:
     Task *look(const QUrl &url, QWidget *owner) override;
     Task *list(const QUrl &folder, bool hidden, QObject *owner) override;
     Watch *watch(const QUrl &folder, QWidget *owner) override;
-    void describe(FileInfo &file) const override;
+    bool describe(FileInfo &file) const override;
+    Task *readDetails(const QList<FileInfo> &files, QObject *owner) const override;
     Task *thumbnails(const QList<FileInfo> &files, int pixels, bool network, QObject *owner) override;
     QString typeFromName(const FileInfo &file) const override;
     bool isRemote(const QUrl &url) const override;

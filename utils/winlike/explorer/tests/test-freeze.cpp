@@ -11,6 +11,7 @@
 #include <QImage>
 #include <QDir>
 #include <QMenu>
+#include <QMimeDatabase>
 #include <QTemporaryDir>
 #include <sys/resource.h>
 
@@ -91,7 +92,7 @@ private Q_SLOTS:
                 w->view()->url() == Location::thisPc());
         QVERIFY(SlowDisk::mainCalls().isEmpty());
         FolderView *v = w->view();
-        QEXPECT_FAIL("", "The types and the watch of KDE use the disk on the main thread.", Continue);
+        QEXPECT_FAIL("", "The watch of KDE uses the disk on the main thread.", Continue);
         ANSWERS("open a folder", v->open(u(m_slow)), v->count() == 6);
         logCalls();
         ANSWERS("sort by date", v->list()->sortByColumn(FileTable::Modified, Qt::AscendingOrder), true);
@@ -203,6 +204,93 @@ private Q_SLOTS:
         SlowDisk::forgetCalls();
         ANSWERS("large icons with thumbnails", w.commands()->run(QStringLiteral("viewLargeIcons")), v->list()->hasThumbnail(u(dir + "/p3.png")));
         logCalls();
+    }
+    // The names do not tell these types. A plain icon shows at once, and the correct one
+    // comes later.
+    void slowTypes()
+    {
+        // A small theme, because the pictures of Breeze need a plugin that a computer can lack.
+        const QString icons = m_home.path() + "/icons", sizes = icons + "/test/16";
+        QVERIFY(QDir().mkpath(sizes));
+        QImage dot(16, 16, QImage::Format_RGB32);
+        dot.fill(Qt::red);
+        for (const char *n : {"user-trash", "text-x-generic", "image-png"})
+            QVERIFY(dot.save(sizes + QStringLiteral("/%1.png").arg(QLatin1String(n))));
+        QFile theme(icons + "/test/index.theme");
+        QVERIFY(theme.open(QIODevice::WriteOnly) && theme.write("[Icon Theme]\nName=test\nDirectories=16\n[16]\nSize=16\n") > 0);
+        theme.close();
+        QIcon::setThemeSearchPaths({icons});
+        QIcon::setThemeName(QStringLiteral("test"));
+        const QString dir = m_home.path() + "/types", place = dir + "/place.desktop";
+        QVERIFY(QDir().mkpath(dir));
+        QImage picture(8, 8, QImage::Format_RGB32);
+        picture.fill(Qt::green);
+        QVERIFY(picture.save(dir + "/picture", "PNG"));
+        QVERIFY(QFile::link(dir + "/picture", dir + "/link"));
+        for (const auto &[path, text] : {std::pair{place, "[Desktop Entry]\nType=Link\nName=x\nURL=winlike:/this-pc\nIcon=user-trash\n"}, std::pair{dir + "/note.txt", "x"}}) {
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly) && f.write(text) > 0);
+        }
+        KdeFiles files;
+        QWidget owner;
+        QList<FileInfo> all;
+        bool listed = false;
+        Task *t = files.list(u(dir), false, &owner);
+        connect(t, &Task::found, this, [&](const QList<FileInfo> &f) { all += f; });
+        connect(t, &Task::done, this, [&] { listed = true; });
+        QTRY_VERIFY(listed);
+        QCOMPARE(all.size(), 4);
+        SlowDisk::slow(dir.toUtf8(), 60); // KDE asks many times for each file. The list of calls tells who waited
+        SlowDisk::forgetCalls();
+        FileTable table(&files, false, nullptr);
+        table.set(all);
+        const auto row = [&](const char *name) {
+            for (int r = 0; r < table.rowCount(); ++r)
+                if (table.at(r).name == QLatin1String(name))
+                    return r;
+            return -1;
+        };
+        const auto type = [&](const char *name) { return table.index(row(name), FileTable::Type).data().toString(); };
+        const auto icon = [&](const char *name) { return table.index(row(name), FileTable::Name).data(Qt::DecorationRole).value<QIcon>().name(); };
+        const QString png = QMimeDatabase().mimeTypeForName("image/png").comment(), text = QMimeDatabase().mimeTypeForName("text/plain").comment();
+        ANSWERS("types of a slow disk", {
+            for (const char *n : {"picture", "link", "place.desktop", "note.txt"}) {
+                type(n);
+                icon(n);
+            }
+            QCOMPARE(type("note.txt"), text);
+            QCOMPARE(type("picture"), QString());
+            QCOMPARE(icon("picture"), QString("text-x-generic"));
+        }, type("picture") == png && type("link") == png && icon("picture") == QLatin1String("image-png") && table.at(row("place.desktop")).icon.name() == QLatin1String("user-trash"));
+        QVERIFY(type("place.desktop") != text);
+        QCOMPARE(SlowDisk::mainCalls(), QByteArrayList());
+        ANSWERS("sort by the place of a link", table.sort(FileTable::LinkTarget, Qt::AscendingOrder), true);
+        // Open the link to a place, and a file that no program can open.
+        QUrl found;
+        bool ended = false;
+        FileInfo link = table.at(row("place.desktop"));
+        ANSWERS("open a link", {
+            Task *o = files.open(link, &owner);
+            connect(o, &Task::found, this, [&](const QList<FileInfo> &f) { found = f.first().url; });
+            connect(o, &Task::done, this, [&] { ended = true; });
+        }, ended);
+        QCOMPARE(found, Location::thisPc());
+        QCOMPARE(SlowDisk::mainCalls(), QByteArrayList());
+        // A stop is immediate, also on a disk that never answers.
+        SlowDisk::slow(dir.toUtf8(), SlowDisk::Never);
+        int late = 0;
+        for (Task *o : {files.open(link, &owner), files.readDetails(all, &owner)}) {
+            connect(o, &Task::found, this, [&] { ++late; });
+            connect(o, &Task::done, this, [&] { ++late; });
+            QTest::qWait(50);
+            QElapsedTimer time;
+            time.start();
+            o->cancel();
+            QVERIFY(time.elapsed() < Freeze::limit() / 2);
+        }
+        SlowDisk::fast();
+        QTest::qWait(200);
+        QCOMPARE(late, 0);
     }
 };
 QTEST_MAIN(TestFreeze)

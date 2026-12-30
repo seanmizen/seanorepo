@@ -15,6 +15,7 @@ struct TextResults::Node {
     Kind kind = Folder;
     Node *parent = nullptr;
     int row = 0, count = 0; // the lines below
+    bool described = false;
     QString label, where; // where: only of a file, if flat
     FileInfo file;     // of a folder and of a file
     TextMatch match;   // of a line, without the file
@@ -38,8 +39,16 @@ struct TextResults::Node {
 TextResults::TextResults(const Files *files, QObject *parent)
     : QAbstractItemModel(parent)
     , m_source(files)
+    , m_details(files, this)
     , m_root(new Node)
 {
+    connect(&m_details, &Details::found, this, [this](const QList<FileInfo> &files) {
+        for (const FileInfo &f : files)
+            if (Node *n = m_fileOf.value(f.url)) {
+                n->file = f;
+                Q_EMIT dataChanged(indexOf(n), indexOf(n));
+            }
+    });
 }
 TextResults::~TextResults() = default;
 QModelIndex TextResults::indexOf(const Node *n) const { return n == m_root.get() ? QModelIndex() : createIndex(n->row, 0, n); }
@@ -79,8 +88,8 @@ QVariant TextResults::data(const QModelIndex &i, int role) const
         return n->kind == Folder ? QStringLiteral("%1, folder, %2").arg(n->label, lines) : n->where.isEmpty() ? QStringLiteral("%1, %2").arg(n->label, lines) : QStringLiteral("%1, in %2, %3").arg(n->label, n->where, lines);
     }
     case Qt::DecorationRole:
-        if (n->kind == File && n->file.icon.isNull())
-            m_source->describe(n->file);
+        if (n->kind == File && !std::exchange(n->described, true) && !m_source->describe(n->file))
+            const_cast<TextResults *>(this)->m_details.want(n->file);
         return n->file.icon;
     default: return {};
     }
@@ -90,6 +99,7 @@ void TextResults::clear(const QUrl &folder)
 {
     beginResetModel();
     m_root = std::make_unique<Node>();
+    m_details.clear();
     m_folderOf.clear();
     m_fileOf.clear();
     m_matches = 0;
