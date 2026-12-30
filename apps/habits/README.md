@@ -140,15 +140,14 @@ yarn workspace habits test    # the backend tests
 | `HABITS_OWNER_EMAIL` | unset | The first sign-in of this address gets the log from before the accounts. |
 | `HABITS_DEV_CODES` | `0` | `1`: `POST /auth/code` gives the code in the answer, and sends no email. Local only. Refused with `NODE_ENV=production`. |
 
-In prod, the `SMTP_*` values come from `/etc/seanorepo/cron.env`, and
-`HABITS_OWNER_EMAIL` from `/etc/seanorepo/habits.env`. The debbie README,
-"Server secrets", has the rows.
+In prod, the `SMTP_*` values and `HABITS_OWNER_EMAIL` come from
+`/etc/seanorepo/habits.env`. The debbie README, "Server secrets", has the row.
 
 ## After the release
 
 1. The release applies `infra/cloudflare`, and deletes the Access
    application of habits.seanmizen.com.
-2. On the tunnel machine, write `/etc/seanorepo/habits.env` with one line,
-   `HABITS_OWNER_EMAIL=<your address>`. Then run `deploy.sh --force`.
+2. On the tunnel machine, write `/etc/seanorepo/habits.env` with
+   `HABITS_OWNER_EMAIL=<your address>` and the four `SMTP_*` values. Then run `deploy.sh --force`.
 3. Open habits.seanmizen.com, and sign in with that address. The log from
    before the accounts moves to your account.
