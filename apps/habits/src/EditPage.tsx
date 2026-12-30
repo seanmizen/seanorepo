@@ -1,0 +1,204 @@
+import { type PointerEvent, useEffect, useRef, useState } from 'react';
+import type { Role } from '../habits-be/src/habit';
+import {
+  changeHabit,
+  type Habit,
+  orderHabits,
+  removeHabit,
+  restoreHabit,
+} from './api';
+import { Link } from './route';
+import { useHabits } from './useHabits';
+
+export const ROLE_NAMES: Record<Role, string> = {
+  needed: 'Needed for green',
+  either: 'One of a set',
+  bonus: 'Bonus',
+};
+
+const Lock = ({ closed }: { closed: boolean }) => (
+  <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+    <path
+      d={`M6 11h12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1z${closed ? 'M8 11V7a4 4 0 0 1 8 0v4' : 'M8 11V7a4 4 0 0 1 7.5-2'}`}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
+const moved = (list: Habit[], from: number, to: number) => {
+  const next = [...list];
+  next.splice(to, 0, ...next.splice(from, 1));
+  return next;
+};
+
+/** The edit mode of the log: /log/edit (REQ-HABITS-018). Each change saves at once. */
+export const EditPage = () => {
+  const { habits, refresh } = useHabits();
+  const [list, setList] = useState<Habit[]>([]);
+  const [note, setNote] = useState<{ text: string; undo?: string } | null>(
+    null,
+  );
+  const [dragged, setDragged] = useState<string | null>(null);
+  const drag = useRef<{ y: number; height: number } | null>(null);
+  useEffect(() => {
+    setList(habits.filter((h) => h.removedOn === null));
+  }, [habits]);
+
+  const act = async (
+    work: () => Promise<unknown>,
+    done: typeof note = null,
+  ) => {
+    try {
+      await work();
+      setNote(done);
+    } catch {
+      setNote({ text: 'Not saved. Check the connection, then try again.' });
+    }
+    await refresh();
+  };
+
+  const saveOrder = (next: Habit[]) =>
+    act(() => orderHabits(next.map((h) => h.slug)));
+
+  const handle = (h: Habit, i: number) => ({
+    onPointerDown: (e: PointerEvent<HTMLButtonElement>) => {
+      const row = e.currentTarget.closest('.edit-row');
+      if (!row) return;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      drag.current = {
+        y: e.clientY,
+        height: row.getBoundingClientRect().height,
+      };
+      setDragged(h.slug);
+    },
+    onPointerMove: (e: PointerEvent<HTMLButtonElement>) => {
+      const d = drag.current;
+      if (!d) return;
+      const steps = Math.round((e.clientY - d.y) / d.height);
+      const to = Math.min(list.length - 1, Math.max(0, i + steps));
+      if (to === i) return;
+      d.y += (to - i) * d.height;
+      setList(moved(list, i, to));
+    },
+    onPointerUp: () => {
+      if (!drag.current) return;
+      drag.current = null;
+      setDragged(null);
+      saveOrder(list);
+    },
+    onPointerCancel: () => {
+      drag.current = null;
+      setDragged(null);
+      refresh();
+    },
+    onKeyDown: (e: { key: string; preventDefault: () => void }) => {
+      const to =
+        e.key === 'ArrowUp' ? i - 1 : e.key === 'ArrowDown' ? i + 1 : -1;
+      if (to < 0 || to >= list.length) return;
+      e.preventDefault();
+      const next = moved(list, i, to);
+      setList(next);
+      saveOrder(next);
+    },
+  });
+
+  return (
+    <main className="page">
+      <header className="head">
+        <h1>Edit habits</h1>
+        <div className="nav-buttons">
+          <Link className="pill" href="/log">
+            Done
+          </Link>
+        </div>
+      </header>
+      {note && (
+        <output className="hint small">
+          {note.text}{' '}
+          {note.undo && (
+            <button
+              type="button"
+              className="text-link"
+              onClick={() => {
+                const slug = note.undo as string;
+                act(() => restoreHabit(slug));
+              }}
+            >
+              Undo
+            </button>
+          )}
+        </output>
+      )}
+      <div className="group">
+        {list.map((h, i) => (
+          <div
+            className={
+              dragged === h.slug
+                ? 'row-wrap edit-row dragged'
+                : 'row-wrap edit-row'
+            }
+            key={h.slug}
+          >
+            <button
+              type="button"
+              className="minus"
+              aria-label={`Remove ${h.name}`}
+              onClick={() =>
+                act(() => removeHabit(h.slug), {
+                  text: `${h.name} is removed. Its entries are kept.`,
+                  undo: h.slug,
+                })
+              }
+            >
+              <span aria-hidden="true">−</span>
+            </button>
+            <Link className="grow edit-name" href={`/log/edit/${h.slug}`}>
+              <span className="name">{h.name}</span>
+              <span className="muted small">
+                {ROLE_NAMES[h.role]}
+                {h.shared?.mine && h.shared.listed && ' · Public habit'}
+              </span>
+            </Link>
+            <button
+              type="button"
+              className={h.private ? 'lock on' : 'lock'}
+              aria-pressed={h.private}
+              aria-label={`${h.name}: private`}
+              onClick={() =>
+                act(() => changeHabit(h.slug, { private: !h.private }), {
+                  text: h.private
+                    ? `Followers can see ${h.name}.`
+                    : `${h.name} is private. Followers cannot see it.`,
+                })
+              }
+            >
+              <Lock closed={h.private} />
+            </button>
+            <button
+              type="button"
+              className="handle"
+              aria-label={`Move ${h.name}. Use the up and down arrow keys.`}
+              {...handle(h, i)}
+            >
+              <span aria-hidden="true">≡</span>
+            </button>
+          </div>
+        ))}
+        <Link className="row row-link" href="/log/add">
+          <span className="plus" aria-hidden="true">
+            +
+          </span>
+          <span className="grow">Add a habit</span>
+        </Link>
+      </div>
+      <p className="footnote">
+        Tap a habit to change it. A closed lock means that your followers do not
+        see it. Drag ≡ to change the order.
+      </p>
+    </main>
+  );
+};

@@ -3,7 +3,7 @@ import {
   type MouseEvent,
   useSyncExternalStore,
 } from 'react';
-import { dateKey, fromKey, HABITS, type Habit, todayKey } from './day';
+import { dateKey, fromKey, todayKey } from './day';
 
 /**
  * The URL of each view (REQ-HABITS-013). The URL decides what shows, so a
@@ -12,8 +12,15 @@ import { dateKey, fromKey, HABITS, type Habit, todayKey } from './day';
 export type Route =
   /** date null: today, also after midnight. */
   | { view: 'log'; date: string | null }
-  /** month YYYY-MM. Null: this month. habits: the chosen ones (REQ-HABITS-015). */
-  | { view: 'calendar'; month: string | null; habits: Habit[] }
+  /** The edit mode of the log (REQ-HABITS-018). */
+  | { view: 'edit' }
+  | { view: 'habit'; slug: string }
+  /** The public list. q: the search. */
+  | { view: 'add'; q: string }
+  /** The form for a new habit. */
+  | { view: 'new'; name: string }
+  /** month YYYY-MM. Null: this month. habits: the slugs of the chosen ones (REQ-HABITS-015). */
+  | { view: 'calendar'; month: string | null; habits: string[] }
   | { view: 'feed' }
   | { view: 'inbox' }
   | { view: 'people' }
@@ -31,6 +38,10 @@ const isPastMonth = (s: string) =>
 export const parseRoute = (path: string, search: string): Route => {
   const query = new URLSearchParams(search);
   const [head = '', arg, ...rest] = path.split('/').filter(Boolean);
+  if (head === 'log' && arg === 'edit' && rest.length === 1)
+    return /^[a-z0-9-]+$/.test(rest[0])
+      ? { view: 'habit', slug: rest[0] }
+      : { view: 'missing' };
   if (rest.length > 0) return { view: 'missing' };
   switch (head) {
     // The emails from before REQ-HABITS-013 link to /?date=YYYY-MM-DD.
@@ -40,11 +51,12 @@ export const parseRoute = (path: string, search: string): Route => {
     }
     case 'log':
       if (arg === undefined) return { view: 'log', date: null };
+      if (arg === 'edit') return { view: 'edit' };
+      if (arg === 'add') return { view: 'add', q: query.get('q') ?? '' };
+      if (arg === 'new') return { view: 'new', name: query.get('name') ?? '' };
       return isPastDay(arg) ? { view: 'log', date: arg } : { view: 'missing' };
     case 'calendar': {
-      // An unknown habit in the URL has no effect.
-      const names = (query.get('habits') ?? '').split(',');
-      const habits = HABITS.filter((h) => names.includes(h));
+      const habits = (query.get('habits') ?? '').split(',').filter(Boolean);
       if (arg === undefined) return { view: 'calendar', month: null, habits };
       return isPastMonth(arg)
         ? { view: 'calendar', month: arg, habits }
@@ -69,7 +81,7 @@ export const logPath = (date: string) =>
   date === todayKey() ? '/log' : `/log/${date}`;
 
 /** month: YYYY-MM. */
-export const calendarPath = (month: string, habits: readonly Habit[] = []) =>
+export const calendarPath = (month: string, habits: readonly string[] = []) =>
   (month === todayKey().slice(0, 7) ? '/calendar' : `/calendar/${month}`) +
   (habits.length > 0 ? `?habits=${habits.join(',')}` : '');
 

@@ -3,13 +3,12 @@ import {
   type Accounts,
   isEmail,
   isUsername,
-  normaliseEmail,
   publicUser,
   SESSION_TTL_MS,
   type User,
 } from './accounts';
-import { isDate, parseDay, sharedDay } from './day';
-import type { DayStore } from './db';
+import { dayCount, isDate, londonDate, shiftDate } from './dates';
+import { parseEntry, parseName, parseSpec, ROLES, type Role } from './habit';
 import type { Mailer } from './mail';
 import {
   PERIODS,
@@ -18,17 +17,16 @@ import {
   reviewEmail,
   summarise,
 } from './review';
+import type { HabitInput, Store, UserHabit } from './store';
 
 type LogLevel = 'error' | 'warn' | 'info' | 'debug';
 
 type AppOptions = {
-  days: DayStore;
+  store: Store;
   accounts: Accounts;
   mailer: Mailer;
   /** The start of each link in an email, with no / at the end. */
   siteUrl?: string;
-  /** The first sign-in of this address gets the rows from before the accounts. */
-  ownerEmail?: string | null;
   /** Local development only: POST /auth/code gives the code in the answer. */
   devCodes?: boolean;
   secureCookie?: boolean;
@@ -41,17 +39,46 @@ const MAX_RANGE_DAYS = 400;
 const FEED_DAYS = 14;
 const COOKIE = 'habits_session';
 
-const dayNumber = (date: string) =>
-  Math.round(new Date(`${date}T00:00:00Z`).getTime() / 86_400_000);
+/** The habit as the page gets it. The number of the row stays here. */
+const habitView = ({ id: _, ...h }: UserHabit) => h;
 
-const shiftDate = (date: string, n: number) =>
-  new Date(Date.parse(`${date}T00:00:00Z`) + n * 86_400_000)
-    .toISOString()
-    .slice(0, 10);
+type HabitBody = {
+  name?: unknown;
+  spec?: unknown;
+  role?: unknown;
+  private?: unknown;
+  share?: unknown;
+};
 
-/** The London date of `t` as YYYY-MM-DD. */
-const londonDate = (t = new Date()) =>
-  t.toLocaleDateString('en-CA', { timeZone: 'Europe/London' });
+/** The good fields of the body, or a message that says what is wrong. */
+const parseHabit = (
+  body: HabitBody | undefined,
+): (Partial<HabitInput> & { share?: boolean }) | string => {
+  const out: Partial<HabitInput> & { share?: boolean } = {};
+  const b = body ?? {};
+  if (b.name !== undefined) {
+    const name = parseName(b.name);
+    if (!name) return 'Give the habit a name of 1 to 40 characters.';
+    out.name = name;
+  }
+  if (b.spec !== undefined) {
+    const spec = parseSpec(b.spec);
+    if (typeof spec === 'string') return spec;
+    out.spec = spec;
+  }
+  if (b.role !== undefined) {
+    if (!ROLES.includes(b.role as Role))
+      return `role must be one of ${ROLES.join(', ')}.`;
+    out.role = b.role as Role;
+  }
+  for (const k of ['private', 'share'] as const) {
+    const v = b[k];
+    if (v === undefined) continue;
+    if (typeof v !== 'boolean') return `${k} must be true or false.`;
+    out[k] = v;
+  }
+  return out;
+};
 
 const readCookie = (request: FastifyRequest): string | null => {
   const header = request.headers.cookie;
@@ -78,11 +105,10 @@ declare module 'fastify' {
 }
 
 const buildApp = ({
-  days,
+  store,
   accounts,
   mailer,
   siteUrl = 'https://habits.seanmizen.com',
-  ownerEmail = null,
   devCodes = false,
   secureCookie = false,
   logLevel = 'info',
@@ -189,10 +215,6 @@ const buildApp = ({
           .code(401)
           .send({ error: 'The code is wrong or too old. Ask for a new code.' });
       }
-      if (ownerEmail && normaliseEmail(ownerEmail) === user.email) {
-        const moved = days.claimLegacyDays(user.id);
-        if (moved) request.log.info(`moved ${moved} old days to the owner`);
-      }
       setCookie(reply, accounts.newSession(user.id), SESSION_TTL_MS / 1000);
       return { user: me(user) };
     },
@@ -236,10 +258,145 @@ const buildApp = ({
     },
   );
 
+  // --- The habits of the user (REQ-HABITS-017, REQ-HABITS-018) ---
+
+  const NO_HABIT = { error: 'You have no such habit.' };
+  const TOO_MANY = { error: 'You have too many habits. Remove one first.' };
+  const SHARE_NAME = { error: 'Pick a username before you share a habit.' };
+
+  app.get('/api/habits/mine', { preHandler: signedIn }, async (request) => ({
+    habits: store.habits((request.user as User).id).map(habitView),
+  }));
+
+  app.post<{ Body: HabitBody }>(
+    '/api/habits/mine',
+    { preHandler: signedIn },
+    async (request, reply) => {
+      const user = request.user as User;
+      const h = parseHabit(request.body);
+      if (typeof h === 'string') return reply.code(400).send({ error: h });
+      if (!h.name || !h.spec)
+        return reply.code(400).send({ error: 'Give name and spec.' });
+      if (h.share && !user.username) return reply.code(409).send(SHARE_NAME);
+      const made = store.create(
+        user.id,
+        {
+          name: h.name,
+          spec: h.spec,
+          role: h.role ?? 'needed',
+          private: h.private ?? false,
+        },
+        h.share ?? false,
+        londonDate(),
+      );
+      if (!made) return reply.code(409).send(TOO_MANY);
+      return { habit: habitView(made) };
+    },
+  );
+
+  /** The slugs in the new order. */
+  app.put<{ Body: { slugs?: unknown } }>(
+    '/api/habits/mine',
+    { preHandler: signedIn },
+    async (request, reply) => {
+      const slugs = request.body?.slugs;
+      if (!Array.isArray(slugs) || !slugs.every((s) => typeof s === 'string'))
+        return reply.code(400).send({ error: 'slugs must be a list of text.' });
+      const userId = (request.user as User).id;
+      store.order(userId, slugs);
+      return { habits: store.habits(userId).map(habitView) };
+    },
+  );
+
+  app.put<{ Params: { slug: string }; Body: HabitBody }>(
+    '/api/habits/mine/:slug',
+    { preHandler: signedIn },
+    async (request, reply) => {
+      const user = request.user as User;
+      const { slug } = request.params;
+      const h = parseHabit(request.body);
+      if (typeof h === 'string') return reply.code(400).send({ error: h });
+      if (h.share && !user.username) return reply.code(409).send(SHARE_NAME);
+      const old = store.habit(user.id, slug);
+      if (!old) return reply.code(404).send(NO_HABIT);
+      // The saved entries have a value of this kind for the field.
+      const changed = h.spec?.fields.some((f) =>
+        old.spec.fields.some((o) => o.id === f.id && o.kind !== f.kind),
+      );
+      if (changed)
+        return reply.code(400).send({ error: 'A field keeps its kind.' });
+      const done = store.update(user.id, slug, h) as UserHabit;
+      return { habit: habitView(done) };
+    },
+  );
+
+  /**
+   * The entries stay, and POST /restore shows the habit again. With
+   * ?forever=1, a removed habit goes for good, with its entries.
+   */
+  app.delete<{ Params: { slug: string }; Querystring: { forever?: string } }>(
+    '/api/habits/mine/:slug',
+    { preHandler: signedIn },
+    async (request, reply) => {
+      const userId = (request.user as User).id;
+      const { slug } = request.params;
+      const done = request.query.forever
+        ? store.destroy(userId, slug)
+        : store.remove(userId, slug, londonDate());
+      if (!done) return reply.code(404).send(NO_HABIT);
+      return { ok: true };
+    },
+  );
+
+  app.post<{ Params: { slug: string } }>(
+    '/api/habits/mine/:slug/restore',
+    { preHandler: signedIn },
+    async (request, reply) => {
+      const userId = (request.user as User).id;
+      const h = store.restore(userId, request.params.slug, londonDate());
+      if (!h) return reply.code(404).send(NO_HABIT);
+      return { habit: habitView(h) };
+    },
+  );
+
+  // --- The public list (REQ-HABITS-019) ---
+
+  app.get<{ Querystring: { q?: string } }>(
+    '/api/habits/shared',
+    { preHandler: signedIn },
+    async (request) => {
+      const q = request.query.q;
+      return {
+        habits: store.shared(
+          (request.user as User).id,
+          typeof q === 'string' ? q.slice(0, 60) : '',
+          londonDate(),
+        ),
+      };
+    },
+  );
+
+  app.post<{ Params: { id: string } }>(
+    '/api/habits/shared/:id/add',
+    { preHandler: signedIn },
+    async (request, reply) => {
+      const id = Number(request.params.id);
+      const h = Number.isInteger(id)
+        ? store.addShared((request.user as User).id, id, londonDate())
+        : null;
+      if (!h)
+        return reply
+          .code(404)
+          .send({ error: 'This habit is not on the public list now.' });
+      if (h === 'full') return reply.code(409).send(TOO_MANY);
+      return { habit: habitView(h) };
+    },
+  );
+
   // --- The log of the user ---
 
   app.get<{ Querystring: { from?: string; to?: string } }>(
-    '/api/habits/days',
+    '/api/habits/log',
     { preHandler: signedIn },
     async (request, reply) => {
       const { from, to } = request.query;
@@ -248,42 +405,32 @@ const buildApp = ({
           .code(400)
           .send({ error: 'Give from and to as YYYY-MM-DD, from <= to.' });
       }
-      if (dayNumber(to) - dayNumber(from) >= MAX_RANGE_DAYS) {
+      if (dayCount(from, to) > MAX_RANGE_DAYS) {
         return reply
           .code(400)
           .send({ error: `At most ${MAX_RANGE_DAYS} days.` });
       }
-      return { days: days.range((request.user as User).id, from, to) };
+      return { days: store.days((request.user as User).id, from, to) };
     },
   );
 
-  app.get<{ Params: { date: string } }>(
-    '/api/habits/days/:date',
+  /** One habit on one day, so a save never changes another habit. */
+  app.put<{ Params: { date: string; slug: string } }>(
+    '/api/habits/log/:date/:slug',
     { preHandler: signedIn },
     async (request, reply) => {
-      const { date } = request.params;
+      const { date, slug } = request.params;
+      const userId = (request.user as User).id;
       if (!isDate(date))
         return reply.code(400).send({ error: 'Date must be YYYY-MM-DD.' });
-      return { date, day: days.get((request.user as User).id, date) };
-    },
-  );
-
-  app.put<{ Params: { date: string } }>(
-    '/api/habits/days/:date',
-    { preHandler: signedIn },
-    async (request, reply) => {
-      const { date } = request.params;
-      if (!isDate(date))
-        return reply.code(400).send({ error: 'Date must be YYYY-MM-DD.' });
-      const day = parseDay(request.body);
-      if (!day)
-        return reply
-          .code(400)
-          .send({ error: 'The day has a missing or bad field.' });
+      const h = store.habit(userId, slug);
+      if (!h) return reply.code(404).send(NO_HABIT);
+      const entry = parseEntry(h.spec, request.body, store.entry(h.id, date));
+      if (!entry)
+        return reply.code(400).send({ error: 'The entry has a bad value.' });
       // Each save acknowledges the day, also a save of nothing (REQ-HABITS-010).
-      const saved = { ...day, acknowledged: true };
-      days.put((request.user as User).id, date, saved);
-      return { date, day: saved };
+      store.putEntry(userId, h.id, date, entry);
+      return { date, entry };
     },
   );
 
@@ -309,7 +456,7 @@ const buildApp = ({
       const from = isDate(request.query.from)
         ? request.query.from
         : shiftDate(to, -41);
-      if (from > to || dayNumber(to) - dayNumber(from) >= MAX_RANGE_DAYS) {
+      if (from > to || dayCount(from, to) > MAX_RANGE_DAYS) {
         return reply
           .code(400)
           .send({ error: `Give at most ${MAX_RANGE_DAYS} days.` });
@@ -320,9 +467,7 @@ const buildApp = ({
         isYou: user.id === viewer.id,
         youFollow: accounts.isFollowing(viewer.id, user.id),
         followsYou: accounts.isFollowing(user.id, viewer.id),
-        days: days
-          .range(user.id, from, to)
-          .map((r) => ({ date: r.date, day: sharedDay(r.day) })),
+        days: store.sharedDays(user.id, from, to),
         pauses: accounts.pauses(user.id),
       };
     },
@@ -374,9 +519,7 @@ const buildApp = ({
       const people = [self, ...accounts.following(viewer.id)].map((f) => ({
         user: { username: f.username, name: f.name },
         isYou: f.id === viewer.id,
-        days: days
-          .range(f.id, from, to)
-          .map((r) => ({ date: r.date, day: sharedDay(r.day) })),
+        days: store.sharedDays(f.id, from, to),
         pauses: accounts.pauses(f.id),
       }));
       return { from, to, people };
@@ -404,8 +547,7 @@ const buildApp = ({
 
   /** Dismiss acknowledges the day of a reminder (REQ-HABITS-010). */
   const acknowledge = (userId: number, date: string | null) => {
-    if (!date) return;
-    days.put(userId, date, { ...days.get(userId, date), acknowledged: true });
+    if (date) store.acknowledge(userId, date);
   };
 
   /** Takes one item out of the inbox. */
@@ -588,7 +730,7 @@ const buildApp = ({
           period as Period,
           from,
           to,
-          summarise(days.range(u.id, from, to), from, to),
+          summarise(store.habits(u.id), store.days(u.id, from, to), from, to),
           siteUrl,
         );
         try {
@@ -609,5 +751,5 @@ const buildApp = ({
   return app;
 };
 
-export { buildApp, londonDate };
+export { buildApp };
 export type { LogLevel };

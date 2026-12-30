@@ -43,6 +43,11 @@
   box-sizing: border-box;
 }
 
+/* A focused box scrolls to a place above the tabs. */
+html {
+  scroll-padding-bottom: calc(100px + env(safe-area-inset-bottom));
+}
+
 html,
 body {
   margin: 0;
@@ -159,6 +164,7 @@ h1 {
 }
 
 .dot {
+  flex: none;
   width: 26px;
   height: 26px;
   border-radius: 50%;
@@ -265,6 +271,8 @@ h1 {
   min-height: 44px;
   margin-left: 16px;
   width: auto;
+  padding-top: 8px;
+  padding-bottom: 8px;
   border-bottom: 0.5px solid var(--sep);
 }
 
@@ -403,6 +411,7 @@ button.chip {
 }
 
 .switch {
+  flex: none;
   width: 51px;
   height: 31px;
   border-radius: 16px;
@@ -901,4 +910,311 @@ a.tab.on {
 .choose .chip.clear {
   background: none;
   color: var(--blue);
+}
+
+/* The habits of the user (REQ-HABITS-017, REQ-HABITS-018). */
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.value {
+  max-width: 55%;
+  text-align: right;
+}
+
+.row > .value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row.static > .value {
+  white-space: normal;
+}
+
+.row:disabled {
+  opacity: 0.5;
+}
+
+.label-end {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+}
+
+.edit {
+  font-size: 15px;
+  margin: -10px;
+  padding: 10px;
+}
+
+button.text-link {
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--blue);
+}
+
+.choice {
+  border: none;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.choice .caption {
+  padding: 0 0 6px;
+}
+
+.goal {
+  display: block;
+}
+
+.stepper-value {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.number {
+  width: 64px;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 17px;
+  text-align: right;
+}
+
+.number::placeholder,
+.text::placeholder {
+  color: var(--muted);
+  opacity: 0.7;
+}
+
+.lift-box .number {
+  text-align: left;
+}
+
+.lift {
+  justify-content: flex-end;
+}
+
+.search input,
+.text {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 17px;
+}
+
+.search {
+  padding: 0 16px;
+}
+
+.search input:focus-visible,
+.text:focus-visible,
+.number:focus-visible {
+  outline: none;
+}
+
+.text.end {
+  text-align: right;
+}
+
+.text.big {
+  min-height: 52px;
+}
+
+.row-link {
+  padding-left: 16px;
+  color: var(--blue);
+}
+
+.plus {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--green);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.shared,
+.pick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px 10px 0;
+  font-size: 17px;
+}
+
+.shared .grow,
+.pick .grow,
+.edit-name {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.pick {
+  width: calc(100% - 16px);
+  border-width: 0 0 0.5px;
+  background: none;
+  text-align: left;
+}
+
+.tick {
+  width: 20px;
+  color: var(--blue);
+  font-weight: 700;
+}
+
+.pill:disabled {
+  color: var(--muted);
+}
+
+.pill.danger,
+.red {
+  color: var(--red);
+}
+
+.edit-row {
+  display: flex;
+  align-items: center;
+  min-height: 60px;
+  background: var(--card);
+}
+
+.edit-row.dragged {
+  position: relative;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+}
+
+.minus,
+.lock,
+.handle {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border: none;
+  background: none;
+  padding: 0;
+  display: grid;
+  place-items: center;
+}
+
+.minus {
+  margin-left: -10px;
+}
+
+.minus span {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--red);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.lock {
+  color: var(--outline);
+}
+
+.lock.on {
+  color: var(--blue);
+}
+
+.handle {
+  color: var(--muted);
+  font-size: 24px;
+  cursor: grab;
+  touch-action: none;
+}
+
+.edit-name {
+  font-size: 17px;
+  padding: 8px 0;
+}
+
+.form {
+  padding: 0 16px;
+}
+
+.form > * + * {
+  border-top: 0.5px solid var(--sep);
+}
+
+.form .sub-row {
+  width: 100%;
+  gap: 12px;
+  padding: 6px 0;
+}
+
+.form .sub-row > :first-child {
+  flex: 1 1 auto;
+}
+
+.form button.sub-row {
+  border-width: 0.5px 0 0;
+  background: none;
+}
+
+.thing + .thing {
+  margin-top: 8px;
+}
+
+.form .chips {
+  padding: 10px 0;
+}
+
+.more {
+  padding: 4px 32px 8px;
+}
+
+.segments {
+  border: none;
+  margin: 0;
+  padding: 2px;
+  min-width: 0;
+  display: flex;
+  border-radius: 9px;
+  background: var(--fill);
+}
+
+.segments button {
+  border: none;
+  border-radius: 7px;
+  background: none;
+  padding: 6px 10px;
+  font-size: 13px;
+}
+
+.segments button[aria-pressed="true"] {
+  background: var(--card);
+  font-weight: 600;
 }

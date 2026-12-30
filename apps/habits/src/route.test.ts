@@ -1,5 +1,13 @@
 import { describe, expect, test } from 'bun:test';
-import { addDays, chosenStatus, dayStatus, emptyDay, todayKey } from './day';
+import {
+  type Entry,
+  entryParts,
+  habitState,
+  type Role,
+  type Rule,
+  type Spec,
+} from '../habits-be/src/habit';
+import { addDays, type Entries, shownStatus, todayKey } from './day';
 import { calendarPath, logPath, parseRoute } from './route';
 
 const at = (url: string) => {
@@ -40,6 +48,19 @@ describe('the URL of each view (REQ-HABITS-013)', () => {
     expect(at('/users/Ann')).toMatchObject({ username: 'ann', add: false });
   });
 
+  test('the edit mode has a URL for each view (REQ-HABITS-018)', () => {
+    expect(at('/log/edit')).toEqual({ view: 'edit' });
+    expect(at('/log/edit/cold-shower')).toEqual({
+      view: 'habit',
+      slug: 'cold-shower',
+    });
+    expect(at('/log/add?q=run')).toEqual({ view: 'add', q: 'run' });
+    expect(at('/log/new?name=Read%20a%20book')).toEqual({
+      view: 'new',
+      name: 'Read a book',
+    });
+  });
+
   test('an unknown path, a bad date and a future date are missing', () => {
     for (const url of [
       '/nope',
@@ -49,6 +70,8 @@ describe('the URL of each view (REQ-HABITS-013)', () => {
       '/calendar/2026-13',
       '/calendar/9999-01',
       '/feed/x',
+      '/log/edit/a/b',
+      '/log/add/x',
       '/users/a',
       '/users/ann/x',
     ])
@@ -63,7 +86,7 @@ describe('the URL of each view (REQ-HABITS-013)', () => {
   });
 
   test('the calendar URL has the chosen habits (REQ-HABITS-015)', () => {
-    expect(at('/calendar?habits=creatine,gym,nope')).toEqual({
+    expect(at('/calendar?habits=gym,creatine')).toEqual({
       view: 'calendar',
       month: null,
       habits: ['gym', 'creatine'],
@@ -74,39 +97,118 @@ describe('the URL of each view (REQ-HABITS-013)', () => {
   });
 });
 
-describe('the colour for chosen habits (REQ-HABITS-015)', () => {
-  const gym = { ...emptyDay(), gym: { minutes: 45, groups: [], rest: false } };
-  const both = { ...gym, creatineScoops: 1 };
+describe('the colour of a day', () => {
+  const rule = (
+    slug: string,
+    role: Role,
+    ticks = 1,
+    more: Partial<Rule> = {},
+  ): Rule => ({
+    slug,
+    role,
+    addedOn: null,
+    removedOn: null,
+    spec: {
+      fields: Array.from({ length: ticks }, (_, i) => ({
+        id: `t${i}`,
+        label: `T${i}`,
+        kind: 'check' as const,
+        extra: false,
+      })),
+      need: 'all',
+      rest: true,
+    },
+    ...more,
+  });
+  const done = { rest: false, values: { t0: true } };
+  const rest = { rest: true, values: {} };
+  const D = '2026-12-10';
+  const gym = rule('gym', 'either');
+  const run = rule('run', 'either');
+  const creatine = rule('creatine', 'needed');
+  const guitar = rule('guitar', 'bonus');
+  const all = [gym, run, creatine, guitar];
+  const normal = (e: Entries, habits = all) => shownStatus(habits, e, D, false);
+  const only = (e: Entries | undefined, ...chosen: Rule[]) =>
+    shownStatus(all, e, D, false, chosen);
 
-  test('one habit: green when done, else empty', () => {
-    expect(chosenStatus(gym, ['gym'])).toBe('full');
-    expect(chosenStatus({ ...emptyDay(), creatineScoops: 1 }, ['gym'])).toBe(
-      'empty',
+  test('needed, one of a set, and bonus (REQ-HABITS-004)', () => {
+    expect(normal({ gym: done, creatine: done })).toBe('full');
+    expect(normal({ gym: done, run: rest, creatine: done })).toBe('full');
+    expect(normal({ gym: rest, run: rest, creatine: done })).toBe('partial');
+    expect(normal({ gym: done, guitar: done })).toBe('partial');
+    expect(normal({ gym: done, creatine: rest })).toBe('full');
+    expect(normal({ guitar: done }, [guitar])).toBe('full');
+    expect(normal({ gym: rest })).toBe('rest');
+    expect(normal({})).toBe('empty');
+  });
+
+  test('a habit counts from the day it was added to the day it was removed', () => {
+    const later = rule('late', 'needed', 1, { addedOn: '2026-12-11' });
+    const gone = rule('gone', 'needed', 1, { removedOn: D });
+    const e = { gym: done, creatine: done };
+    expect(normal(e, [...all, later, gone])).toBe('full');
+    expect(normal(e, [...all, rule('late', 'needed', 1, { addedOn: D })])).toBe(
+      'partial',
     );
-    expect(chosenStatus(undefined, ['gym'])).toBe('empty');
   });
 
-  test('two habits: green for both, yellow for one', () => {
-    expect(chosenStatus(both, ['gym', 'creatine'])).toBe('full');
-    expect(chosenStatus(gym, ['gym', 'creatine'])).toBe('partial');
+  test('a goal is partly done below it, and an optional number is not done', () => {
+    const number = (more: object) => ({
+      id: 'n',
+      label: 'N',
+      kind: 'number' as const,
+      unit: '',
+      step: 1,
+      goal: null,
+      extra: false,
+      ...more,
+    });
+    const spec = (...fields: ReturnType<typeof number>[]): Spec => ({
+      fields,
+      need: 'any',
+      rest: true,
+    });
+    const n = (v: number) => ({ rest: false, values: { n: v } });
+    expect(habitState(spec(number({ goal: 8 })), n(7))).toBe('partial');
+    expect(habitState(spec(number({ goal: 8 })), n(8))).toBe('done');
+    expect(habitState(spec(number({ extra: true })), n(8))).toBe('partial');
   });
 
-  test('one tick of two is partial, and a rest day is rest (REQ-HABITS-016)', () => {
-    const tick = { ...emptyDay(), floss: { am: true, pm: false } };
-    expect(chosenStatus(tick, ['floss'])).toBe('partial');
-    const rest = { ...emptyDay(), gym: { minutes: 0, groups: [], rest: true } };
-    expect(chosenStatus(rest, ['gym'])).toBe('rest');
-    expect(chosenStatus(rest, ['creatine'])).toBe('empty');
-    expect(
-      chosenStatus({ ...rest, creatineScoops: 1 }, ['gym', 'creatine']),
-    ).toBe('partial');
-    expect(dayStatus(rest)).toBe('rest');
-    expect(dayStatus(rest, true)).toBe('rest');
-    expect(dayStatus(emptyDay())).toBe('empty');
-    expect(chosenStatus(undefined, ['gym'], true)).toBe('paused');
+  test('only the chosen habits (REQ-HABITS-015, REQ-HABITS-016)', () => {
+    expect(only({ gym: done }, gym)).toBe('full');
+    expect(only({ creatine: done }, gym)).toBe('empty');
+    expect(only(undefined, gym)).toBe('empty');
+    expect(only({ gym: done }, gym, creatine)).toBe('partial');
+    expect(only({ gym: rest, creatine: done }, gym, creatine)).toBe('partial');
+    expect(only({ gym: rest }, gym)).toBe('rest');
+    expect(only({ x: done }, rule('x', 'needed', 2))).toBe('partial');
+    expect(shownStatus(all, undefined, D, true, [gym])).toBe('paused');
+    expect(shownStatus(all, { gym: rest }, D, true)).toBe('rest');
   });
+});
 
-  test('no choice: the normal rule', () => {
-    expect(chosenStatus(both, [])).toBe(dayStatus(both));
-  });
+test('the text of an entry', () => {
+  const spec: Spec = {
+    fields: [
+      {
+        id: 's',
+        label: 'Scoops',
+        kind: 'number',
+        unit: 'scoops',
+        step: 1,
+        goal: null,
+        extra: false,
+      },
+      { id: 'a', label: 'Morning', kind: 'check', extra: false },
+      { id: 'b', label: 'Evening', kind: 'check', extra: false },
+    ],
+    need: 'any',
+    rest: false,
+  };
+  const text = (values: Entry['values']) =>
+    entryParts(spec, { rest: false, values });
+  expect(text({ s: 1 })).toEqual(['1 scoop']);
+  expect(text({ s: 2.5, a: true })).toEqual(['Morning', '2.5 scoops']);
+  expect(text({ a: true, b: true })).toEqual(['Both']);
 });

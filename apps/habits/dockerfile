@@ -25,6 +25,8 @@ COPY apps/habits/habits-be/package.json ./apps/habits/habits-be/
 RUN yarn workspaces focus habits
 
 COPY apps/habits/src ./apps/habits/src
+# The rules for a habit and its colour. The page and the backend share them.
+COPY apps/habits/habits-be/src/habit.ts ./apps/habits/habits-be/src/
 COPY apps/habits/public ./apps/habits/public
 COPY apps/habits/rsbuild.config.js apps/habits/tsconfig.json ./apps/habits/
 

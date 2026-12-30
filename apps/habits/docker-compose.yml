@@ -4,8 +4,8 @@
 # Users sign in with a code by email (REQ-HABITS-006). The page is not on the
 # LAN edge (infra/edge): the session cookie needs the HTTPS of the tunnel.
 #
-# habits-be reads the SMTP_* values and HABITS_OWNER_EMAIL from
-# /etc/seanorepo/habits.env. The file is not in git.
+# habits-be reads the SMTP_* values from /etc/seanorepo/habits.env. The file
+# is not in git.
 
 x-frontend-base: &frontend-base
   container_name: habits

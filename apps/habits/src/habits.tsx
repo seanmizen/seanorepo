@@ -1,16 +1,5 @@
-import type { ReactNode } from 'react';
-import type { Habit, HabitState } from './day';
-
-/** The name of each habit. */
-export const HABIT_INFO: Record<Habit, { name: string }> = {
-  gym: { name: 'Gym' },
-  run: { name: 'Run' },
-  minoxidil: { name: 'Minoxidil' },
-  floss: { name: 'Flossing' },
-  creatine: { name: 'Creatine' },
-  guitar: { name: 'Guitar' },
-  singing: { name: 'Singing' },
-};
+import { type ReactNode, useEffect, useState } from 'react';
+import { type HabitState, LIMITS } from '../habits-be/src/habit';
 
 /**
  * The square at the left of a habit. It uses the colours of the calendar:
@@ -106,31 +95,94 @@ export const Chevron = ({ dir }: { dir: 'left' | 'right' | 'down' }) => (
   </svg>
 );
 
+/**
+ * A number that the user types. Empty means none. The text stays as typed
+ * (for example "102.") until it is a number.
+ */
+export const NumberInput = ({
+  value,
+  label,
+  placeholder = '0',
+  onChange,
+}: {
+  value: number | null;
+  label: string;
+  placeholder?: string;
+  onChange: (v: number | null) => void;
+}) => {
+  const [text, setText] = useState(value === null ? '' : String(value));
+  useEffect(() => {
+    setText((t) =>
+      t !== '' && Number(t) === value ? t : value === null ? '' : String(value),
+    );
+  }, [value]);
+  return (
+    <input
+      type="text"
+      inputMode="decimal"
+      className="number"
+      aria-label={label}
+      placeholder={placeholder}
+      value={text}
+      onFocus={(e) => e.target.select()}
+      onChange={(e) => {
+        const t = e.target.value.replace(',', '.');
+        if (!/^\d{0,6}(\.\d{0,2})?$/.test(t)) return;
+        setText(t);
+        if (t === '' || t === '.') onChange(null);
+        else if (!t.endsWith('.')) onChange(Number(t));
+      }}
+    />
+  );
+};
+
+/** Tap − and +, or tap the number and type. */
 export const Stepper = ({
   value,
-  onDown,
-  onUp,
-  labelDown,
-  labelUp,
+  unit,
+  step,
+  label,
+  onChange,
 }: {
-  value: string;
-  onDown: () => void;
-  onUp: () => void;
-  labelDown: string;
-  labelUp: string;
-}) => (
-  <span className="stepper-wrap">
-    <span className="muted">{value}</span>
-    <span className="stepper">
-      <button type="button" onClick={onDown} aria-label={labelDown}>
-        −
-      </button>
-      <button type="button" onClick={onUp} aria-label={labelUp}>
-        +
-      </button>
+  value: number;
+  unit: string;
+  step: number;
+  label: string;
+  onChange: (v: number) => void;
+}) => {
+  const move = (n: number) =>
+    onChange(
+      Math.min(LIMITS.number, Math.max(0, Number((value + n).toFixed(2)))),
+    );
+  return (
+    <span className="stepper-wrap">
+      <span className="muted stepper-value">
+        <NumberInput
+          label={label}
+          value={value === 0 ? null : value}
+          onChange={(v) => onChange(v ?? 0)}
+        />
+        {unit}
+      </span>
+      <span className="stepper">
+        <button
+          type="button"
+          onClick={() => move(-step)}
+          aria-label={`${label}: ${step} ${unit} less`}
+        >
+          −
+        </button>
+        <button
+          type="button"
+          onClick={() => move(step)}
+          aria-label={`${label}: ${step} ${unit} more`}
+        >
+          +
+        </button>
+      </span>
     </span>
-  </span>
-);
+  );
+};
 
 export const Switch = ({
   on,
@@ -151,4 +203,31 @@ export const Switch = ({
   >
     <span />
   </button>
+);
+
+/** One of some options, as iOS shows them. */
+export const Segments = <T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: { value: T; label: string }[];
+  value: T;
+  onChange: (v: T) => void;
+}) => (
+  <fieldset className="segments">
+    <legend className="hidden">{label}</legend>
+    {options.map((o) => (
+      <button
+        type="button"
+        key={o.value}
+        aria-pressed={o.value === value}
+        onClick={() => onChange(o.value)}
+      >
+        {o.label}
+      </button>
+    ))}
+  </fieldset>
 );

@@ -1,4 +1,11 @@
-import type { Day, DayStatus, Pause } from './day';
+import type {
+  DayStatus,
+  Entry,
+  Role,
+  Rule,
+  Spec,
+} from '../habits-be/src/habit';
+import type { Entries, Pause } from './day';
 
 /**
  * The calls to habits-be. The session is an HttpOnly cookie that the
@@ -41,11 +48,11 @@ export type Me = {
 };
 export type PublicUser = { username: string; name: string };
 
-/** The part of a day that followers see (REQ-HABITS-008). */
-export type SharedDay = Pick<
-  Day,
-  'gym' | 'oneRepMax' | 'runKm' | 'runRest' | 'guitarMinutes' | 'singingMinutes'
-> & { status: DayStatus };
+/** What followers see of a day (REQ-HABITS-008). */
+export type SharedDay = {
+  status: DayStatus;
+  chips: { text: string; rest: boolean }[];
+};
 
 export type Profile = {
   user: PublicUser;
@@ -78,18 +85,78 @@ export type Notification = {
   read: boolean;
 };
 
-export const fetchRange = async (
+/** One habit of the user (REQ-HABITS-017). */
+export type Habit = Rule & {
+  name: string;
+  private: boolean;
+  shared: { id: number; mine: boolean; listed: boolean } | null;
+};
+
+/** What the form of a habit saves. */
+export type HabitInput = {
+  name: string;
+  spec: Spec;
+  role: Role;
+  private: boolean;
+  share: boolean;
+};
+
+/** A habit on the public list (REQ-HABITS-019). */
+export type SharedHabit = {
+  id: number;
+  name: string;
+  spec: Spec;
+  owner: string | null;
+  users: number;
+  yesterday: number;
+  added: boolean;
+};
+
+const one = (slug: string) => `/mine/${encodeURIComponent(slug)}`;
+
+export const getHabits = async () =>
+  (await call<{ habits: Habit[] }>('/mine')).habits;
+
+export const createHabit = async (body: HabitInput) =>
+  (await call<{ habit: Habit }>('/mine', { method: 'POST', body })).habit;
+
+export const changeHabit = async (slug: string, body: Partial<HabitInput>) =>
+  (await call<{ habit: Habit }>(one(slug), { method: 'PUT', body })).habit;
+
+export const orderHabits = (slugs: string[]) =>
+  call('/mine', { method: 'PUT', body: { slugs } });
+
+export const removeHabit = (slug: string) =>
+  call(one(slug), { method: 'DELETE' });
+
+export const deleteHabit = (slug: string) =>
+  call(`${one(slug)}?forever=1`, { method: 'DELETE' });
+
+export const restoreHabit = (slug: string) =>
+  call(`${one(slug)}/restore`, { method: 'POST' });
+
+export const searchShared = async (q: string) =>
+  (await call<{ habits: SharedHabit[] }>(`/shared?q=${encodeURIComponent(q)}`))
+    .habits;
+
+export const addShared = async (id: number) =>
+  (await call<{ habit: Habit }>(`/shared/${id}/add`, { method: 'POST' })).habit;
+
+export const fetchLog = async (
   from: string,
   to: string,
-): Promise<{ date: string; day: Day }[]> =>
+): Promise<{ date: string; entries: Entries }[]> =>
   (
-    await call<{ days: { date: string; day: Day }[] }>(
-      `/days?from=${from}&to=${to}`,
+    await call<{ days: { date: string; entries: Entries }[] }>(
+      `/log?from=${from}&to=${to}`,
     )
   ).days;
 
-export const saveDay = async (date: string, day: Day): Promise<void> => {
-  await call(`/days/${date}`, { method: 'PUT', body: day });
+export const saveEntry = async (date: string, slug: string, entry: Entry) => {
+  await call(`/log/${date}/${encodeURIComponent(slug)}`, {
+    method: 'PUT',
+    body: entry,
+  });
 };
 
 export const getMe = () => call<{ user: Me | null; unread: number }>('/me');

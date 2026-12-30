@@ -70,9 +70,6 @@ const readEnv = () => {
     siteUrl: (
       process.env.HABITS_SITE_URL || 'https://habits.seanmizen.com'
     ).replace(/\/$/, ''),
-    // The rows from before the accounts go to this user (REQ-HABITS-006).
-    // It is on the server only (habits.env), never in git.
-    ownerEmail: process.env.HABITS_OWNER_EMAIL?.trim() || null,
     devCodes,
     secureCookie: production,
     smtp: mail,

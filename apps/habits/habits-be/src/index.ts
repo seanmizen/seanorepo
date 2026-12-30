@@ -1,20 +1,20 @@
 import { createAccounts } from './accounts';
 import { buildApp } from './app';
-import { createDayStore, openDatabase } from './db';
+import { openDatabase } from './db';
 import { readEnv } from './env';
 import { offMailer, smtpMailer } from './mail';
+import { createStore } from './store';
 
 const env = readEnv();
 const db = openDatabase(env.dbPath);
-const days = createDayStore(db);
+const store = createStore(db);
 const accounts = createAccounts(db);
 const mailer = env.smtp ? smtpMailer(env.smtp) : offMailer();
 const app = buildApp({
-  days,
+  store,
   accounts,
   mailer,
   siteUrl: env.siteUrl,
-  ownerEmail: env.ownerEmail,
   devCodes: env.devCodes,
   secureCookie: env.secureCookie,
   logLevel: env.logLevel,

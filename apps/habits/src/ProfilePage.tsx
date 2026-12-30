@@ -165,8 +165,17 @@ export const ProfilePage = ({
             </div>
           )}
           <p className="muted small hint">
-            Followers see training, practice and the colour of each day.
-            Minoxidil, flossing and creatine stay private.
+            {profile.isYou ? (
+              <>
+                This is what your followers see. Your private habits are not
+                here, and do not change the colours.{' '}
+                <Link className="text-link" href="/log/edit">
+                  Choose what is private
+                </Link>
+              </>
+            ) : (
+              `${name} can keep some habits private.`
+            )}
           </p>
           {profile.isYou && (
             <SettingsGroup
