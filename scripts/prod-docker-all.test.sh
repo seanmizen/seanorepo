@@ -6,7 +6,9 @@
 # When:  after a change to prod-docker-all.sh or log.sh.
 # Why:   a failed workspace must not stop the others (REQ-SERVER-018). The
 #        build output is at debug, and a failure shows its context at error
-#        (REQ-SERVER-019).
+#        (REQ-SERVER-019). With --since, an app is skipped only when
+#        select-apps.mjs says so (REQ-DEPLOY-008). select-apps.test.mjs tests
+#        the selection itself.
 #
 # Usage: bash scripts/prod-docker-all.test.sh   (exit 0 when every check passes)
 set -uo pipefail
@@ -47,7 +49,7 @@ EOF
 chmod +x "$t/bin/yarn"
 
 # LOG_PREFIX=yes is the decision that log.sh makes under systemd.
-run() { : > "$t/calls"; LOG_PREFIX=yes FAIL="$1" PATH="$t/bin:$PATH" "$t/repo/scripts/prod-docker-all.sh" > "$t/out" 2>&1; }
+run() { : > "$t/calls"; LOG_PREFIX=yes FAIL="$1" PATH="$t/bin:$PATH" "$t/repo/scripts/prod-docker-all.sh" "${@:2}" > "$t/out" 2>&1; }
 
 # What `journalctl -p <max>` shows. journald reads the <N> prefix and removes
 # it. A line with no prefix is at info (6).
@@ -71,4 +73,42 @@ check "a failure shows the last 30 lines of its output at error" \
      && ! journal 3 | grep -q "| build b line 10$" && ! journal 3 | grep -q "build a line"'
 run ""; rc=$?
 check "no failure exits 0" '[ "$rc" = 0 ] && ! grep -q FAILED "$t/out"'
+
+# A fake select-apps.mjs. It keeps its arguments and its stdin, prints $1 and
+# exits with $2.
+answer() {
+    printf '%s' "$1" > "$t/answer"
+    cat > "$t/repo/scripts/select-apps.mjs" << EOF
+import { readFileSync, writeFileSync } from 'node:fs';
+writeFileSync('$t/asked', process.argv.slice(2).join(' ') + '\n' + readFileSync(0, 'utf8'));
+process.stdout.write(readFileSync('$t/answer', 'utf8'));
+process.exit($2);
+EOF
+}
+calls() { tr "\n" " " < "$t/calls"; }
+
+echo "prod-docker-all.sh --since"
+answer $'skip\tb\nbuild\ta\tapps/a/x changed\n' 0
+run "" --since 0123456789; rc=$?
+check "a skipped app does not run" '[ "$rc" = 0 ] && [ "$(calls)" = "a " ]'
+check "select-apps.mjs gets the commit, and the directory and the name of each app" \
+    '[ "$(cat "$t/asked")" = "$(printf "%s\n" "--since 0123456789" "apps/b b" "apps/a a")" ]'
+check "-p info names the skipped app, and the reason for the selected app" \
+    'journal 6 | grep -qx "\[prod-docker-all\] skipped, no change since 0123456: b" \
+     && journal 6 | grep -qx "\[prod-docker-all\] a selected: apps/a/x changed"'
+answer $'skip\tb\n' 0
+run "" --since 0123456789
+check "an app with no answer runs" '[ "$(calls)" = "a " ]'
+answer $'skip\ta\nskip\tb\n' 0
+run "" --since 0123456789; rc=$?
+check "no changed app is a success" '[ "$rc" = 0 ] && [ -z "$(calls)" ]'
+answer $'skip\ta\nskip\tb\n' 1
+run "" --since 0123456789; rc=$?
+check "an error in the selection runs every app, with a warning" \
+    '[ "$rc" = 0 ] && [ "$(calls)" = "b a " ] && journal 4 | grep -q "every app is built"'
+answer "" 0
+run "" --since 0123456789
+check "an empty answer runs every app" '[ "$(calls)" = "b a " ]'
+run "" --sinc x; rc=$?
+check "an unknown argument exits 2 and runs nothing" '[ "$rc" = 2 ] && [ -z "$(calls)" ]'
 exit "$fail"

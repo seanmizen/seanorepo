@@ -300,3 +300,74 @@ does with the repository.
   - Test — `utils/debbie/2026-09-17/payload/assert.sh` › "custom-host-tools.service
     runs as $DEPLOY_USER, with no role condition"
 - **Relations:** depends-on REQ-DEPLOY-002
+
+## REQ-DEPLOY-008 — A deploy builds only the apps that changed
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1533
+- **Type:** functional
+- **Priority:** P1
+- **Statement:** When every app runs the code of the last deployed commit, the
+  deploy shall build and start only the apps with an input that changed since
+  that commit.
+- **Rationale:** A deploy of every app took more than 28 minutes, and the one
+  new app needed 42 seconds of that time. The Docker cache does not solve
+  this: most images copy the root `package.json` and `yarn.lock` before the
+  install, so each new app makes the other apps install again.
+
+  `yarn prod:docker` stays the deploy command (REQ-DEPLOY-004). `deploy.sh`
+  adds `--since <sha>`, with the SHA from the marker that it has already. With
+  no argument, the command does every app.
+
+  `scripts/select-apps.mjs` finds the inputs of an app in its directory, its
+  compose file and its dockerfiles, so a new app needs no list. The inputs are
+  the app directory, each `COPY` source, bind mount and env file in the
+  checkout, and `.dockerignore`. A change to `yarn.lock` counts only for the
+  packages that the image installs. A change to the root `package.json` counts
+  only for the fields that change an install. The `dev` profile does not
+  count.
+
+  The script can fail in one direction only: it builds too much. An app that
+  is skipped by mistake serves old code, and nothing says so. So an app with
+  inputs that the script cannot find is selected. The deploy does every app
+  with `--force`, after a reboot, after a deploy that failed or did not
+  finish, with no marker, and when the old commit is not in the repository.
+  It also does every app when it removed a container that never started
+  (REQ-SERVER-017).
+
+  A skipped app gets no new base image and does not read a changed file in
+  `/etc/seanorepo`. A person runs `deploy.sh --force` for these.
+- **Verification:**
+  - Test — `utils/debbie/2026-09-17/payload/assert.sh` › "the deploy builds
+    only the changed apps, or every app when it cannot be sure"
+  - Test — `utils/debbie/2026-09-17/payload/assert.sh` › "the selection of the
+    changed apps is correct" — it runs `scripts/select-apps.test.mjs`
+  - Test — `utils/debbie/2026-09-17/payload/assert.sh` › "yarn prod:docker runs
+    every app after a failure, with the build output at debug" — it runs
+    `scripts/prod-docker-all.test.sh`, which also tests `--since`
+- **Relations:**
+  - refines REQ-DEPLOY-004
+  - depends-on REQ-DEPLOY-002
+
+## REQ-DEPLOY-009 — A deploy trims the Docker build cache
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1533
+- **Type:** constraint
+- **Priority:** P2
+- **Statement:** At the end of each deploy, the host shall trim the Docker
+  build cache to 20 GB.
+- **Rationale:** The build cache grew to 81 GB on a disk of 110 GB. The SQLite
+  volumes and the images use the same disk. Docker removes the records that
+  no build used for the longest time first, so the next build of an app stays
+  fast.
+
+  The command removes no image, container or volume. The sites are up when it
+  runs, so its failure is a warning and not a failed deploy.
+- **Verification:**
+  - Test — `utils/debbie/2026-09-17/payload/assert.sh` › "the deploy builds
+    only the changed apps, or every app when it cannot be sure" — the prune
+    fails in this check, and the deploy must still exit 0
+- **Relations:** depends-on REQ-DEPLOY-002

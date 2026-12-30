@@ -151,7 +151,7 @@ fi
 marker_sha="$(sed -n 1p "$MARKER" 2> /dev/null || true)"
 marker_boot="$(sed -n 2p "$MARKER" 2> /dev/null || true)"
 # The third line is `failed` when `yarn prod:docker` failed for that SHA
-# (REQ-SERVER-018). An older marker has two lines, from a deploy that did not
+# (REQ-SERVER-018), or when a deploy stopped before its end (REQ-DEPLOY-008). An older marker has two lines, from a deploy that did not
 # fail.
 marker_apps="$(sed -n 3p "$MARKER" 2> /dev/null || true)"
 
@@ -255,13 +255,16 @@ docker network inspect edge > /dev/null 2>&1 || run_quiet docker network create 
 # That container never started, usually because its port was in use. A later
 # `docker compose up` starts the same container again and does not make it
 # again. Docker can then start it with no published port. The removal makes
-# `yarn prod:docker` make the container again, with its ports.
+# `yarn prod:docker` make the container again, with its ports. After such a
+# removal the deploy does every app, because a skipped app would have no
+# container (REQ-DEPLOY-008).
 #
 # The deploy does not remove a container with no compose label, because a
 # person started it by hand. It also does not remove a container from a compose
 # file outside this checkout. It writes a warning for each container with no
 # label, because such a container can hold the port of an app.
 #------------------------------------------------------------------------------
+removed_created=no
 remove_orphans() {
     local containers name state project files present ours f
     local -a cfgs
@@ -285,15 +288,56 @@ remove_orphans() {
             log_warn "removing container $name: its compose project '$project' is not in the checkout now ($files)"
         elif [ "$state" = created ]; then
             log_warn "removing container $name: it never started (state 'created'), so yarn prod:docker makes it again"
+            removed_created=yes
         else
             continue
         fi
         docker rm -f "$name" > /dev/null || log_err "could not remove container $name"
     done <<< "$containers"
 }
-remove_orphans || true
+orphans_ok=yes
+remove_orphans || orphans_ok=no
 
 run_quiet yarn install --immutable
+
+#------------------------------------------------------------------------------
+# Which apps? - REQ-DEPLOY-008
+#
+# `yarn prod:docker --since <sha>` builds only the apps that changed since that
+# commit. The deploy uses it only when every app runs the code of the last
+# deployed commit. In each other case it does every app: a build that was not
+# necessary costs minutes, and a skipped app serves old code until somebody
+# notices.
+#------------------------------------------------------------------------------
+every_app=""
+if [ "$FORCE" = true ]; then
+    every_app="--force"
+elif [ -z "$marker_sha" ]; then
+    every_app="no deploy is recorded on this machine"
+elif [ "$marker_apps" = failed ]; then
+    every_app="the last deploy failed or did not finish"
+elif [ -z "$boot_id" ] || [ "$boot_id" != "$marker_boot" ]; then
+    every_app="the host has rebooted since the last deploy"
+elif ! git cat-file -e "${marker_sha}^{commit}" 2> /dev/null; then
+    every_app="the last deployed commit ${marker_sha:0:7} is not in the repository"
+elif [ "$orphans_ok" = no ] || [ "$removed_created" = yes ]; then
+    every_app="a container was removed, or the containers are not known"
+fi
+prod_docker=(yarn prod:docker)
+if [ -n "$every_app" ]; then
+    log_info "apps: every app ($every_app)"
+else
+    log_info "apps: only the apps that changed since ${marker_sha:0:7}"
+    prod_docker+=(--since "$marker_sha")
+fi
+
+# From here until the marker below, the apps can be a mix of two commits. When
+# something stops this script in that time, the next deploy must do every app.
+# So the marker keeps the old SHA and says `failed`. Without a marker, the
+# next deploy does every app already.
+if [ -n "$marker_sha" ]; then
+    printf '%s\n%s\n%s\n' "$marker_sha" "$marker_boot" failed > "$MARKER"
+fi
 
 # A failure in one app does not stop the steps below (REQ-SERVER-018). The edge
 # and the tunnel do not need every app to start. The script records
@@ -305,7 +349,7 @@ run_quiet yarn install --immutable
 # run_quiet itself (REQ-SERVER-019).
 exit_status=0
 apps_status=ok
-if ! yarn prod:docker; then
+if ! "${prod_docker[@]}"; then
     log_err "yarn prod:docker failed - one or more apps did not start. The deploy continues, and the next poll tries again"
     apps_status=failed
     exit_status=1
@@ -427,9 +471,15 @@ else
     fi
 fi
 
-# prod:docker builds every workspace every time, so untagged layers accumulate
-# fast on a home server's disk.
+# Each build leaves untagged layers, and they accumulate fast on a home
+# server's disk.
 docker image prune -f > /dev/null
+
+# The build cache keeps the records that a build used last, up to 20 GB
+# (REQ-DEPLOY-009). This command does not remove images, containers or
+# volumes. A failure is not a failed deploy: the sites are up.
+run_quiet docker builder prune --force --max-used-space 20GB \
+    || log_warn "could not trim the Docker build cache"
 
 log_info "done"
 exit "$exit_status"

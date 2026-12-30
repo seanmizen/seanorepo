@@ -315,7 +315,8 @@ All commands run from your computer. Replace `<name>` with the target machine's
 | follow the release poller and deploys | `ssh srv@<name>.local journalctl -u custom-release-poll.service -u custom-deploy.service -f` |
 | see the deploy's own lines only (started, failed, done) | `ssh srv@<name>.local journalctl -u custom-deploy.service -p info` |
 | see the deploy failures only, with the output of each failed tool | `ssh srv@<name>.local journalctl -u custom-deploy.service -p err` |
-| deploy now, whatever changed | `ssh srv@<name>.local ~/projects/seanorepo/utils/debbie/2026-09-17/services/deploy.sh --force` |
+| see which apps a deploy built or skipped, and why | `ssh srv@<name>.local journalctl -u custom-deploy.service -p info \| grep prod-docker-all` |
+| build and start every app now, whatever changed | `ssh srv@<name>.local ~/projects/seanorepo/utils/debbie/2026-09-17/services/deploy.sh --force` |
 | check whether an update needs a reboot | `ssh srv@<name>.local cat /var/run/reboot-required` |
 | see recent security updates | `ssh srv@<name>.local 'journalctl -u unattended-upgrades --no-pager \| tail -40'` |
 | reboot or power off | `ssh srv@<name>.local sudo systemctl reboot` (or `poweroff`) |
@@ -326,6 +327,29 @@ the power button for four seconds. The firmware then cuts the power.
 
 Security updates install automatically. The target machine never reboots on
 its own, so a kernel fix waits until you reboot it.
+
+### Which apps a deploy builds
+
+A deploy builds only the apps that changed since the last deployed commit
+(REQ-DEPLOY-008). It does every app after a reboot, after a failed deploy, and
+when it cannot be sure. To see the selection for a commit, run this in a
+checkout. It builds nothing:
+
+```bash
+echo "apps/habits habits" | node scripts/select-apps.mjs --since <sha>
+```
+
+**Run `deploy.sh --force` at intervals, for example one time each month.** A
+skipped app gets no new base image, so it also gets no security fix from that
+image. Also run it:
+
+- after a change to a file in `/etc/seanorepo`. A skipped app keeps the old
+  values.
+- when you stopped or removed the container of an app. A deploy that skips the
+  app does not start it again.
+
+At its end, each deploy trims the Docker build cache to 20 GB
+(REQ-DEPLOY-009).
 
 ### Change a file that setup writes
 
