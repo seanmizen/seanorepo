@@ -65,6 +65,7 @@ MainWindow::MainWindow(Files *files, Theme theme)
     setAttribute(Qt::WA_TranslucentBackground); // for the border only. The parts inside fill all their pixels
     setMinimumSize(500, 260);
     addCommands();
+    addFocusKeys();
 
     auto *box = new QVBoxLayout(this);
     box->setContentsMargins(1, 1, 1, 1);
@@ -251,10 +252,10 @@ void MainWindow::addCommands()
     add("forward", "Forward", {Qt::ALT | Qt::Key_Right}, [this] { view()->goToStep(view()->stepIndex() + 1); },
         [this] { return view() && view()->stepIndex() + 1 < view()->steps().size(); });
     add("up", "Up", {Qt::ALT | Qt::Key_Up}, [this] { view()->up(); }, [this] { return view() && view()->canGoUp(); });
-    add("refresh", "Refresh", {Qt::Key_F5, Qt::CTRL | Qt::Key_R}, [this] { view()->reload(); }, listed);
+    add("refresh", "Refresh", {Qt::Key_F5, Qt::CTRL | Qt::Key_R, Qt::CTRL | Qt::Key_F5}, [this] { view()->reload(); }, listed);
     add("open", "Open", {}, [this] { view()->openSelected(); }, some);
     add("cut", "Cut", {Qt::CTRL | Qt::Key_X}, [this] { view()->copy(true); }, free);
-    add("copy", "Copy", {Qt::CTRL | Qt::Key_C}, [this] { view()->copy(false); }, [there, bin] { return there() && !bin(); });
+    add("copy", "Copy", {Qt::CTRL | Qt::Key_C, Qt::CTRL | Qt::Key_Insert}, [this] { view()->copy(false); }, [there, bin] { return there() && !bin(); });
     add("copyPath", "Copy path", {Qt::CTRL | Qt::SHIFT | Qt::Key_C},
         [this] {
             QStringList out;
@@ -263,7 +264,7 @@ void MainWindow::addCommands()
             QApplication::clipboard()->setText(out.join(QLatin1Char('\n')));
         },
         some);
-    add("paste", "Paste", {Qt::CTRL | Qt::Key_V}, [this] { view()->paste(); }, [this, real] { return real() && !view()->isSearch() && m_files->clipboardHasFiles(); });
+    add("paste", "Paste", {Qt::CTRL | Qt::Key_V, Qt::SHIFT | Qt::Key_Insert}, [this] { view()->paste(); }, [this, real] { return real() && !view()->isSearch() && m_files->clipboardHasFiles(); });
     add("undo", "Undo", {Qt::CTRL | Qt::Key_Z}, [this] { m_files->undo(); },
         [this] { return m_files->canUndo(); });
     add("delete", "Delete", {Qt::Key_Delete, Qt::CTRL | Qt::Key_D}, [this] { view()->remove(false); }, free);
@@ -317,7 +318,7 @@ void MainWindow::addCommands()
         add(qPrintable(n.command()), n.title, {Qt::CTRL | Qt::SHIFT | Qt::Key(key++)}, [this, l = n.look] { chooseLook(l); }, listed,
             [this, l = n.look] { return view()->look() == l; }, "View");
     auto details = [this, listed] { return listed() && view()->look() == Looks::Details; };
-    add("fitColumns", "Size all columns to fit", {}, [this] { view()->list()->fitAllColumns(); }, details);
+    add("fitColumns", "Size all columns to fit", {Qt::CTRL | Qt::Key_Plus}, [this] { view()->list()->fitAllColumns(); }, details);
     add("chooseColumns", "Choose columns...", {}, [this] { view()->list()->chooseColumns(); }, details);
     auto folder = [this, one, there, bin] { return one() && there() && !bin() && view()->selectedItems().first().folder; };
     auto isPin = [this] { return m_pins.contains(Location::normal(view()->selectedItems().first().target)); };
@@ -342,6 +343,9 @@ void MainWindow::addCommands()
         folder);
     add("openFileLocation", "Open file location", {}, [this] { view()->openFileLocation(); }, [this, one] { return one() && view()->isSearch(); });
     add("newWindow", "Open new window", {Qt::CTRL | Qt::Key_N}, [this] { openWindow(view()->url()); });
+    add("fullScreen", "Full screen", {Qt::Key_F11}, [this] { setWindowState(windowState() ^ Qt::WindowFullScreen); },
+        [] { return true; }, [this] { return isFullScreen(); });
+    add("expandToFolder", "Expand to open folder", {Qt::CTRL | Qt::SHIFT | Qt::Key_E}, [this] { m_nav->expandToCurrent(); });
     add("close", "Close", {Qt::CTRL | Qt::Key_W}, [this] { closeView(m_current); });
     add("options", "Change folder and search options", {}, [this] { showOptions(); });
     // Tested on Windows 10: Ctrl+L and Alt+D select all the text. F4 opens the
@@ -372,6 +376,69 @@ void MainWindow::addCommands()
         m_status->details()->setOn(view()->look() == Looks::Details);
         m_status->largeIcons()->setOn(view()->look() == Looks::LargeIcons);
     });
+}
+// These move the focus and change nothing, so they are no commands.
+void MainWindow::addFocusKeys()
+{
+    auto on = [this](QKeySequence key, std::function<void()> run) { connect(new QShortcut(key, this), &QShortcut::activated, this, run); };
+    on(Qt::Key_F6, [this] { moveFocus(true, true); });
+    on(Qt::SHIFT | Qt::Key_F6, [this] { moveFocus(false, true); });
+    // The ribbon of Windows. We have its first buttons, in the title bar.
+    on(Qt::Key_F10, [this] { m_title->takeFocus(); });
+    connect(m_title, &TitleBar::focusLeft, this, [this] { view()->setFocus(Qt::TabFocusReason); });
+    on(Qt::SHIFT | Qt::Key_F10, [this] { // Qt has only the Menu key here
+        QWidget *w = focusWidget();
+        if (!w)
+            return;
+        const QPoint p = w->inputMethodQuery(Qt::ImCursorRectangle).toRect().center();
+        QContextMenuEvent e(QContextMenuEvent::Keyboard, p, w->mapToGlobal(p));
+        QApplication::sendEvent(w, &e);
+    });
+}
+bool MainWindow::focusNextPrevChild(bool next)
+{
+    moveFocus(next, false);
+    return true;
+}
+// The order of Windows: the files, the sort buttons, the status bar, the toolbar
+// and the navigation pane.
+void MainWindow::moveFocus(bool next, bool part)
+{
+    struct Stop { int part; QWidget *widget; };
+    QList<Stop> stops;
+    QList<QWidgetList> parts = view() ? view()->parts() : QList<QWidgetList>();
+    const int row = int(parts.size()) + 1;
+    parts << QWidgetList{m_status->details(), m_status->largeIcons()} << m_row->stops() << QWidgetList{m_nav};
+    for (int i = 0; i < parts.size(); ++i)
+        for (QWidget *w : std::as_const(parts[i]))
+            if (w->isVisibleTo(this) && w->isEnabled())
+                stops.append({i, w});
+    if (stops.isEmpty())
+        return;
+    const QWidget *now = focusWidget();
+    int at = -1, in = -1; // the stop with the focus, and its part
+    for (int i = 0; now && i < stops.size(); ++i)
+        if (stops[i].widget == now || stops[i].widget->isAncestorOf(now)) { // the header is in the list, and comes later
+            at = i;
+            in = stops[i].part;
+        }
+    auto first = [&](int p) { return int(std::find_if(stops.begin(), stops.end(), [p](const Stop &s) { return s.part >= p; }) - stops.begin()); };
+    const int n = int(stops.size());
+    if (at < 0 && now && (now == m_row || m_row->isAncestorOf(now))) { // its background
+        in = row;
+        at = first(row) - (next ? 1 : 0);
+    }
+    int to = 0;
+    if (!part)
+        to = at < 0 && !next ? n - 1 : (at + (next ? 1 : -1) + n) % n;
+    else if (next)
+        to = first(in + 1) % n;
+    else
+        to = first(stops[in < 0 || first(in) == 0 ? n - 1 : first(in) - 1].part);
+    QWidget *w = stops[to].widget;
+    if (part && w == m_status->details() && m_status->largeIcons()->isChecked())
+        w = m_status->largeIcons();
+    w->setFocus(next ? Qt::TabFocusReason : Qt::BacktabFocusReason);
 }
 void MainWindow::openWindow(const QUrl &url)
 {
@@ -675,7 +742,7 @@ void MainWindow::changeEvent(QEvent *e)
 void MainWindow::closeEvent(QCloseEvent *e)
 {
     QSettings s = settings();
-    if (!isMaximized())
+    if (!isMaximized() && !isFullScreen())
         s.setValue(QStringLiteral("size"), size());
     s.setValue(QStringLiteral("navWidth"), m_split->sizes().first());
     QWidget::closeEvent(e);

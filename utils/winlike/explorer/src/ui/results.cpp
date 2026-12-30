@@ -584,6 +584,7 @@ TextPane::TextPane(const Files *files, QWidget *parent)
     setMinimumWidth(120);
     setFocusProxy(m_list);
 }
+QWidgetList TextPane::stops() const { return {m_list, m_flat, m_open, m_close}; }
 void TextPane::setTitle(const QString &t)
 {
     if (t == m_title)

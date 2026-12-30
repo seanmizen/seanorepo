@@ -345,8 +345,31 @@ bool FolderView::dragEvent(FileList *list, QEvent *e)
     }
     return true;
 }
+QList<QWidgetList> FolderView::parts() const
+{
+    // The text pane is ours, so its place in the order is our choice.
+    return {{list()}, {list()->header()}, m_text->stops()};
+}
+// The selected files, or the folder. Qt gives the middle of the list if there is no
+// current file, and some file can be there.
+void FolderView::menuFromKeys(QTreeView *l)
+{
+    const QItemSelectionModel *chosen = l->selectionModel();
+    const bool onFile = chosen->hasSelection();
+    const QModelIndex now = l->currentIndex(), i = chosen->isRowSelected(now.row(), now.parent()) ? now : chosen->selectedRows().value(0);
+    if (!onFile && l == m_text->list())
+        return;
+    const QRect r = l->visualRect(i.siblingAtColumn(FileTable::Name)), all = l->viewport()->rect();
+    const QPoint p = onFile ? QPoint(r.x() + qMin(r.width(), 40) / 2, r.center().y()) : QPoint(20, 20);
+    Q_EMIT menuRequested(l->viewport()->mapToGlobal(QPoint(qBound(0, p.x(), all.right()), qBound(0, p.y(), all.bottom()))), onFile);
+}
 bool FolderView::eventFilter(QObject *o, QEvent *e)
 {
+    if (e->type() == QEvent::ContextMenu && static_cast<QContextMenuEvent *>(e)->reason() == QContextMenuEvent::Keyboard)
+        if (auto *l = qobject_cast<QTreeView *>(o)) {
+            menuFromKeys(l);
+            return true;
+        }
     switch (e->type()) {
     case QEvent::DragEnter:
     case QEvent::DragMove:

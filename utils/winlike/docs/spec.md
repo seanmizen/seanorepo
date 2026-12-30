@@ -745,6 +745,59 @@ A menu is never higher than the screen. Ours, not measured: the arrows are 16 px
 high, and a notch of the wheel moves three items. A letter goes to the next item
 that starts with it. If an item has that letter underlined, that item runs.
 
+## Keyboard and screen readers
+
+**Source** tells how sure a row is:
+
+- **Guide**: Microsoft describes it.
+- **Ours**: our choice. Windows was not measured.
+
+### Order of the focus
+
+| Keys | Result | Source |
+|---|---|---|
+| F6 | The files, the sort buttons, the status bar, the toolbar, the navigation pane, then the files again | Guide |
+| Shift+F6 | The opposite order | Guide |
+| F6 to the sort buttons | The column that gives the order. The other views have no sort buttons | Guide |
+| F6 to the toolbar | The first button that is on | Guide |
+| F6 to the status bar | The view button that is on, or Details | Ours |
+| F6 to the text pane of a search | After the sort buttons | Ours. Windows has no such pane |
+| F6 to the files | The current file, or the first one. It is not selected | Ours |
+| Tab, Shift+Tab | The same order, but each button of a part has a stop | Guide for the toolbar. Ours for the rest |
+| Tab from the toolbar buttons | The search box. The address bar has F4 and Ctrl+L | Ours |
+
+### Keys in each part
+
+| Part | Keys | Source |
+|---|---|---|
+| Sort buttons | Left and Right go to the next column. Enter sorts, as a click does | Guide |
+| Sort buttons | Space sorts, and Shift+F10 opens the menu of the column | Ours |
+| Toolbar | Enter presses the button | Guide |
+| Navigation pane | Up and Down open the folder at once. Enter opens the row with the focus | Ours. The guide names only Enter as the key that opens |
+| Navigation pane | Plus and Minus of the number pad open and close a row | Ours |
+| Navigation pane | Ctrl+Shift+E opens the rows above the open folder | Guide |
+| Title bar | F10 goes to the first button, Left and Right to the others. Esc goes to the files | Ours, until there is a ribbon |
+| Files | Shift+F10 opens the menu of the selected files. With no selected file, it opens the menu of the folder | Guide for a file. Ours for the folder |
+
+A part with the focus shows it. The buttons and the sort buttons have a frame of 1 px in
+the colour of their text. If the open folder has no row in the navigation pane, the frame
+is on the first row. The frames are ours, not measured.
+
+### What a screen reader gets
+
+| Part | Name | Role |
+|---|---|---|
+| Files | Items View | Tree with columns |
+| Sort button | The name of the column, and "Sorted ascending" or "Sorted descending" | Button |
+| Status bar | The number of items, and the selection | Status bar |
+| View buttons | Details, Large Icons | Radio button |
+| Toolbar | Back, Forward, Recent locations, Up | Button |
+| Address bar | "Address: " and the path. Each folder and each arrow is a button | Group |
+| Navigation pane | Each row, its level, and if it is open, closed or selected | Tree |
+| Title bar | Each button | Button |
+
+"Items View" is the name in the guide. The other names are ours.
+
 ## Not measured yet
 
 Until we measure these, our version is the nearest measured value or our choice:
@@ -757,6 +810,7 @@ Until we measure these, our version is the nearest measured value or our choice:
 - The Stop symbol in place of Refresh.
 - The preview pane and the details pane: width, colours, and text when no file is
   selected.
+- Each row with "Ours" in "Keyboard and screen readers".
 - The divider of a side pane: colour, hover, and the width that the pointer can
   hold.
 

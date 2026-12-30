@@ -4,9 +4,11 @@
 #include "palette.h"
 #include <QUrl>
 #include <QWidget>
+#include <array>
 
 class AddressBar;
 class Files;
+class PartButton;
 class QLineEdit;
 
 class AddressRow : public QWidget
@@ -23,6 +25,7 @@ public:
     // The row holds no history. Each folder view has its own, so that tabs work.
     void placesChanged(); // the same folder can have other crumbs now
     void setState(const QUrl &url, const QList<QUrl> &steps, int at, bool searching = false);
+    QWidgetList stops() const; // for Tab, in its order
     void setSearch(const QString &text); // the text of the view that is shown now
     void setPalette10(const Palette &p);
 
@@ -46,10 +49,13 @@ protected:
 private:
     int buttonAt(QPoint p) const;
     bool enabled(int button) const;
+    void press(int button);
+    void tellButtons(); // the state of each one
     QRect searchRect() const;
     Files *m_files;
     AddressBar *m_bar;
     QLineEdit *m_search;
+    std::array<PartButton *, 4> m_buttons;
     QList<QUrl> m_steps;
     int m_at = -1, m_searchWidth = 266, m_hot = -1;
     QUrl m_url;

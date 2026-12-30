@@ -64,6 +64,8 @@ void StatusBar::setPalette10(const WindowPalette &p)
 void StatusBar::setParts(const QStringList &parts)
 {
     m_parts = parts;
+    if (const QString name = parts.join(QStringLiteral(", ")); name != accessibleName())
+        setAccessibleName(name);
     update();
 }
 StatusBar::Layout StatusBar::layoutFor(int width) const
