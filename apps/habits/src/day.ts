@@ -27,6 +27,8 @@ export type Day = {
   creatineScoops: number;
   guitarMinutes: number;
   singingMinutes: number;
+  /** The user touched the day (REQ-HABITS-010). No reminder for it. */
+  acknowledged: boolean;
 };
 
 export const emptyDay = (): Day => ({
@@ -39,6 +41,7 @@ export const emptyDay = (): Day => ({
   creatineScoops: 0,
   guitarMinutes: 0,
   singingMinutes: 0,
+  acknowledged: false,
 });
 
 /** The habits. A habit is done when it has an entry that is not a rest. */
@@ -92,7 +95,11 @@ export const habitState = (d: Day, h: Habit): HabitState => {
   return habitRest(d, h) ? 'rest' : 'none';
 };
 
-export type DayStatus = 'full' | 'partial' | 'empty';
+/**
+ * paused: no entry, on a day with tracking off (REQ-HABITS-011). An
+ * unset day and a day with nothing done are the same: empty.
+ */
+export type DayStatus = 'full' | 'partial' | 'paused' | 'empty';
 
 /**
  * The colour of a day in the calendar (REQ-HABITS-004). Full: a gym session
@@ -101,12 +108,12 @@ export type DayStatus = 'full' | 'partial' | 'empty';
  * some entry, a rest day too. Empty: no
  * entry.
  */
-export const dayStatus = (d: Day | undefined): DayStatus => {
-  if (!d) return 'empty';
+export const dayStatus = (d: Day | undefined, paused = false): DayStatus => {
+  if (!d) return paused ? 'paused' : 'empty';
   const any =
     HABITS.some((h) => habitLogged(d, h)) ||
     LIFTS.some((l) => d.oneRepMax[l] !== null);
-  if (!any) return 'empty';
+  if (!any) return paused ? 'paused' : 'empty';
   const all =
     (habitDone(d, 'gym') || habitDone(d, 'run')) &&
     d.minoxidil.am &&
@@ -133,3 +140,18 @@ export const addDays = (key: string, n: number): string => {
 };
 
 export const todayKey = () => dateKey(new Date());
+
+/** The words for a day colour, for a screen reader. */
+export const STATUS_WORDS: Record<DayStatus | 'future', string> = {
+  full: 'all done',
+  partial: 'partly done',
+  paused: 'not tracked',
+  empty: 'nothing logged',
+  future: 'later',
+};
+
+/** A pause of tracking: from `start` to the day before `end`. */
+export type Pause = { start: string; end: string | null };
+
+export const inPause = (pauses: Pause[], date: string) =>
+  pauses.some((p) => p.start <= date && (p.end === null || p.end > date));

@@ -42,7 +42,12 @@ export const useDays = () => {
   }, []);
 
   const update = useCallback((date: string, change: (d: Day) => Day) => {
-    const day = change(daysRef.current[date] ?? emptyDay());
+    // Each change acknowledges the day, also a change back to nothing
+    // (REQ-HABITS-010). The backend sets the flag too.
+    const day = {
+      ...change(daysRef.current[date] ?? emptyDay()),
+      acknowledged: true,
+    };
     commit({ ...daysRef.current, [date]: day });
     clearTimeout(timers.current[date]);
     setSaveState('saving');

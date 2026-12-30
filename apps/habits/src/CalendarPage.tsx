@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import {
   type Day,
   dateKey,
@@ -10,9 +10,11 @@ import {
   habitDone,
   habitRest,
   habitState,
+  STATUS_WORDS,
   todayKey,
 } from './day';
 import { Chevron, HABIT_INFO, HabitIcon } from './habits';
+import { PausedContext } from './paused';
 
 const MONTHS = [
   'January',
@@ -75,6 +77,7 @@ type Props = {
 
 /** A month. Each day has the colour of its status (REQ-HABITS-004). */
 export const CalendarPage = ({ date, days, load, openDay }: Props) => {
+  const paused = useContext(PausedContext);
   const today = todayKey();
   const [month, setMonth] = useState(() => {
     const d = fromKey(date);
@@ -94,7 +97,9 @@ export const CalendarPage = ({ date, days, load, openDay }: Props) => {
     dateKey(new Date(month.y, month.m, i + 1)),
   );
   const atLatest = to >= today;
-  const counted = keys.filter((k) => k <= today).map((k) => dayStatus(days[k]));
+  const counted = keys
+    .filter((k) => k <= today)
+    .map((k) => dayStatus(days[k], paused(k)));
   const full = counted.filter((s) => s === 'full').length;
   const partial = counted.filter((s) => s === 'partial').length;
   const move = (n: number) => {
@@ -151,14 +156,14 @@ export const CalendarPage = ({ date, days, load, openDay }: Props) => {
           ))}
           {keys.map((k, i) => {
             const future = k > today;
-            const st = future ? 'future' : dayStatus(days[k]);
+            const st = future ? 'future' : dayStatus(days[k], paused(k));
             return (
               <button
                 type="button"
                 key={k}
                 disabled={future}
                 className="cal-cell"
-                aria-label={`${i + 1} ${MONTHS[month.m]}, ${st === 'full' ? 'all done' : st === 'partial' ? 'partly done' : st === 'empty' ? 'nothing logged' : 'later'}`}
+                aria-label={`${i + 1} ${MONTHS[month.m]}, ${STATUS_WORDS[st]}`}
                 aria-pressed={k === sel}
                 onClick={() => setSel(k)}
               >
@@ -179,6 +184,10 @@ export const CalendarPage = ({ date, days, load, openDay }: Props) => {
           <span>
             <span className="dot tiny partial" />
             Partly
+          </span>
+          <span>
+            <span className="dot tiny paused" />
+            Paused
           </span>
           <span>
             <span className="dot tiny empty" />

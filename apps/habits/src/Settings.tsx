@@ -1,0 +1,109 @@
+import { useEffect, useState } from 'react';
+import { getSettings, putSettings, type Settings } from './api';
+import { addDays, todayKey } from './day';
+import { Switch } from './habits';
+
+/**
+ * Send emails, and stop tracking (holiday mode), on the user's own page
+ * (REQ-HABITS-011). The two settings are separate: a change to one never
+ * changes the other.
+ */
+export const SettingsGroup = ({
+  onChange,
+}: {
+  onChange: (s: Settings) => void;
+}) => {
+  const [s, setS] = useState<Settings | null>(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    getSettings().then(setS, () => setError('Could not load the settings.'));
+  }, []);
+
+  const save = async (change: Parameters<typeof putSettings>[0]) => {
+    setError('');
+    try {
+      const next = await putSettings(change);
+      setS(next);
+      onChange(next);
+    } catch {
+      setError('Could not save the setting. Try again.');
+    }
+  };
+
+  if (!s) return error ? <p className="error hint">{error}</p> : null;
+  const tomorrow = addDays(todayKey(), 1);
+
+  return (
+    <>
+      <div className="section-label">SETTINGS</div>
+      <div className="group">
+        <div className="row static setting">
+          <span className="grow">
+            Send emails
+            <span className="muted small sub">
+              The noon reminder. Off: it still goes to your inbox.
+            </span>
+          </span>
+          <Switch
+            on={s.sendEmails}
+            label="Send emails"
+            onChange={(v) => save({ sendEmails: v })}
+          />
+        </div>
+        <div className="row static setting">
+          <span className="grow">
+            Stop tracking my habits
+            <span className="muted small sub">
+              (this also works as holiday mode)
+            </span>
+          </span>
+          <Switch
+            on={!s.tracking}
+            label="Stop tracking my habits"
+            onChange={(v) => save({ tracking: !v })}
+          />
+        </div>
+        {!s.tracking && (
+          <label className="row static setting">
+            <span className="grow">Re-activate your habits on this date:</span>
+            <input
+              type="date"
+              className="inline date"
+              min={tomorrow}
+              value={s.resumeOn ?? ''}
+              onChange={(e) => save({ resumeOn: e.target.value || null })}
+            />
+          </label>
+        )}
+      </div>
+      <div className="section-label">REVIEW EMAILS</div>
+      <div className="group">
+        {(
+          [
+            ['week', 'Week in review', 'Each Monday.'],
+            ['month', 'Month in review', 'On the 1st of each month.'],
+            [
+              'year',
+              'Year in review',
+              'On the Spotify Wrapped day, early December.',
+            ],
+          ] as const
+        ).map(([k, name, when]) => (
+          <div className="row static setting" key={k}>
+            <span className="grow">
+              {name}
+              <span className="muted small sub">{when}</span>
+            </span>
+            <Switch
+              on={s.reviews[k]}
+              label={name}
+              onChange={(v) => save({ reviews: { [k]: v } })}
+            />
+          </div>
+        ))}
+      </div>
+      {error && <p className="error small hint">{error}</p>}
+    </>
+  );
+};

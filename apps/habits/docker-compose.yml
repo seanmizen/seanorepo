@@ -1,13 +1,12 @@
 # habits - habits.seanmizen.com
 # Ports: 4140 (FE, the page) / 4141 (BE, habits-be).
 #
-# Cloudflare Access covers all of habits.seanmizen.com
-# (infra/cloudflare/access.tf, REQ-HABITS-002). The page is not on the LAN
-# edge (infra/edge): Access needs the HTTPS of the tunnel.
+# Users sign in with a code by email (REQ-HABITS-006). The page is not on the
+# LAN edge (infra/edge): the session cookie needs the HTTPS of the tunnel.
 #
-# /etc/seanorepo/habits.env holds the Access values
-# (HABITS_ACCESS_TEAM_DOMAIN, HABITS_ACCESS_AUD), which are not secret.
-# Without it, the data routes answer 503.
+# habits-be reads the SMTP_* values from /etc/seanorepo/cron.env (the shared
+# sender of apps/cron), and HABITS_OWNER_EMAIL from
+# /etc/seanorepo/habits.env. Neither file is in git.
 
 x-frontend-base: &frontend-base
   container_name: habits
@@ -52,13 +51,15 @@ services:
       - DB_PATH=/app/db/habits.sqlite
       - LOG_LEVEL=info
     env_file:
+      - path: /etc/seanorepo/cron.env
+        required: false
       - path: /etc/seanorepo/habits.env
         required: false
     profiles: ["prod"]
     restart: unless-stopped
     volumes:
       - habits_data:/app/db
-    # The cron job habits-reminder asks habits-backend:4141 on the edge
+    # The cron job habits-reminder calls habits-backend:4141 on the edge
     # network (REQ-HABITS-005). The edge (Caddy) has no block for it.
     networks:
       default: {}
@@ -71,8 +72,8 @@ services:
       - PORT=4141
       - DB_PATH=/app/db/habits.sqlite
       - LOG_LEVEL=debug
-      # Local only: the data routes need no Cloudflare Access.
-      - HABITS_DEV_AUTH=1
+      # Local only: the sign-in code shows on the page, not in an email.
+      - HABITS_DEV_CODES=1
     profiles: ["dev"]
     volumes:
       - type: bind

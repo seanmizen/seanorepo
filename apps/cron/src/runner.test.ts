@@ -168,22 +168,26 @@ describe('habits-reminder', () => {
     );
   });
 
-  test('sends one email when yesterday has no entry', async () => {
+  test('a run with reminders is a notice, and the job sends no email itself', async () => {
     const { habitsReminder } = await import('./jobs/habits-reminder');
     const db = openDb(':memory:');
-    serve({ body: JSON.stringify({ date: 'x', logged: false }) });
-    await runJob(db, habitsReminder);
-    expect(devOutbox).toHaveLength(1);
-    expect(devOutbox[0].text).toContain('habits.seanmizen.com/?date=');
-    expect(recentRuns(db, 'habits-reminder', 1)[0].status).toBe('notice');
-  });
-
-  test('sends nothing when yesterday has an entry', async () => {
-    const { habitsReminder } = await import('./jobs/habits-reminder');
-    const db = openDb(':memory:');
-    serve({ body: JSON.stringify({ date: 'x', logged: true }) });
+    serve({
+      body: JSON.stringify({ date: 'x', reminded: 2, emailed: 2, failed: 0 }),
+    });
     await runJob(db, habitsReminder);
     expect(devOutbox).toHaveLength(0);
+    const run = recentRuns(db, 'habits-reminder', 1)[0];
+    expect(run.status).toBe('notice');
+    expect(run.summary).toContain('2 reminded');
+  });
+
+  test('a run with no reminders is ok', async () => {
+    const { habitsReminder } = await import('./jobs/habits-reminder');
+    const db = openDb(':memory:');
+    serve({
+      body: JSON.stringify({ date: 'x', reminded: 0, emailed: 0, failed: 0 }),
+    });
+    await runJob(db, habitsReminder);
     expect(recentRuns(db, 'habits-reminder', 1)[0].status).toBe('ok');
   });
 
@@ -194,5 +198,31 @@ describe('habits-reminder', () => {
     await runJob(db, habitsReminder);
     expect(devOutbox).toHaveLength(0);
     expect(recentRuns(db, 'habits-reminder', 1)[0].status).toBe('error');
+  });
+});
+
+describe('habits-review', () => {
+  test('the Wrapped day is the Wednesday after US Thanksgiving', async () => {
+    const { wrappedDay } = await import('./jobs/habits-review');
+    expect(wrappedDay(2024)).toBe('2024-12-04');
+    expect(wrappedDay(2025)).toBe('2025-12-03');
+    expect(wrappedDay(2026)).toBe('2026-12-02');
+    expect(wrappedDay(2027)).toBe('2027-12-01');
+  });
+
+  test('a month review with emails is a notice', async () => {
+    const { habitsMonthReview } = await import('./jobs/habits-review');
+    const db = openDb(':memory:');
+    serve({
+      body: JSON.stringify({
+        from: 'a',
+        to: 'b',
+        users: 2,
+        emailed: 2,
+        failed: 0,
+      }),
+    });
+    await runJob(db, habitsMonthReview);
+    expect(recentRuns(db, 'habits-month-review', 1)[0].status).toBe('notice');
   });
 });

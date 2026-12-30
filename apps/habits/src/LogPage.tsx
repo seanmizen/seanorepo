@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useContext, useEffect, useState } from 'react';
 import {
   addDays,
   type Day,
@@ -13,10 +13,12 @@ import {
   habitRest,
   habitState,
   LIFTS,
+  STATUS_WORDS,
   todayKey,
 } from './day';
 import { Chevron, HABIT_INFO, HabitIcon, Stepper, Switch } from './habits';
 import { LiftInput } from './LiftInput';
+import { PausedContext } from './paused';
 import type { SaveState } from './useDays';
 
 const DAY_NAMES = [
@@ -95,6 +97,7 @@ export const LogPage = ({
   saveState,
 }: Props) => {
   const today = todayKey();
+  const paused = useContext(PausedContext);
   const [open, setOpen] = useState<Record<Habit, boolean>>({
     gym: false,
     run: false,
@@ -368,14 +371,14 @@ export const LogPage = ({
 
       <div className="strip">
         {strip.map((k) => {
-          const st = dayStatus(days[k]);
+          const st = dayStatus(days[k], paused(k));
           const d = fromKey(k);
           return (
             <button
               type="button"
               key={k}
               className={k === date ? 'strip-day sel' : 'strip-day'}
-              aria-label={`${DAY_NAMES[d.getDay()]} ${d.getDate()}, ${st === 'full' ? 'all done' : st === 'partial' ? 'partly done' : 'nothing logged'}`}
+              aria-label={`${DAY_NAMES[d.getDay()]} ${d.getDate()}, ${STATUS_WORDS[st]}`}
               aria-current={k === date ? 'date' : undefined}
               onClick={() => setDate(k)}
             >

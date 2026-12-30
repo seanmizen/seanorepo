@@ -11,7 +11,7 @@ type Lift = (typeof LIFTS)[number];
 type Ticks = { am: boolean; pm: boolean };
 
 type Day = {
-  /** rest: Sean chose not to train that day. It counts as an entry. */
+  /** rest: the user chose not to train that day. It counts as an entry. */
   gym: { minutes: number; groups: Group[]; rest: boolean };
   /** A 1RM attempt in kg, only on a day with an attempt. Null: none. */
   oneRepMax: Record<Lift, number | null>;
@@ -24,6 +24,12 @@ type Day = {
   /** Practice time in minutes. */
   guitarMinutes: number;
   singingMinutes: number;
+  /**
+   * The user touched the day: changed any value, even back to nothing, or
+   * dismissed its reminder (REQ-HABITS-010). Like "dirty" on a form. An
+   * acknowledged day gets no reminder. It does not change the colour.
+   */
+  acknowledged: boolean;
 };
 
 const emptyDay = (): Day => ({
@@ -36,6 +42,7 @@ const emptyDay = (): Day => ({
   creatineScoops: 0,
   guitarMinutes: 0,
   singingMinutes: 0,
+  acknowledged: false,
 });
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -90,6 +97,9 @@ const parseDay = (v: unknown): Day | null => {
   const guitarMinutes = num(v.guitarMinutes ?? 0, 24 * 60);
   const singingMinutes = num(v.singingMinutes ?? 0, 24 * 60);
   if (guitarMinutes === null || singingMinutes === null) return null;
+  // A day saved before the flag: not acknowledged.
+  const acknowledged = v.acknowledged ?? false;
+  if (typeof acknowledged !== 'boolean') return null;
   return {
     gym: { minutes, groups, rest },
     oneRepMax,
@@ -100,8 +110,65 @@ const parseDay = (v: unknown): Day | null => {
     creatineScoops,
     guitarMinutes,
     singingMinutes,
+    acknowledged,
   };
 };
 
-export { emptyDay, GROUPS, isDate, LIFTS, parseDay };
-export type { Day, Group, Lift, Ticks };
+type DayStatus = 'full' | 'partial' | 'empty';
+
+/**
+ * The colour of the day (REQ-HABITS-004). The frontend has the same rule in
+ * apps/habits/src/day.ts (dayStatus). The feed sends it, so that a follower
+ * sees the colour and not the private habits.
+ */
+const dayStatus = (d: Day): DayStatus => {
+  const trained = d.gym.minutes > 0 || d.gym.groups.length > 0 || d.runKm > 0;
+  const any =
+    trained ||
+    d.gym.rest ||
+    d.runRest ||
+    d.minoxidil.am ||
+    d.minoxidil.pm ||
+    d.floss.am ||
+    d.floss.pm ||
+    d.creatineScoops > 0 ||
+    d.guitarMinutes > 0 ||
+    d.singingMinutes > 0 ||
+    LIFTS.some((l) => d.oneRepMax[l] !== null);
+  if (!any) return 'empty';
+  const all =
+    trained &&
+    d.minoxidil.am &&
+    d.minoxidil.pm &&
+    d.floss.am &&
+    d.floss.pm &&
+    d.creatineScoops > 0;
+  return all ? 'full' : 'partial';
+};
+
+/**
+ * The part of a day that followers can see (REQ-HABITS-008): training,
+ * practice and the colour. Minoxidil, flossing and creatine stay private.
+ */
+type SharedDay = {
+  gym: Day['gym'];
+  oneRepMax: Day['oneRepMax'];
+  runKm: number;
+  runRest: boolean;
+  guitarMinutes: number;
+  singingMinutes: number;
+  status: DayStatus;
+};
+
+const sharedDay = (d: Day): SharedDay => ({
+  gym: d.gym,
+  oneRepMax: d.oneRepMax,
+  runKm: d.runKm,
+  runRest: d.runRest,
+  guitarMinutes: d.guitarMinutes,
+  singingMinutes: d.singingMinutes,
+  status: dayStatus(d),
+});
+
+export { dayStatus, emptyDay, GROUPS, isDate, LIFTS, parseDay, sharedDay };
+export type { Day, DayStatus, Group, Lift, SharedDay, Ticks };

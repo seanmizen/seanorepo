@@ -6,10 +6,17 @@
 | ID | Title | Status | Type | Priority | Source |
 |---|---|---|---|---|---|
 | [`REQ-HABITS-001`](habits.md#req-habits-001--the-log-is-in-sqlite-on-a-named-volume) | The log is in SQLite on a named volume | active | constraint | P1 | sean |
-| [`REQ-HABITS-002`](habits.md#req-habits-002--only-sean-can-read-or-change-the-log) | Only Sean can read or change the log | active | constraint | P1 | sean |
+| [`REQ-HABITS-002`](habits.md#req-habits-002--a-user-can-read-and-change-only-their-own-log) | A user can read and change only their own log | active | constraint | P1 | sean |
 | [`REQ-HABITS-003`](habits.md#req-habits-003--an-iphone-home-screen-app-in-the-ios-style) | An iPhone home-screen app in the iOS style | active | functional | P2 | sean |
 | [`REQ-HABITS-004`](habits.md#req-habits-004--the-calendar-shows-full-partial-and-empty-days) | The calendar shows full, partial and empty days | active | functional | P2 | sean |
-| [`REQ-HABITS-005`](habits.md#req-habits-005--the-cron-job-can-ask-if-a-day-has-an-entry) | The cron job can ask if a day has an entry | active | functional | P2 | sean |
+| [`REQ-HABITS-005`](habits.md#req-habits-005--only-the-cron-job-can-start-the-reminder) | Only the cron job can start the reminder | active | functional | P2 | sean |
+| [`REQ-HABITS-006`](habits.md#req-habits-006--sign-in-with-an-emailed-code-and-no-password) | Sign-in with an emailed code, and no password | active | functional | P1 | sean |
+| [`REQ-HABITS-007`](habits.md#req-habits-007--a-shared-link-offers-a-follow) | A shared link offers a follow | active | functional | P2 | sean |
+| [`REQ-HABITS-008`](habits.md#req-habits-008--followers-see-only-training-practice-and-the-colour) | Followers see only training, practice and the colour | active | constraint | P1 | claude |
+| [`REQ-HABITS-009`](habits.md#req-habits-009--a-missed-day-gives-an-inbox-item-and-an-email) | A missed day gives an inbox item and an email | active | functional | P2 | sean |
+| [`REQ-HABITS-010`](habits.md#req-habits-010--a-touched-day-gets-no-reminder) | A touched day gets no reminder | active | functional | P2 | sean |
+| [`REQ-HABITS-011`](habits.md#req-habits-011--send-emails-and-stop-tracking-are-separate-settings) | Send emails and stop tracking are separate settings | active | functional | P2 | sean |
+| [`REQ-HABITS-012`](habits.md#req-habits-012--week-month-and-year-in-review-emails) | Week, month and year in review emails | active | functional | P3 | sean |
 
 ## Dependency graph
 

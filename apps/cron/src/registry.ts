@@ -8,7 +8,19 @@
 
 import type { Job } from './job';
 import { habitsReminder } from './jobs/habits-reminder';
+import {
+  habitsMonthReview,
+  habitsWeekReview,
+  habitsYearReview,
+} from './jobs/habits-review';
 import { obellSnapshot } from './jobs/obell-snapshot';
 import { obellUptime } from './jobs/obell-uptime';
 
-export const registry: Job[] = [obellUptime, obellSnapshot, habitsReminder];
+export const registry: Job[] = [
+  obellUptime,
+  obellSnapshot,
+  habitsReminder,
+  habitsWeekReview,
+  habitsMonthReview,
+  habitsYearReview,
+];
