@@ -224,3 +224,10 @@ import {
   to = cloudflare_zero_trust_access_policy.house_admin
   id = "8e76a7e41317a164bf03bf360ba4ac38/57b1e415-dc70-4c02-9561-28df9849d09c"
 }
+
+# Written by infra/import-blocks.sh from the state after an apply.
+
+import {
+  to = cloudflare_dns_record.seanmizen_com_habits_cname
+  id = "428a9a9f5e22c95bc7e67faa7d5ab942/ae37d903d8696c43193b8132d5d8b885"
+}
