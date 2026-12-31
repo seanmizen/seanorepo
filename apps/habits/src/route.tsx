@@ -28,6 +28,8 @@ export type Route =
   | { view: 'feed' }
   | { view: 'notifs' }
   | { view: 'people' }
+  /** The privacy policy. It opens with no sign-in (REQ-HABITS-030). */
+  | { view: 'privacy' }
   /** add: the link was shared, and offers a follow (REQ-HABITS-007). */
   | { view: 'user'; username: string; add: boolean }
   | { view: 'missing' };
@@ -71,6 +73,7 @@ export const parseRoute = (path: string, search: string): Route => {
       return arg === undefined ? { view: head } : { view: 'missing' };
     case 'feed':
     case 'notifs':
+    case 'privacy':
       return arg === undefined ? { view: head } : { view: 'missing' };
     // The address from before the name "Notif tray".
     case 'inbox':

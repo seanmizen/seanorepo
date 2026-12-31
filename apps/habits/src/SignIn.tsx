@@ -1,5 +1,6 @@
 import { type FormEvent, useState } from 'react';
 import { ApiError, askCode, type Me, setProfile, verifyCode } from './api';
+import { PrivacyLink } from './PrivacyPage';
 
 const message = (e: unknown) =>
   e instanceof ApiError ? e.message : 'No connection. Try again.';
@@ -133,6 +134,7 @@ export const SignIn = ({
       <p className="muted small center">
         You stay signed in on this device for a year, or until you sign out.
       </p>
+      <PrivacyLink center />
     </main>
   );
 };

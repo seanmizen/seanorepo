@@ -10,6 +10,7 @@ import {
   signOut,
 } from './api';
 import { addDays, dateKey, fromKey, inPause, todayKey } from './day';
+import { PrivacyLink } from './PrivacyPage';
 import { Link, replace, userPath } from './route';
 import { SettingsGroup } from './Settings';
 import { Avatar, Chips, dayLabel, InviteButton } from './social';
@@ -231,6 +232,7 @@ export const ProfilePage = ({
               Private habits
             </Link>
           )}
+          {profile.isYou && <PrivacyLink />}
           {profile.isYou && (
             <button
               type="button"

@@ -439,3 +439,19 @@ read and change only their own log, and followers see only a part of it.
   setting is separate from the reminder emails.
 - **Verification:** Test — `apps/habits/habits-be/src/habits.test.ts`
 - **Relations:** none
+
+## REQ-HABITS-030 — A privacy policy that opens with no sign-in
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1561
+- **Type:** functional
+- **Priority:** P1
+- **Statement:** The page `/privacy` shall show the privacy policy to signed-in
+  and signed-out users, with a link to it on the sign-in page and on the
+  user's own page.
+- **Rationale:** Sean wants people to read it before they sign up. Each
+  statement on it must be true for the code and the server, so a change to
+  what habits stores or sends changes this page too.
+- **Verification:** Test — `apps/habits/src/route.test.ts`
+- **Relations:** none
