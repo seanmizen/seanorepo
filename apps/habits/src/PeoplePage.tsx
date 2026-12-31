@@ -1,18 +1,95 @@
-import { type FormEvent, useEffect, useState } from 'react';
-import { getPeople, type People, type PublicUser } from './api';
+import {
+  type FormEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useState,
+} from 'react';
+import { getPeople, type People, type PublicUser, removeFollower } from './api';
 import { go, Link, userPath } from './route';
 import { Avatar, InviteButton } from './social';
+import { toast } from './toast';
 
-const PersonRow = ({ user, note }: { user: PublicUser; note: string }) => (
-  <Link className="row-wrap feed-item person" href={userPath(user.username)}>
-    <Avatar user={user} />
-    <span className="grow feed-body">
-      <b>{user.name}</b>
-      <span className="muted small">@{user.username}</span>
-    </span>
-    <span className="muted small">{note}</span>
-  </Link>
+const PersonRow = ({
+  user,
+  note,
+  children,
+}: {
+  user: PublicUser;
+  note?: string;
+  children?: ReactNode;
+}) => (
+  <div className="row-wrap feed-item person">
+    <Link className="person-link" href={userPath(user.username)}>
+      <Avatar user={user} />
+      <span className="grow feed-body">
+        <b>{user.name}</b>
+        <span className="muted small">
+          @{user.username}
+          {note && ` · ${note}`}
+        </span>
+      </span>
+    </Link>
+    {children}
+  </div>
 );
+
+/** Asks before it removes a follower, and says what happens (REQ-HABITS-033). */
+const RemoveSheet = ({
+  user,
+  onClose,
+  onDone,
+}: {
+  user: PublicUser;
+  onClose: () => void;
+  onDone: () => void;
+}) => {
+  const [busy, setBusy] = useState(false);
+  const remove = async () => {
+    setBusy(true);
+    try {
+      await removeFollower(user.username);
+      toast(`${user.name} doesn’t follow you any more.`);
+      onDone();
+    } catch {
+      toast(`Could not remove ${user.name}. Try again.`);
+    }
+    onClose();
+  };
+  return (
+    <div className="dim">
+      <div
+        className="sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="remove-title"
+      >
+        <h2 id="remove-title">Remove {user.name} from your followers?</h2>
+        <p className="muted small">
+          You’ll disappear from {user.name}’s feed, and they won’t be able to
+          bother you. We won’t tell them. They can follow you again, and we’ll
+          let you know if they do.
+        </p>
+        <button
+          type="button"
+          className="btn danger"
+          disabled={busy}
+          onClick={remove}
+        >
+          Remove follower
+        </button>
+        <button
+          type="button"
+          className="link center-link"
+          disabled={busy}
+          onClick={onClose}
+        >
+          Cancel
+        </button>
+      </div>
+    </div>
+  );
+};
 
 /**
  * The page /users (REQ-HABITS-014): the people with a connection to the
@@ -22,10 +99,12 @@ export const PeoplePage = ({ me }: { me: PublicUser }) => {
   const [people, setPeople] = useState<People | null>(null);
   const [error, setError] = useState(false);
   const [find, setFind] = useState('');
+  const [removing, setRemoving] = useState<PublicUser | null>(null);
 
-  useEffect(() => {
+  const load = useCallback(() => {
     getPeople().then(setPeople, () => setError(true));
   }, []);
+  useEffect(load, [load]);
 
   const username = find.trim().replace(/^@/, '').toLowerCase();
   const open = (e: FormEvent) => {
@@ -64,7 +143,7 @@ export const PeoplePage = ({ me }: { me: PublicUser }) => {
       </form>
       <div className="section-label">YOU</div>
       <div className="group">
-        <PersonRow user={me} note="" />
+        <PersonRow user={me} />
       </div>
       {error && <p className="error hint">Could not load your people.</p>}
       {people && (
@@ -96,14 +175,30 @@ export const PeoplePage = ({ me }: { me: PublicUser }) => {
                 <PersonRow
                   key={p.username}
                   user={p}
-                  note={p.mutual ? 'Following' : 'Follow back ›'}
-                />
+                  note={p.mutual ? 'Following' : undefined}
+                >
+                  <button
+                    type="button"
+                    className="pill quiet"
+                    aria-label={`Remove ${p.name}`}
+                    onClick={() => setRemoving(p)}
+                  >
+                    Remove
+                  </button>
+                </PersonRow>
               ))}
             </div>
           )}
         </>
       )}
       <InviteButton username={me.username} />
+      {removing && (
+        <RemoveSheet
+          user={removing}
+          onClose={() => setRemoving(null)}
+          onDone={load}
+        />
+      )}
     </main>
   );
 };
