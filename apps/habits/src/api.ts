@@ -59,6 +59,15 @@ export type SharedDay = {
   chips: { text: string; rest: boolean }[];
 };
 
+/** A habit that is not private, and its state on each day with an entry. */
+export type SharedWeekHabit = {
+  name: string;
+  role: Role;
+  addedOn: string | null;
+  removedOn: string | null;
+  states: Record<string, 'done' | 'partial' | 'rest'>;
+};
+
 export type Profile = {
   user: PublicUser;
   isPrivate: boolean;
@@ -68,6 +77,7 @@ export type Profile = {
   youFollow: boolean;
   followsYou: boolean;
   days: { date: string; day: SharedDay }[];
+  habits: SharedWeekHabit[];
   pauses: Pause[];
 };
 

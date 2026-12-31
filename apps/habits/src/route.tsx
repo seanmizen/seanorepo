@@ -32,7 +32,8 @@ export type Route =
   /** The privacy policy. It opens with no sign-in (REQ-HABITS-030). */
   | { view: 'privacy' }
   /** add: the link was shared, and offers a follow (REQ-HABITS-007). */
-  | { view: 'user'; username: string; add: boolean }
+  /** week: a day of the week to show, not checked. Null: this week. */
+  | { view: 'user'; username: string; add: boolean; week: string | null }
   | { view: 'missing' };
 
 /** A real calendar date that is not in the future. */
@@ -83,7 +84,12 @@ export const parseRoute = (path: string, search: string): Route => {
       if (arg === undefined) return { view: 'people', q: query.get('q') };
       const username = arg.toLowerCase();
       return /^[a-z0-9_]{3,20}$/.test(username)
-        ? { view: 'user', username, add: query.has('add') }
+        ? {
+            view: 'user',
+            username,
+            add: query.has('add'),
+            week: query.get('week'),
+          }
         : { view: 'missing' };
     }
     default:
@@ -108,13 +114,13 @@ const changed = () => window.dispatchEvent(new PopStateEvent('popstate'));
  * The name of a new habit and the search are there: the habit can become a
  * private one.
  */
-export const go = (path: string, state: unknown = null) =>
+export const go = (path: string, state: unknown = null, keepScroll = false) =>
   ask(() => {
     // The extra step of block() goes away with the page.
     if (hasStep()) window.history.replaceState(state, '', path);
     else window.history.pushState(state, '', path);
     held = '';
-    window.scrollTo(0, 0);
+    if (!keepScroll) window.scrollTo(0, 0);
     changed();
   });
 
@@ -223,10 +229,13 @@ export const Link = ({
   href,
   state,
   onClick,
+  keepScroll,
   ...rest
 }: AnchorHTMLAttributes<HTMLAnchorElement> & {
   href: string;
   state?: unknown;
+  /** The next view is the same page with one part changed. */
+  keepScroll?: boolean;
 }) => (
   <a
     {...rest}
@@ -243,7 +252,7 @@ export const Link = ({
       )
         return;
       e.preventDefault();
-      go(href, state);
+      go(href, state, keepScroll);
     }}
   />
 );

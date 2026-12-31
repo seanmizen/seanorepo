@@ -1519,3 +1519,98 @@ a.add-friend.btn {
 .save-bar .error {
   margin: 0 32px 8px;
 }
+
+/* A week on the page of a user (REQ-HABITS-039). */
+.week-label {
+  align-items: center;
+  padding-bottom: 0;
+}
+
+.week-arrows {
+  display: flex;
+  margin-right: -14px;
+}
+
+.week-arrow {
+  width: 44px;
+  height: 36px;
+  border: none;
+  background: none;
+  color: var(--blue);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.week-arrow:disabled {
+  color: var(--outline);
+}
+
+.week-card {
+  padding: 4px 0 8px;
+}
+
+.week-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(7, minmax(16px, 22px)) 56px;
+  align-items: center;
+  min-height: 42px;
+  padding: 0 14px 0 16px;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.week-row > .dot,
+.week-head > span {
+  justify-self: center;
+}
+
+.week-head {
+  min-height: 28px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.week-name {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.2;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  padding-right: 6px;
+}
+
+.week-name.muted {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.week-count {
+  font-size: 13px;
+  color: var(--muted);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.week-count.met {
+  color: var(--ok);
+  font-weight: 600;
+}
+
+.dot.mini {
+  width: 18px;
+  height: 18px;
+}
+
+.dot.mini.future {
+  border: 2px dotted var(--outline);
+  opacity: 0.5;
+}
+
+.dot.mini.off {
+  visibility: hidden;
+}

@@ -619,3 +619,20 @@ read and change only their own log, and followers see only a part of it.
   the order of the habits and the settings save each change at once.
 - **Verification:** Test — `apps/habits/e2e/unsaved.mjs`
 - **Relations:** none
+
+## REQ-HABITS-039 — The page of a user shows a week, habit by habit
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1570
+- **Type:** functional
+- **Priority:** P2
+- **Statement:** The page of a user shall show one row for each habit in the
+  chosen week, with the state of each day and the number of days done, and with
+  no private habit.
+- **Rationale:** Users ask what they did in a week. The week is in the URL
+  (`?week=`), and goes back a year. Rest days, paused days and days without the
+  habit do not count as misses.
+- **Verification:** Test — `apps/habits/src/week.test.ts`,
+  `apps/habits/habits-be/src/friends.test.ts`, `apps/habits/e2e/week.mjs`
+- **Relations:** none

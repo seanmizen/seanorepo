@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ApiError,
   getProfile,
@@ -7,7 +7,7 @@ import {
   setFollow,
   signOut,
 } from './api';
-import { addDays, dateKey, fromKey, inPause, todayKey } from './day';
+import { addDays, todayKey } from './day';
 import { PrivacyLink } from './PrivacyPage';
 import { Link, replace, userPath } from './route';
 import { SettingsGroup } from './Settings';
@@ -19,9 +19,8 @@ import {
   dayLabel,
   InviteButton,
 } from './social';
-
-/** The weeks of day squares on the page. */
-const WEEKS = 6;
+import { PAST_WEEKS, WeekCard } from './WeekCard';
+import { mondayOf, weekFrom } from './week';
 
 /**
  * The page /users/<username> (REQ-HABITS-007). With ?add, a user who does
@@ -31,6 +30,7 @@ export const ProfilePage = ({
   username,
   isMe,
   ask,
+  week,
   onSignedOut,
   onSettings,
 }: {
@@ -38,6 +38,7 @@ export const ProfilePage = ({
   /** Your own page is a tab, so it has no way back to People. */
   isMe: boolean;
   ask: boolean;
+  week: string | null;
   onSignedOut: () => void;
   onSettings: (s: Settings) => void;
 }) => {
@@ -48,15 +49,20 @@ export const ProfilePage = ({
   const [note, setNote] = useState('');
   const today = todayKey();
 
-  // The grid starts on a Monday, WEEKS weeks back.
-  const end = fromKey(today);
-  const start = new Date(end);
-  start.setDate(end.getDate() - ((end.getDay() + 6) % 7) - (WEEKS - 1) * 7);
-  const from = dateKey(start);
+  const monday = weekFrom(week, today);
+  const base = addDays(mondayOf(today), -PAST_WEEKS * 7);
+  const from = monday < base ? monday : base;
+
+  // An old week needs more days. An answer for another week does not count.
+  const [loaded, setLoaded] = useState('');
+  const wanted = useRef(from);
+  wanted.current = from;
 
   const load = useCallback(() => {
     getProfile(username, from, today)
       .then((p) => {
+        if (wanted.current !== from) return;
+        setLoaded(from);
         setProfile(p);
         setError('');
       })
@@ -95,9 +101,10 @@ export const ProfilePage = ({
     }
   };
 
-  const status = new Map(profile?.days.map((d) => [d.date, d.day.status]));
-  const cells = Array.from({ length: WEEKS * 7 }, (_, i) => addDays(from, i));
-  const recent = [...(profile?.days ?? [])].reverse().slice(0, 7);
+  const recent = (profile?.days ?? [])
+    .filter((d) => d.date >= base)
+    .reverse()
+    .slice(0, 7);
   const name = profile?.user.name ?? username;
 
   // The same text for a private, a deleted and an unknown profile, so it does
@@ -173,30 +180,17 @@ export const ProfilePage = ({
       {note && <output className="muted small center">{note}</output>}
       {profile && (
         <>
-          <div className="section-label">LAST {WEEKS} WEEKS</div>
-          <div className="group cal">
-            <div className="cal-grid cal-wd" aria-hidden="true">
-              {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: fixed weekday labels
-                <span key={i}>{d}</span>
-              ))}
-            </div>
-            <div className="cal-grid">
-              {cells.map((d) => (
-                <span className="cal-cell" key={d}>
-                  <span
-                    className={`dot ${d > today ? 'future' : (status.get(d) ?? (inPause(profile.pauses, d) ? 'paused' : 'empty'))}`}
-                    title={d}
-                  >
-                    {fromKey(d).getDate()}
-                  </span>
-                </span>
-              ))}
-            </div>
-          </div>
+          <WeekCard
+            profile={profile}
+            monday={monday}
+            today={today}
+            loading={monday < loaded}
+          />
           <div className="section-label">RECENT</div>
           {recent.length === 0 ? (
-            <p className="muted hint">No entries in the last {WEEKS} weeks.</p>
+            <p className="muted hint">
+              No entries in the last {PAST_WEEKS + 1} weeks.
+            </p>
           ) : (
             <div className="group">
               {recent.map((r) => (

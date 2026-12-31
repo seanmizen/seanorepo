@@ -224,6 +224,7 @@ const Main = ({
                 username={route.username}
                 isMe={isMe}
                 ask={route.add}
+                week={route.week}
                 onSignedOut={onSignedOut}
                 onSettings={(s) => setPauses(s.pauses)}
               />

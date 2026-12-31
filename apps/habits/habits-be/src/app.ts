@@ -845,6 +845,7 @@ const buildApp = ({
         youFollow: accounts.isFollowing(viewer.id, user.id),
         followsYou: accounts.isFollowing(user.id, viewer.id),
         days: store.sharedDays(user.id, from, to),
+        habits: store.sharedHabits(user.id, from, to),
         pauses: accounts.pauses(user.id),
       };
     },
