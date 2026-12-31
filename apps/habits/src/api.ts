@@ -41,10 +41,15 @@ const call = async <T>(
   return json as T;
 };
 
+/** Who can find a user (REQ-HABITS-034). */
+export type FindBy = 'everyone' | 'username' | 'private';
+
 export type Me = {
   email: string;
   username: string | null;
   name: string | null;
+  findBy: FindBy;
+  findNote: boolean;
 };
 export type PublicUser = { username: string; name: string };
 
@@ -56,6 +61,7 @@ export type SharedDay = {
 
 export type Profile = {
   user: PublicUser;
+  isPrivate: boolean;
   followers: number;
   following: number;
   isYou: boolean;
@@ -79,7 +85,7 @@ export type Feed = {
 export type Notification = {
   id: number;
   kind: 'reminder' | 'follow' | 'bother';
-  actor: (PublicUser & { followedBack: boolean }) | null;
+  actor: (PublicUser & { followedBack: boolean; open: boolean }) | null;
   date: string | null;
   createdAt: number;
   read: boolean;
@@ -129,6 +135,8 @@ export type SharedHabit = {
   name: string;
   spec: Spec;
   owner: string | null;
+  /** It comes with the app. */
+  ours: boolean;
   users: number;
   yesterday: number;
   added: boolean;
@@ -258,8 +266,8 @@ export const setProfile = (username: string, name: string) =>
 export const getProfile = (username: string, from: string, to: string) =>
   call<Profile>(`/users/${encodeURIComponent(username)}?from=${from}&to=${to}`);
 
-/** `mutual`: the follow goes both ways. */
-export type Person = PublicUser & { mutual: boolean };
+/** `mutual`: the follow goes both ways. `open`: the user can open the page. */
+export type Person = PublicUser & { mutual: boolean; open: boolean };
 export type People = { following: Person[]; followers: Person[] };
 
 export const getPeople = () => call<People>('/users');
@@ -310,6 +318,7 @@ export type Reviews = { week: boolean; month: boolean; year: boolean };
 export type Settings = {
   sendEmails: boolean;
   botherEmails: boolean;
+  findBy: FindBy;
   reviews: Reviews;
   tracking: boolean;
   resumeOn: string | null;
@@ -324,6 +333,8 @@ export const putSettings = (change: {
   tracking?: boolean;
   resumeOn?: string | null;
   reviews?: Partial<Reviews>;
+  findBy?: FindBy;
+  findNote?: false;
 }) => call<Settings>('/settings', { method: 'PUT', body: change });
 
 /** Notifications on this device (REQ-HABITS-031). */

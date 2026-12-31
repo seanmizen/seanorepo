@@ -14,12 +14,21 @@ const CODE_TRIES = 5;
 /** A session lasts a year from its last use (REQ-HABITS-006). */
 const SESSION_TTL_MS = 365 * 86_400_000;
 
+/**
+ * Who can find a user (REQ-HABITS-034). everyone: the search gives the user.
+ * username: only the exact username or the invite link opens the page.
+ * private: only a follower can open the page, and nobody new can follow.
+ */
+const FIND_BY = ['everyone', 'username', 'private'] as const;
+type FindBy = (typeof FIND_BY)[number];
+
 type User = {
   id: number;
   email: string;
   /** Null until the user picks one, after the first sign-in. */
   username: string | null;
   name: string | null;
+  findBy: FindBy;
 };
 
 /** What other users can see of a user. Never the email. */
@@ -53,7 +62,7 @@ type Notification = {
   id: number;
   kind: 'reminder' | 'follow' | 'bother';
   /** For a follow or a bother: who did it. */
-  actor: (PublicUser & { followedBack: boolean }) | null;
+  actor: (PublicUser & { followedBack: boolean; open: boolean }) | null;
   /** For a reminder: the day with no entry. For a bother: the day that was not green. */
   date: string | null;
   createdAt: number;
@@ -62,13 +71,13 @@ type Notification = {
 
 const createAccounts = (db: Database) => {
   const userQ = db.query<User, [number]>(
-    'SELECT id, email, username, name FROM users WHERE id = ?',
+    'SELECT id, email, username, name, find_by AS findBy FROM users WHERE id = ?',
   );
   const byEmailQ = db.query<User, [string]>(
-    'SELECT id, email, username, name FROM users WHERE email = ?',
+    'SELECT id, email, username, name, find_by AS findBy FROM users WHERE email = ?',
   );
   const byNameQ = db.query<User, [string]>(
-    'SELECT id, email, username, name FROM users WHERE username = ?',
+    'SELECT id, email, username, name, find_by AS findBy FROM users WHERE username = ?',
   );
 
   return {
@@ -256,17 +265,27 @@ const createAccounts = (db: Database) => {
         const theirs = mine === 'follower_id' ? 'followee_id' : 'follower_id';
         return db
           .query<
-            { username: string; name: string | null; back: number | null },
+            {
+              username: string;
+              name: string | null;
+              private: number;
+              back: number | null;
+            },
             [number]
           >(
-            `SELECT u.username, u.name,
+            `SELECT u.username, u.name, u.find_by = 'private' AS private,
                (SELECT 1 FROM follows b WHERE b.${theirs} = f.${mine}
                  AND b.${mine} = f.${theirs}) AS back
              FROM follows f JOIN users u ON u.id = f.${theirs}
              WHERE f.${mine} = ? AND u.username IS NOT NULL ORDER BY u.username`,
           )
           .all(userId)
-          .map((r) => ({ ...publicUser(r), mutual: r.back === 1 }));
+          .map((r) => ({
+            ...publicUser(r),
+            mutual: r.back === 1,
+            // The user can open the page: follows, or it is not private.
+            open: mine === 'follower_id' || r.back === 1 || !r.private,
+          }));
       };
       return { following: list('follower_id'), followers: list('followee_id') };
     },
@@ -282,11 +301,12 @@ const createAccounts = (db: Database) => {
             read_at: number | null;
             username: string | null;
             name: string | null;
+            private: number | null;
             back: number | null;
           },
           [number, number, number]
         >(
-          `SELECT n.id, n.kind, n.date, n.created_at, n.read_at, u.username, u.name,
+          `SELECT n.id, n.kind, n.date, n.created_at, n.read_at, u.username, u.name, u.find_by = 'private' AS private,
              (SELECT 1 FROM follows WHERE follower_id = ? AND followee_id = n.actor_id) AS back
            FROM notifications n LEFT JOIN users u ON u.id = n.actor_id
            WHERE n.user_id = ? AND n.dismissed_at IS NULL ORDER BY n.created_at DESC, n.id DESC LIMIT ?`,
@@ -298,7 +318,11 @@ const createAccounts = (db: Database) => {
           kind: r.kind,
           actor:
             r.kind !== 'reminder'
-              ? { ...publicUser(r), followedBack: r.back === 1 }
+              ? {
+                  ...publicUser(r),
+                  followedBack: r.back === 1,
+                  open: r.back === 1 || !r.private,
+                }
               : null,
           date: r.date,
           createdAt: r.created_at,
@@ -391,10 +415,11 @@ const createAccounts = (db: Database) => {
             review_week: number;
             review_month: number;
             review_year: number;
+            find_by: FindBy;
           },
           [number]
         >(
-          'SELECT send_emails, bother_emails, review_week, review_month, review_year FROM users WHERE id = ?',
+          'SELECT send_emails, bother_emails, review_week, review_month, review_year, find_by FROM users WHERE id = ?',
         )
         .get(userId);
       const active = db
@@ -411,9 +436,29 @@ const createAccounts = (db: Database) => {
           month: u?.review_month !== 0,
           year: u?.review_year !== 0,
         },
+        findBy: u?.find_by ?? 'private',
         tracking: !active,
         resumeOn: active?.end ?? null,
       };
+    },
+
+    /** The user made a choice, so the note about the search goes too. */
+    setFindBy: (userId: number, findBy: FindBy) => {
+      db.query('UPDATE users SET find_by = ?, find_note = 0 WHERE id = ?').run(
+        findBy,
+        userId,
+      );
+    },
+
+    /** The one-time note about the search (REQ-HABITS-034). */
+    findNote: (userId: number) =>
+      db
+        .query<{ find_note: number }, [number]>(
+          'SELECT find_note FROM users WHERE id = ?',
+        )
+        .get(userId)?.find_note === 1,
+    closeFindNote: (userId: number) => {
+      db.query('UPDATE users SET find_note = 0 WHERE id = ?').run(userId);
     },
 
     setReview: (userId: number, period: Period, on: boolean) => {
@@ -511,10 +556,11 @@ type Accounts = ReturnType<typeof createAccounts>;
 export {
   CODE_TRIES,
   createAccounts,
+  FIND_BY,
   isEmail,
   isUsername,
   normaliseEmail,
   publicUser,
   SESSION_TTL_MS,
 };
-export type { Accounts, Notification, PublicUser, User };
+export type { Accounts, FindBy, Notification, PublicUser, User };

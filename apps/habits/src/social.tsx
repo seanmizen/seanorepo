@@ -5,7 +5,8 @@ import {
   type PublicUser,
   type SharedDay,
 } from './api';
-import { userPath } from './route';
+import { useFind } from './me';
+import { Link, userPath } from './route';
 import { toast } from './toast';
 
 /** A round badge with the first letter of the name. The colour comes from the username. */
@@ -53,10 +54,69 @@ export const dayLabel = (date: string, today: string, yesterday: string) =>
 const inviteLink = (username: string) =>
   `${window.location.origin}${userPath(username)}?add`;
 
+/** The setting "Who can find me" on the user's own page. */
+export const findSettingPath = (username: string) =>
+  `${userPath(username)}?find`;
+
+/** The link of a private profile works only for followers (REQ-HABITS-035). */
+const PrivateLinkSheet = ({
+  username,
+  onClose,
+}: {
+  username: string;
+  onClose: () => void;
+}) => {
+  const url = inviteLink(username);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(url);
+      toast('Link copied.');
+    } catch {
+      toast(`Copy this link: ${url}`);
+    }
+    onClose();
+  };
+  return (
+    <div className="dim">
+      <div
+        className="sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="private-link"
+      >
+        <h2 id="private-link">Your profile is private</h2>
+        <p className="muted small">
+          This link only works for people who already follow you. Anyone else
+          will see that the profile isn’t available.
+        </p>
+        <button type="button" className="btn" onClick={copy}>
+          Copy link anyway
+        </button>
+        <Link
+          className="link center-link"
+          href={findSettingPath(username)}
+          onClick={onClose}
+        >
+          Change who can find me
+        </Link>
+        <button type="button" className="link center-link" onClick={onClose}>
+          Cancel
+        </button>
+      </div>
+    </div>
+  );
+};
+
 /** Sends the invite link with the share sheet of the phone, or copies it. */
 export const InviteButton = ({ username }: { username: string }) => {
   const [note, setNote] = useState('');
+  const [warn, setWarn] = useState(false);
+  const { findBy } = useFind();
   const invite = async () => {
+    if (findBy === 'private') {
+      setWarn(true);
+      return;
+    }
     const url = inviteLink(username);
     setNote('');
     try {
@@ -78,6 +138,9 @@ export const InviteButton = ({ username }: { username: string }) => {
         Invite a friend
       </button>
       {note && <output className="muted small center">{note}</output>}
+      {warn && (
+        <PrivateLinkSheet username={username} onClose={() => setWarn(false)} />
+      )}
     </>
   );
 };

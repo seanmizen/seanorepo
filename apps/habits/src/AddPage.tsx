@@ -137,8 +137,10 @@ export const AddHabits = ({
                       <Link className="text-link" href={`/users/${h.owner}`}>
                         @{h.owner}
                       </Link>
-                    ) : (
+                    ) : h.ours ? (
                       'by Habits'
+                    ) : (
+                      'by someone on Habits'
                     )}{' '}
                     ·{' '}
                     {h.users === 0

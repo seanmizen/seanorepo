@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { AskNotifs } from './AskNotifs';
 import {
   dismiss,
@@ -6,6 +6,7 @@ import {
   getNotifications,
   markRead,
   type Notification,
+  type PublicUser,
   setFollow,
 } from './api';
 import { Link, logPath, userPath } from './route';
@@ -29,6 +30,30 @@ const longDate = (date: string) =>
     day: 'numeric',
     month: 'short',
   });
+
+/** A private profile does not open, so it has no link (REQ-HABITS-034). */
+const ActorLink = ({
+  actor,
+  className,
+  label,
+  children,
+}: {
+  actor: PublicUser & { open: boolean };
+  className?: string;
+  label?: string;
+  children: ReactNode;
+}) =>
+  actor.open ? (
+    <Link
+      className={className}
+      href={userPath(actor.username)}
+      aria-label={label}
+    >
+      {children}
+    </Link>
+  ) : (
+    <span className={className}>{children}</span>
+  );
 
 /** The noon reminders, the bothers and the new followers (REQ-HABITS-009, REQ-HABITS-027). */
 export const NotifsPage = ({ onRead }: { onRead: () => void }) => {
@@ -97,18 +122,14 @@ export const NotifsPage = ({ onRead }: { onRead: () => void }) => {
       </div>
     ) : n.kind === 'bother' && n.actor && n.date ? (
       <div className="row-wrap feed-item" key={n.id}>
-        <Link
-          className="plain"
-          href={userPath(n.actor.username)}
-          aria-label={n.actor.name}
-        >
+        <ActorLink actor={n.actor} className="plain" label={n.actor.name}>
           <Avatar user={n.actor} />
-        </Link>
+        </ActorLink>
         <span className="grow feed-body">
           <span>
-            <Link href={userPath(n.actor.username)}>
+            <ActorLink actor={n.actor}>
               <b>{n.actor.name}</b>
-            </Link>{' '}
+            </ActorLink>{' '}
             bothered you about {longDate(n.date)}
           </span>
           <span className="muted small">{when(n.createdAt)}</span>
@@ -128,23 +149,21 @@ export const NotifsPage = ({ onRead }: { onRead: () => void }) => {
       </div>
     ) : n.actor ? (
       <div className="row-wrap feed-item" key={n.id}>
-        <Link
-          className="plain"
-          href={userPath(n.actor.username)}
-          aria-label={n.actor.name}
-        >
+        <ActorLink actor={n.actor} className="plain" label={n.actor.name}>
           <Avatar user={n.actor} />
-        </Link>
+        </ActorLink>
         <span className="grow feed-body">
           <span>
-            <Link href={userPath(n.actor.username)}>
+            <ActorLink actor={n.actor}>
               <b>{n.actor.name}</b>
-            </Link>{' '}
+            </ActorLink>{' '}
             followed you
           </span>
           <span className="muted small">{when(n.createdAt)}</span>
         </span>
-        {n.actor.followedBack ? (
+        {!n.actor.open ? (
+          <span className="muted small">Private profile</span>
+        ) : n.actor.followedBack ? (
           <span className="muted small">Following</span>
         ) : (
           <button

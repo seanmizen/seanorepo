@@ -308,6 +308,7 @@ describe('follows and the feed (REQ-HABITS-007, REQ-HABITS-008)', () => {
       username: 'ann',
       name: 'ANN',
       followedBack: false,
+      open: true,
     });
     const me = await app.inject({
       url: '/api/habits/me',
@@ -373,15 +374,15 @@ describe('follows and the feed (REQ-HABITS-007, REQ-HABITS-008)', () => {
       ).json();
     const seen = await people(ann);
     expect(seen.following).toEqual([
-      { username: 'bob', name: 'BOB', mutual: true },
+      { username: 'bob', name: 'BOB', mutual: true, open: true },
     ]);
     expect(seen.followers).toEqual([
-      { username: 'bob', name: 'BOB', mutual: true },
-      { username: 'dan', name: 'DAN', mutual: false },
+      { username: 'bob', name: 'BOB', mutual: true, open: true },
+      { username: 'dan', name: 'DAN', mutual: false, open: true },
     ]);
     expect(JSON.stringify(seen)).not.toContain('cat');
     expect((await people(dan)).following).toEqual([
-      { username: 'ann', name: 'ANN', mutual: false },
+      { username: 'ann', name: 'ANN', mutual: false, open: true },
     ]);
     expect((await app.inject({ url: '/api/habits/users' })).statusCode).toBe(
       401,

@@ -56,7 +56,7 @@ Each view has a URL (REQ-HABITS-013). `src/route.tsx` reads it:
 | `/feed`, `/notifs` | Feed, Notif tray. The old address `/inbox` goes to `/notifs`. |
 | `/privacy` | The privacy policy, with no sign-in too (REQ-HABITS-030). |
 | `/users` | People: who you follow, who follows you, and a search by username (REQ-HABITS-014). |
-| `/users/<username>` | The page of a user. |
+| `/users/<username>` | The page of a user. A private profile, a deleted one and an unknown username give the same text (REQ-HABITS-034). `?find` on the user's own page goes to the setting. |
 
 Another path shows "Not found", with a link to today.
 
@@ -281,8 +281,8 @@ All routes start with `/api/habits`. "Session": the cookie from sign-in.
 | `POST /notifications/read` | session | Marks all as read. |
 | `POST /notifications/:id/dismiss` | session | Takes one item out of the notif tray. For a reminder, acknowledges its day. |
 | `POST /notifications/dismiss-all` | session | Takes each reminder out of the notif tray, and acknowledges their days. |
-| `GET /settings` | session | `{ sendEmails, reviews: { week, month, year }, tracking, resumeOn, pauses }`. |
-| `PUT /settings` | session | Any of `{ sendEmails, reviews, tracking, resumeOn }`. `tracking: false` starts a pause today. `resumeOn` is a later date, or null. |
+| `GET /settings` | session | `{ sendEmails, findBy, reviews: { week, month, year }, tracking, resumeOn, pauses }`. |
+| `PUT /settings` | session | Any of `{ sendEmails, findBy, findNote, reviews, tracking, resumeOn }`. `findBy` is `everyone`, `username` or `private` (REQ-HABITS-034). `findNote: false` closes the note about the search. `tracking: false` starts a pause today. `resumeOn` is a later date, or null. |
 | `POST /internal/review` | the Docker network | `{ period, date }`. Emails the review of `period` (week, month, year) to each user with it on (REQ-HABITS-012). |
 | `GET /push` | session | The public key for a subscription (REQ-HABITS-031). |
 | `PUT /push` | session | A `PushSubscription`. Turns notifications on for this device. |

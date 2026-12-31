@@ -93,6 +93,15 @@ const openDatabase = (path: string): Database => {
       );
     }
   }
+  // Who can find the user (REQ-HABITS-034). find_note: the user did not see
+  // the note about the search yet. A new user reads it at the first sign-in.
+  if (!hasCol('users', 'find_by')) {
+    db.run(
+      "ALTER TABLE users ADD COLUMN find_by TEXT NOT NULL DEFAULT 'everyone'",
+    );
+    db.run('ALTER TABLE users ADD COLUMN find_note INTEGER NOT NULL DEFAULT 0');
+    db.run('UPDATE users SET find_note = 1 WHERE username IS NOT NULL');
+  }
   if (!hasCol('notifications', 'dismissed_at')) {
     db.run('ALTER TABLE notifications ADD COLUMN dismissed_at INTEGER');
   }

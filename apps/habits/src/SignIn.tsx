@@ -174,7 +174,10 @@ export const PickName = ({
     <main className="page sign-in">
       <header className="center">
         <h1>Welcome</h1>
-        <p className="muted">Friends find you by your username.</p>
+        <p className="muted">
+          Friends can find you by your name or username. You can change this in
+          your settings.
+        </p>
       </header>
       <form onSubmit={save}>
         <div className="group">

@@ -9,6 +9,7 @@ import { FeedPage } from './FeedPage';
 import { EditHabitPage, NewHabitPage } from './HabitForm';
 import { forgetKeys } from './keyStore';
 import { LogPage } from './LogPage';
+import { FindContext } from './me';
 import { NotifsPage } from './NotifsPage';
 import { PeoplePage } from './PeoplePage';
 import { PrivacyPage } from './PrivacyPage';
@@ -258,6 +259,7 @@ const Main = ({
               <NewHabitPage />
             ) : route.view === 'log' ? (
               <LogPage
+                username={me.username}
                 date={route.date ?? today}
                 days={days}
                 load={load}
@@ -397,17 +399,25 @@ const App = () => {
     return <SignIn oldLink={oldLink} onSignedIn={(m) => setMe(m)} />;
   if (!me.username) return <PickName me={me} onDone={(m) => setMe(m)} />;
   return (
-    <Main
-      // Another user can sign in from another tab. Nothing of the first stays.
-      key={me.email}
-      me={{ ...me, username: me.username }}
-      unread={unread}
-      setUnread={setUnread}
-      onSignedOut={() => {
-        go('/');
-        setMe(null);
+    <FindContext.Provider
+      value={{
+        findBy: me.findBy,
+        note: me.findNote,
+        changed: (findBy) => setMe({ ...me, findBy, findNote: false }),
       }}
-    />
+    >
+      <Main
+        // Another user can sign in from another tab. Nothing of the first stays.
+        key={me.email}
+        me={{ ...me, username: me.username }}
+        unread={unread}
+        setUnread={setUnread}
+        onSignedOut={() => {
+          go('/');
+          setMe(null);
+        }}
+      />
+    </FindContext.Provider>
   );
 };
 

@@ -11,6 +11,7 @@ import {
 import { changeHabit, createHabit, type Habit, type HabitInput } from './api';
 import { HabitRow } from './HabitRow';
 import { NumberInput, Segments, Switch } from './habits';
+import { useFind } from './me';
 import { NewVaultNote, VaultGate } from './PrivatePage';
 import { go, Link, stateText } from './route';
 import {
@@ -311,6 +312,7 @@ const HabitForm = ({
 }) => {
   const { habits, order, refresh, flush } = useHabits();
   const { state } = useVault();
+  const { findBy } = useFind();
   const [name, setName] = useState(habit?.name ?? firstName);
   const [start] = useState(() => guess(firstName));
   const [kind, setKind] = useState<Kind>(start.kind);
@@ -588,8 +590,10 @@ const HabitForm = ({
             <span>
               Let others use this habit
               <span className="muted small goal">
-                Other people can add this habit. They’ll see your username, but
-                not your log.
+                Other people can add this habit, but can’t see your log.{' '}
+                {findBy === 'everyone'
+                  ? 'They’ll see your username.'
+                  : 'They won’t see your username, because of your setting “Who can find me”.'}
               </span>
             </span>
             <Switch

@@ -6,6 +6,7 @@ import {
   useState,
 } from 'react';
 import { getPeople, type People, type PublicUser, removeFollower } from './api';
+import { useFind } from './me';
 import { go, Link, userPath } from './route';
 import { Avatar, InviteButton } from './social';
 import { toast } from './toast';
@@ -15,12 +16,12 @@ const PersonRow = ({
   note,
   children,
 }: {
-  user: PublicUser;
+  user: PublicUser & { open?: boolean };
   note?: string;
   children?: ReactNode;
-}) => (
-  <div className="row-wrap feed-item person">
-    <Link className="person-link" href={userPath(user.username)}>
+}) => {
+  const who = (
+    <>
       <Avatar user={user} />
       <span className="grow feed-body">
         <b>{user.name}</b>
@@ -29,10 +30,21 @@ const PersonRow = ({
           {note && ` · ${note}`}
         </span>
       </span>
-    </Link>
-    {children}
-  </div>
-);
+    </>
+  );
+  return (
+    <div className="row-wrap feed-item person">
+      {user.open === false ? (
+        <span className="person-link">{who}</span>
+      ) : (
+        <Link className="person-link" href={userPath(user.username)}>
+          {who}
+        </Link>
+      )}
+      {children}
+    </div>
+  );
+};
 
 /** Asks before it removes a follower, and says what happens (REQ-HABITS-033). */
 const RemoveSheet = ({
@@ -45,6 +57,7 @@ const RemoveSheet = ({
   onDone: () => void;
 }) => {
   const [busy, setBusy] = useState(false);
+  const { findBy } = useFind();
   const remove = async () => {
     setBusy(true);
     try {
@@ -67,8 +80,10 @@ const RemoveSheet = ({
         <h2 id="remove-title">Remove {user.name} from your followers?</h2>
         <p className="muted small">
           You’ll disappear from {user.name}’s feed, and they won’t be able to
-          bother you. We won’t tell them. They can follow you again, and we’ll
-          let you know if they do.
+          bother you. We won’t tell them.{' '}
+          {findBy === 'private'
+            ? 'Your profile is private, so they can’t follow you again.'
+            : 'They can follow you again, and we’ll let you know if they do.'}
         </p>
         <button
           type="button"
@@ -175,7 +190,7 @@ export const PeoplePage = ({ me }: { me: PublicUser }) => {
                 <PersonRow
                   key={p.username}
                   user={p}
-                  note={p.mutual ? 'Following' : undefined}
+                  note={p.mutual ? 'Following' : p.open ? undefined : 'Private'}
                 >
                   <button
                     type="button"

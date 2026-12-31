@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { NotifsSetting } from './AskNotifs';
 import { getSettings, putSettings, type Settings } from './api';
 import { addDays, todayKey } from './day';
+import { FindSetting } from './FindSetting';
 import { Switch } from './habits';
 import { getTheme, saveTheme, THEMES } from './theme';
 
@@ -95,6 +96,7 @@ export const SettingsGroup = ({
           </label>
         )}
       </div>
+      <FindSetting />
       <div className="section-label">APPEARANCE</div>
       <div className="group">
         <div className="row static setting">
