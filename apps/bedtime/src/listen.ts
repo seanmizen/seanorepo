@@ -103,7 +103,7 @@ const PIECE_MS = 6000;
 const QUIET = 0.02;
 
 const listenWithServer = (
-  send: (recording: Blob) => Promise<{ heard: string }>,
+  send: (recording: Blob) => Promise<unknown>,
   { onError }: Handlers,
 ): Listener => {
   let active = true;

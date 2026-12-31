@@ -264,7 +264,10 @@ describe('stories', () => {
       payload: { text: "Let's design Mr Bear, a big brown bear" },
     });
     expect(json(said)).toEqual({
-      heard: "Let's design Mr Bear, a big brown bear",
+      line: {
+        id: expect.any(Number),
+        text: "Let's design Mr Bear, a big brown bear",
+      },
     });
     await b.engine.flush(story.id);
 
@@ -292,6 +295,51 @@ describe('stories', () => {
     expect(list.stories).toMatchObject([
       { id: story.id, title: 'Meet Mr Bear', scenes: 1 },
     ]);
+  });
+
+  test('a story keeps all its words in order, with or without a picture', async () => {
+    const b = makeBackend();
+    const cookie = await signIn(b);
+    const make = async () =>
+      json(
+        await b.app.inject({
+          method: 'POST',
+          url: '/api/stories',
+          headers: { cookie },
+          payload: { settings: { listen: 'typed' } },
+        }),
+      );
+    const [one, two] = [await make(), await make()];
+    expect(one.lines).toEqual([]);
+    const events: unknown[] = [];
+    b.engine.subscribe(one.id, (event) => events.push(event));
+    const said = Array.from(
+      { length: 30 },
+      (_, i) => `Part ${i} of the story.`,
+    );
+    for (const text of ['  hm \n ', ...said]) {
+      const sent = await b.app.inject({
+        method: 'POST',
+        url: `/api/stories/${one.id}/say`,
+        headers: { cookie },
+        payload: { text },
+      });
+      expect(events).toContainEqual({ type: 'heard', line: json(sent).line });
+    }
+    await b.app.inject({
+      method: 'POST',
+      url: `/api/stories/${two.id}/say`,
+      headers: { cookie },
+      payload: { text: 'Another story.' },
+    });
+    const read = async (id: string) =>
+      json(
+        await b.app.inject({ url: `/api/stories/${id}`, headers: { cookie } }),
+      ).lines.map((l: { text: string }) => l.text);
+    expect(await read(one.id)).toEqual(['hm', ...said]);
+    expect(await read(two.id)).toEqual(['Another story.']);
+    await b.engine.flush(one.id);
+    await b.engine.flush(two.id);
   });
 
   test('a story of another user answers 404', async () => {
@@ -377,7 +425,7 @@ describe('stories', () => {
       headers: { cookie, 'content-type': 'audio/mp4;codecs=mp4a' },
       payload: Buffer.from([1, 2, 3]),
     });
-    expect(json(sent)).toEqual({ heard: 'Mr Bear set off.' });
+    expect(json(sent).line.text).toBe('Mr Bear set off.');
     expect(seen[1]).toBe('audio/mp4');
     const path = seen[0].replace('http://localhost:4150', '');
     expect((await b.app.inject({ url: path })).statusCode).toBe(404);

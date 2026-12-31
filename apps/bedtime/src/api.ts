@@ -21,6 +21,9 @@ type Scene = {
   audio: string | null;
 };
 
+/** One piece of the words of the storyteller. */
+type Line = { id: number; text: string };
+
 type Character = { name: string; description: string; image: string | null };
 
 type Story = {
@@ -29,6 +32,8 @@ type Story = {
   settings: Settings;
   characters: Character[];
   scenes: Scene[];
+  /** All the words of the story, the oldest first. */
+  lines: Line[];
 };
 
 type StorySummary = {
@@ -58,7 +63,7 @@ type Config = {
 type Me = { user: { email: string } | null; tokens: number };
 
 type StoryEvent =
-  | { type: 'heard'; text: string }
+  | { type: 'heard'; line: Line }
   | { type: 'working'; kind: string }
   | { type: 'scene'; scene: Scene }
   | { type: 'character'; character: Character }
@@ -66,7 +71,9 @@ type StoryEvent =
   | { type: 'settings'; settings: Settings }
   | { type: 'title'; title: string }
   | { type: 'notice'; level: 'info' | 'error'; message: string }
-  | { type: 'paused'; reason: 'tokens' };
+  | { type: 'paused'; reason: 'tokens' }
+  /** Each 15 seconds: the connection works. */
+  | { type: 'beat' };
 
 /** The server gave an error. `message` is the text for the person. */
 class ApiError extends Error {
@@ -120,9 +127,9 @@ const api = {
     post<Story>('/stories', { settings }),
   story: (id: string) => call<Story>(`/stories/${id}`),
   say: (id: string, text: string) =>
-    post<{ heard: string }>(`/stories/${id}/say`, { text }),
+    post<{ line: Line | null }>(`/stories/${id}/say`, { text }),
   listen: (id: string, recording: Blob) =>
-    call<{ heard: string }>(`/stories/${id}/listen`, {
+    call<{ line: Line | null }>(`/stories/${id}/listen`, {
       method: 'POST',
       headers: { 'content-type': recording.type.split(';')[0] || 'audio/mp4' },
       body: recording,
@@ -136,6 +143,7 @@ export { ApiError, api };
 export type {
   Character,
   Config,
+  Line,
   Me,
   Option,
   Scene,

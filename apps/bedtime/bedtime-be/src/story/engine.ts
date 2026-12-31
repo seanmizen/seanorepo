@@ -1,4 +1,4 @@
-import type { CharacterRow, SceneRow, Store, StoryRow } from '../db';
+import type { CharacterRow, Line, SceneRow, Store, StoryRow } from '../db';
 import {
   CADENCE_MAX_SEC,
   CADENCE_MIN_SEC,
@@ -33,7 +33,7 @@ type CharacterView = {
 };
 
 type StoryEvent =
-  | { type: 'heard'; text: string }
+  | { type: 'heard'; line: Line }
   | { type: 'working'; kind: Direction['kind'] | 'listen' }
   | { type: 'scene'; scene: SceneView }
   | { type: 'character'; character: CharacterView }
@@ -41,7 +41,8 @@ type StoryEvent =
   | { type: 'settings'; settings: StorySettings }
   | { type: 'title'; title: string }
   | { type: 'notice'; level: 'info' | 'error'; message: string }
-  | { type: 'paused'; reason: 'tokens' };
+  | { type: 'paused'; reason: 'tokens' }
+  | { type: 'beat' };
 
 type Listener = (event: StoryEvent) => void;
 
@@ -423,16 +424,17 @@ const createEngine = ({
   return {
     mergeSettings: (current: StorySettings, patch: Record<string, unknown>) =>
       mergeSettings(current, patch, registry),
-    /** The words of the storyteller. Returns the words the engine kept. */
-    say: (storyId: string, text: string) => {
+    /** The words of the storyteller. Returns the line that the story keeps. */
+    say: (storyId: string, text: string): Line | null => {
       const words = text.replace(/\s+/g, ' ').trim().slice(0, 2000);
-      if (!words) return '';
+      if (!words) return null;
+      const line = store.addLine(storyId, words);
       const state = live(storyId);
       // The buffer keeps the most recent words when a turn takes a long time.
       state.buffer = `${state.buffer} ${words}`.trim().slice(-4000);
-      emit(storyId, { type: 'heard', text: words });
+      emit(storyId, { type: 'heard', line });
       schedule(storyId, CUE.test(words));
-      return words;
+      return line;
     },
     emit,
     subscribe: (storyId: string, listener: Listener) => {

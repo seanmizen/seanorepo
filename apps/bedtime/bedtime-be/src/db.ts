@@ -33,6 +33,9 @@ type SceneRow = {
 
 type MediaRow = { id: string; contentType: string };
 
+/** One piece of the words of the storyteller. */
+type Line = { id: number; text: string };
+
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS users (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -95,6 +98,13 @@ CREATE TABLE IF NOT EXISTS scenes (
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
 CREATE INDEX IF NOT EXISTS scenes_story ON scenes (story_id, id);
+CREATE TABLE IF NOT EXISTS lines (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  story_id TEXT NOT NULL REFERENCES stories(id),
+  text TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+CREATE INDEX IF NOT EXISTS lines_story ON lines (story_id, id);
 CREATE TABLE IF NOT EXISTS media (
   id TEXT PRIMARY KEY,
   content_type TEXT NOT NULL,
@@ -326,6 +336,24 @@ const openStore = (dir: string) => {
       return row;
     },
 
+    // ----------------------------------------------------------- lines
+    /** All the words of the story, the oldest first. */
+    lines: (storyId: string) =>
+      db
+        .query<Line, [string]>(
+          'SELECT id, text FROM lines WHERE story_id = ? ORDER BY id',
+        )
+        .all(storyId),
+    addLine: (storyId: string, text: string): Line => {
+      const row = db
+        .query<Line, [string, string]>(
+          'INSERT INTO lines (story_id, text) VALUES (?, ?) RETURNING id, text',
+        )
+        .get(storyId, text);
+      if (!row) throw new Error('The words were not saved.');
+      return row;
+    },
+
     // ----------------------------------------------------------- media
     addMedia: (id: string, contentType: string) => {
       db.run('INSERT INTO media (id, content_type) VALUES (?, ?)', [
@@ -351,4 +379,4 @@ const openStore = (dir: string) => {
 type Store = ReturnType<typeof openStore>;
 
 export { openStore };
-export type { CharacterRow, SceneRow, Store, StoryRow, User };
+export type { CharacterRow, Line, SceneRow, Store, StoryRow, User };

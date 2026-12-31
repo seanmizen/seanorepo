@@ -143,6 +143,7 @@ const buildApp = ({
     title: story.title,
     settings: story.settings,
     characters: store.characters(story.id).map(engine.characterView),
+    lines: store.lines(story.id),
     scenes: store.scenes(story.id).map(engine.sceneView),
   });
 
@@ -351,7 +352,7 @@ const buildApp = ({
     if (typeof text !== 'string' || !text.trim()) {
       return reply.code(400).send({ error: 'Give the words in "text".' });
     }
-    return { heard: engine.say(own.story.id, text) };
+    return { line: engine.say(own.story.id, text) };
   });
 
   // One short recording from the page. The transcriber of the story turns it into words.
@@ -388,7 +389,7 @@ const buildApp = ({
           audio,
           media.url(recordingId),
         );
-        return { heard: text ? engine.say(own.story.id, text) : '' };
+        return { line: text ? engine.say(own.story.id, text) : null };
       } catch (err) {
         request.log.warn({ err }, 'the transcription failed');
         const message =
@@ -418,8 +419,9 @@ const buildApp = ({
       reply.raw.write(`data: ${JSON.stringify(event)}\n\n`);
     send({ type: 'balance', tokens: store.balance(own.user.id) });
     const unsubscribe = engine.subscribe(own.story.id, send);
-    // Cloudflare closes a connection that sends nothing for 100 seconds.
-    const beat = setInterval(() => reply.raw.write(': beat\n\n'), 15_000);
+    // Cloudflare closes a connection that sends nothing for 100 seconds. The
+    // page also uses the beat to find a dead connection.
+    const beat = setInterval(() => send({ type: 'beat' }), 15_000);
     request.raw.on('close', () => {
       clearInterval(beat);
       unsubscribe();
