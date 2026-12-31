@@ -432,7 +432,8 @@ read and change only their own log, and followers see only a part of it.
   green yesterday, and not a rest day, the habits backend shall give the friend
   one item in the notif tray, and one email when the friend has that setting on.
 - **Rationale:** Sean wants friends to push each other. The button is always
-  active, and a pop-up tells the user when the friend was green. Only two
+  active, on the page of the friend and on the feed, and a pop-up tells the user
+  when the friend was green. Only two
   users who follow each other can bother each other, one time for each day,
   so a stranger cannot send emails. The answer uses only what followers can
   see (REQ-HABITS-008). A user who stopped tracking gets no bother. The email
