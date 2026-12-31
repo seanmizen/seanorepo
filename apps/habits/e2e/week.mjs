@@ -1,6 +1,7 @@
 /**
  * week.mjs: the week, habit by habit, on the page of a user, in a real
- * browser with the real backend (REQ-HABITS-039).
+ * browser with the real backend (REQ-HABITS-039,
+ * REQ-HABITS-040).
  *
  * Run it: yarn workspace habits test:week. It builds the page first.
  */
@@ -94,4 +95,41 @@ await run({ name: 'week', port: 4193 }, async ({ person, check, shot }) => {
   );
   check('it fits on a phone of 320 px', !over);
   await shot(bob.p, 'small');
+
+  // A weekly goal (REQ-HABITS-040).
+  await ann.open(`/log/edit/${gym}`);
+  await ann.p.evaluate(() =>
+    [...document.querySelectorAll('.pick')]
+      .find((b) => b.innerText.startsWith('Some days each week'))
+      .click(),
+  );
+  await ann.tap('2', '.week-goal');
+  check(
+    'a weekly goal needs no choice for a green day',
+    !(await ann.text()).includes('FOR A GREEN DAY'),
+  );
+  await ann.p.evaluate(() =>
+    document.querySelector('.week-goal').scrollIntoView({ block: 'center' }),
+  );
+  await shot(ann.p, 'form');
+  await ann.tap('Save');
+  await ann.p.waitForFunction(() =>
+    document.body.innerText.includes('2 days a week'),
+  );
+  check('the list of habits says the goal', true);
+  await ann.open('/log');
+  check(
+    'the log counts the week',
+    (await ann.text()).includes('1 of 2 days this week'),
+  );
+  await shot(ann.p, 'log');
+  await ann.open(`/log/${day(monday + 6)}`);
+  check(
+    'an old day counts its own week',
+    (await ann.text()).includes('3 of 2 days that week'),
+  );
+  await bob.p.setViewport({ width: 375, height: 812, deviceScaleFactor: 2 });
+  await bob.open('/users/ann');
+  check('a follower sees the goal', (await text()).includes('1 of 2'));
+  await shot(bob.p, 'goal');
 });

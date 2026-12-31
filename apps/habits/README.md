@@ -255,7 +255,7 @@ All routes start with `/api/habits`. "Session": the cookie from sign-in.
 | `GET /me` | anyone | `{ user, unread }`. `user` is null when signed out. |
 | `PUT /me` | session | `{ username, name }`. |
 | `GET /mine` | session | `{ habits, order }`: each habit of the user in order, the removed ones too. |
-| `POST /mine` | session | `{ name, spec, role, private, share }`. Makes a habit. |
+| `POST /mine` | session | `{ name, spec, role, private, share }`. Makes a habit. `spec.week` is the goal of days each week, 1 to 6, or absent (REQ-HABITS-040). |
 | `PUT /mine` | session | `{ slugs }`: the new order. |
 | `PUT /mine/:slug` | session | Any of the fields of `POST /mine`. |
 | `DELETE /mine/:slug` | session | Removes the habit, and keeps its entries. `?forever=1` deletes a removed habit and its entries. |

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   emptyEntry,
   type Field,
+  habitState,
   LIMITS,
   parseName,
   parseSpec,
@@ -25,6 +26,7 @@ import {
 import { LeaveSheet, useUnsaved } from './unsaved';
 import { useHabits } from './useHabits';
 import { useVault } from './useVault';
+import { goalText } from './week';
 
 /** An id that no other field had: an old entry can still have its value. */
 const newId = () => `f${Math.random().toString(36).slice(2, 10)}`;
@@ -366,7 +368,10 @@ const HabitForm = ({
       : '';
   const set = habits.filter(
     (h) =>
-      h.role === 'either' && h.removedOn === null && h.slug !== habit?.slug,
+      h.role === 'either' &&
+      !h.spec.week &&
+      h.removedOn === null &&
+      h.slug !== habit?.slug,
   );
   // A copy of the habit of another person does not go on the list again.
   const canShare =
@@ -498,6 +503,15 @@ const HabitForm = ({
           name={name.trim() || 'Your habit'}
           spec={spec}
           entry={entry}
+          note={
+            spec.week
+              ? goalText(
+                  habitState(spec, entry) === 'done' ? 1 : 0,
+                  spec.week,
+                  true,
+                )
+              : undefined
+          }
           startOpen
           onChange={(change) => setEntry(change)}
         />
@@ -580,31 +594,83 @@ const HabitForm = ({
         </div>
       </div>
 
-      <div className="section-label">FOR A GREEN DAY</div>
+      <div className="section-label">HOW OFTEN?</div>
       <div className="group">
-        {ROLE_TEXT.map((r) => (
+        {[
+          {
+            on: !spec.week,
+            name: 'Every day',
+            text: 'You choose below if a green day needs it.',
+            week: undefined,
+          },
+          {
+            on: Boolean(spec.week),
+            name: 'Some days each week',
+            text: 'Any days you like, from Monday to Sunday. You can get a green day without it.',
+            week: spec.week ?? 3,
+          },
+        ].map((o) => (
           <button
             type="button"
             className="row-wrap pick"
-            key={r.role}
-            aria-pressed={role === r.role}
-            onClick={() => setRole(r.role)}
+            key={o.name}
+            aria-pressed={o.on}
+            onClick={() => setSpec((s) => ({ ...s, week: o.week }))}
           >
             <span className="grow">
-              {r.name}
-              <span className="muted small">
-                {r.text}
-                {r.role === 'either' &&
-                  set.length > 0 &&
-                  ` Now in it: ${set.map((h) => h.name).join(', ')}.`}
-              </span>
+              {o.name}
+              <span className="muted small">{o.text}</span>
             </span>
             <span className="tick" aria-hidden="true">
-              {role === r.role && '✓'}
+              {o.on && '✓'}
             </span>
           </button>
         ))}
+        {spec.week && (
+          <div className="sub-row week-goal">
+            <span>Days a week</span>
+            <Segments
+              label="Days a week"
+              value={String(spec.week)}
+              options={Array.from({ length: LIMITS.week }, (_, i) => ({
+                value: String(i + 1),
+                label: String(i + 1),
+              }))}
+              onChange={(n) => setSpec((s) => ({ ...s, week: Number(n) }))}
+            />
+          </div>
+        )}
       </div>
+
+      {!spec.week && (
+        <>
+          <div className="section-label">FOR A GREEN DAY</div>
+          <div className="group">
+            {ROLE_TEXT.map((r) => (
+              <button
+                type="button"
+                className="row-wrap pick"
+                key={r.role}
+                aria-pressed={role === r.role}
+                onClick={() => setRole(r.role)}
+              >
+                <span className="grow">
+                  {r.name}
+                  <span className="muted small">
+                    {r.text}
+                    {r.role === 'either' &&
+                      set.length > 0 &&
+                      ` Now in it: ${set.map((h) => h.name).join(', ')}.`}
+                  </span>
+                </span>
+                <span className="tick" aria-hidden="true">
+                  {role === r.role && '✓'}
+                </span>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
 
       <div className="section-label">WHO SEES IT</div>
       <div className="group form">

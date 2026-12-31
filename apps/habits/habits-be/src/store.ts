@@ -778,6 +778,7 @@ const createStore = (
         .map((h) => ({
           name: h.name,
           role: h.role,
+          week: h.spec.week ?? null,
           addedOn: h.addedOn,
           removedOn: h.removedOn,
           states: Object.fromEntries(
@@ -826,6 +827,8 @@ const createStore = (
 };
 
 type WeekHabit = Pick<UserHabit, 'name' | 'role' | 'addedOn' | 'removedOn'> & {
+  /** The goal of days each week, or null (REQ-HABITS-040). */
+  week: number | null;
   states: Record<string, Exclude<HabitState, 'none'>>;
 };
 

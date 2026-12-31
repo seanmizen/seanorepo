@@ -15,6 +15,7 @@ const days = weekDays('2026-12-28');
 const habit = (change: Partial<SharedWeekHabit> = {}): SharedWeekHabit => ({
   name: 'Gym',
   role: 'needed',
+  week: null,
   addedOn: null,
   removedOn: null,
   states: {},
@@ -62,6 +63,19 @@ describe('a week on the page of a user (REQ-HABITS-039)', () => {
     expect(weekCount(habit({ states }), days, []).text).toBe('1 of 7');
     const all = Object.fromEntries(days.map((d) => [d, 'done' as const]));
     expect(weekCount(habit({ states: all }), days, []).met).toBe(true);
+  });
+
+  test('a weekly goal is the target (REQ-HABITS-040)', () => {
+    const states = {
+      '2026-12-28': 'done',
+      '2026-12-29': 'partial',
+      '2026-12-30': 'done',
+    } as const;
+    const count = (week: number) =>
+      weekCount(habit({ week, states }), days, []);
+    expect(count(3)).toEqual({ text: '2 of 3', met: false });
+    expect(count(2)).toEqual({ text: '2 of 2', met: true });
+    expect(count(1)).toEqual({ text: '2 of 1', met: true });
   });
 
   test('a habit from another time has no row', () => {

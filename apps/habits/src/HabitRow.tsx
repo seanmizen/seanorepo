@@ -108,6 +108,7 @@ export const HabitRow = ({
   name,
   spec,
   entry,
+  note,
   disabled = false,
   startOpen = false,
   onChange,
@@ -115,6 +116,8 @@ export const HabitRow = ({
   name: string;
   spec: Spec;
   entry: Entry | undefined;
+  /** For a weekly goal: "2 of 3 days this week". */
+  note?: string;
   disabled?: boolean;
   startOpen?: boolean;
   onChange: (change: (e: Entry) => Entry) => void;
@@ -157,7 +160,10 @@ export const HabitRow = ({
         }
       >
         <HabitIcon state={state} />
-        <span className="grow name">{name}</span>
+        <span className="grow name">
+          {name}
+          {note && <span className="muted small goal">{note}</span>}
+        </span>
         <span className="muted value">{entryText(spec, entry)}</span>
         {!oneTick && (
           <span className="chev">

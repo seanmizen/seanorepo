@@ -2,6 +2,7 @@ import { useContext, useEffect } from 'react';
 import { type Entry, habitState } from '../habits-be/src/habit';
 import { AddHabits } from './AddPage';
 import { AskNotifs } from './AskNotifs';
+import type { Habit } from './api';
 import {
   addDays,
   type Entries,
@@ -18,6 +19,7 @@ import { PausedContext } from './paused';
 import { Link, logPath } from './route';
 import type { SaveState } from './useDays';
 import { isDamaged, useHabits } from './useHabits';
+import { goalText, mondayOf, weekDays } from './week';
 
 const DAY_NAMES = [
   'Sunday',
@@ -74,9 +76,24 @@ export const LogPage = ({
   const stripEnd = addDays(date, 3) > today ? today : addDays(date, 3);
   const stripStart = addDays(stripEnd, -6);
   const strip = Array.from({ length: 7 }, (_, i) => addDays(stripStart, i));
+  // A weekly goal needs the week of the open day too.
+  const monday = mondayOf(date);
+  const sunday = addDays(monday, 6);
+  const from = monday < stripStart ? monday : stripStart;
+  const last = sunday > today ? today : sunday;
+  const to = last > stripEnd ? last : stripEnd;
   useEffect(() => {
-    load(stripStart, stripEnd, strip);
-  }, [load, stripStart, stripEnd]);
+    const dates: string[] = [];
+    for (let d = from; d <= to; d = addDays(d, 1)) dates.push(d);
+    load(from, to, dates);
+  }, [load, from, to]);
+  const goalNote = (h: Habit) => {
+    if (!h.spec.week) return undefined;
+    const done = weekDays(monday).filter(
+      (d) => habitState(h.spec, days[d]?.[h.slug]) === 'done',
+    ).length;
+    return goalText(done, h.spec.week, sunday >= today);
+  };
 
   const day = days[date];
   // A removed habit shows only on an old day with an entry.
@@ -191,6 +208,7 @@ export const LogPage = ({
                 name={h.name}
                 spec={h.spec}
                 entry={day?.[h.slug]}
+                note={goalNote(h)}
                 disabled={!day || damaged.has(`${date}/${h.slug}`)}
                 onChange={(change) => update(date, h.slug, change)}
               />

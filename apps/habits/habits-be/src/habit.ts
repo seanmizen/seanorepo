@@ -33,6 +33,8 @@ type Spec = {
   need: 'all' | 'any';
   /** The user can log a rest day. */
   rest: boolean;
+  /** The goal is this many days each week, 1 to 6. No value: each day. */
+  week?: number;
 };
 
 /**
@@ -68,6 +70,7 @@ const LIMITS = {
   options: 20,
   fields: 8,
   number: 1_000_000,
+  week: 6,
 };
 
 const emptyEntry = (): Entry => ({ rest: false, values: {} });
@@ -113,7 +116,8 @@ const isActive = (h: Pick<Rule, 'addedOn' | 'removedOn'>, date: string) =>
  * done. When the user has only bonus habits, one of them is sufficient.
  * Rest: only rest entries. Empty: no entry. A habit counts from the day it
  * was added to the day it was removed, so a change does not make old days
- * yellow.
+ * yellow. A habit with a weekly goal never holds back a green day
+ * (REQ-HABITS-040).
  */
 const dayStatus = (
   habits: Rule[],
@@ -122,7 +126,7 @@ const dayStatus = (
 ): DayStatus => {
   if (!entries) return 'empty';
   const all = habits.map((h) => ({
-    role: h.role,
+    role: h.spec.week ? 'bonus' : h.role,
     active: isActive(h, date),
     state: habitState(h.spec, entries[h.slug]),
   }));
@@ -253,10 +257,22 @@ const parseSpec = (v: unknown): Spec | string => {
   }
   if (fields.every((f) => f.extra))
     return 'One thing to log or more must count as done.';
+  const week = v.week ?? null;
+  if (
+    week !== null &&
+    !(
+      Number.isInteger(week) &&
+      isAmount(week) &&
+      week >= 1 &&
+      week <= LIMITS.week
+    )
+  )
+    return `A weekly goal is 1 to ${LIMITS.week} days.`;
   return {
     fields,
     need: v.need === 'any' ? 'any' : 'all',
     rest: v.rest === true,
+    ...(week !== null && { week: week as number }),
   };
 };
 
