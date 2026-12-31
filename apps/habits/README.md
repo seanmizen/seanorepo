@@ -55,7 +55,7 @@ Each view has a URL (REQ-HABITS-013). `src/route.tsx` reads it:
 | `/calendar`, `/calendar/YYYY-MM` | Calendar: this month, or that month. `?habits=gym,creatine` colours the days for only those habits: green when each one is done, yellow for some, purple for a rest day (REQ-HABITS-015). |
 | `/feed`, `/notifs` | Feed, Notif tray. The old address `/inbox` goes to `/notifs`. |
 | `/privacy` | The privacy policy, with no sign-in too (REQ-HABITS-030). |
-| `/users` | People: who you follow, who follows you, and a search by username (REQ-HABITS-014). |
+| `/users`, `/users?q=sam` | Friends: who you follow and who follows you (REQ-HABITS-014), or a search by name and username (REQ-HABITS-036). "Add friend" opens `/users?q=`. |
 | `/users/<username>` | The page of a user. A private profile, a deleted one and an unknown username give the same text (REQ-HABITS-034). `?find` on the user's own page goes to the setting. |
 
 Another path shows "Not found", with a link to today.
@@ -272,6 +272,7 @@ All routes start with `/api/habits`. "Session": the cookie from sign-in.
 | `GET /log?from=&to=` | session | `{ days: [{ date, acknowledged, entries }] }`, with `entries` by habit slug. YYYY-MM-DD, both included, at most 400 days. |
 | `PUT /log/:date/:slug` | session | Saves one entry, and acknowledges the day. |
 | `GET /users` | username | `{ following, followers }`, each `{ username, name, mutual }`. Never a person with no connection to the user. |
+| `GET /find?q=` | username | `{ people }`: at most 10 people by name or username, that the user can find (REQ-HABITS-036). |
 | `GET /users/:username?from=&to=` | username | The page of a user: counts, follow state, shared days. |
 | `PUT`, `DELETE /users/:username/follow` | username | Follow, stop. |
 | `POST /users/:username/bother` | username | Bothers a friend about yesterday. `{ result }`: `sent`, `green`, `rest`, `already`, `paused`, `no-habits` or `not-friends` (REQ-HABITS-027). |

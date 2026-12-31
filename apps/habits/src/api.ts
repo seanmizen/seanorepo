@@ -278,6 +278,12 @@ export const setFollow = (username: string, on: boolean) =>
     { method: on ? 'PUT' : 'DELETE' },
   );
 
+/** A person in the search for friends (REQ-HABITS-036). */
+export type Found = PublicUser & { youFollow: boolean; followsYou: boolean };
+
+export const findPeople = async (q: string) =>
+  (await call<{ people: Found[] }>(`/find?q=${encodeURIComponent(q)}`)).people;
+
 export const removeFollower = (username: string) =>
   call(`/followers/${encodeURIComponent(username)}`, { method: 'DELETE' });
 

@@ -34,7 +34,8 @@ describe('the URL of each view (REQ-HABITS-013)', () => {
     expect(at('/notifs')).toEqual({ view: 'notifs' });
     expect(at('/inbox')).toEqual({ view: 'notifs' });
     expect(at('/inbox/1')).toEqual({ view: 'missing' });
-    expect(at('/users')).toEqual({ view: 'people' });
+    expect(at('/users')).toEqual({ view: 'people', q: null });
+    expect(at('/users?q=sam')).toEqual({ view: 'people', q: 'sam' });
     expect(at('/private')).toEqual({ view: 'private' });
     expect(at('/private/code')).toEqual({ view: 'code' });
     expect(at('/private/x')).toEqual({ view: 'missing' });

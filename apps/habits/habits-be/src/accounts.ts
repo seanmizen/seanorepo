@@ -56,6 +56,16 @@ const publicUser = (u: { username: string | null; name: string | null }) => ({
   name: u.name || u.username || '',
 });
 
+type Found = PublicUser & { youFollow: boolean; followsYou: boolean };
+
+/** Nobody can list each account with a few letters. */
+const SEARCH_MIN = 3;
+const SEARCH_LIMIT = 10;
+
+/** With no accents and no capital letters. */
+const searchText = (s: string) =>
+  s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ');
+
 type FollowRow = PublicUser & { since: number };
 
 type Notification = {
@@ -258,6 +268,54 @@ const createAccounts = (db: Database) => {
         )
         .all(userId)
         .map((r) => ({ id: r.id, ...publicUser(r), since: r.since })),
+
+    /**
+     * People by name and username together (REQ-HABITS-036). It obeys "Who
+     * can find me" (REQ-HABITS-034): the exact username also finds a person
+     * who is not in the search, and a private profile shows only to a follower.
+     * The best matches are first.
+     */
+    search: (viewerId: number, text: string): Found[] => {
+      const words = searchText(text.trim().replace(/^@/, ''));
+      if (words.length < SEARCH_MIN) return [];
+      const rank = (u: User) => {
+        const name = searchText(u.name ?? '');
+        if (u.username === words) return 0;
+        if (name.startsWith(words) || u.username?.startsWith(words)) return 1;
+        if (name.includes(` ${words}`)) return 2;
+        return name.includes(words) || u.username?.includes(words) ? 3 : null;
+      };
+      // JavaScript compares the names, so "jose" finds "José".
+      return db
+        .query<
+          User & { youFollow: number; followsYou: number },
+          [number, number, number]
+        >(
+          `SELECT u.id, u.email, u.username, u.name, u.find_by AS findBy,
+             EXISTS (SELECT 1 FROM follows WHERE follower_id = ? AND followee_id = u.id) AS youFollow,
+             EXISTS (SELECT 1 FROM follows WHERE follower_id = u.id AND followee_id = ?) AS followsYou
+           FROM users u WHERE u.username IS NOT NULL AND u.id != ?`,
+        )
+        .all(viewerId, viewerId, viewerId)
+        .flatMap((u) => {
+          const r = rank(u);
+          const allowed =
+            u.youFollow ||
+            u.findBy === 'everyone' ||
+            (u.findBy === 'username' && r === 0);
+          return r !== null && allowed ? [{ u, r }] : [];
+        })
+        .sort(
+          (a, b) =>
+            a.r - b.r || (a.u.username ?? '').localeCompare(b.u.username ?? ''),
+        )
+        .slice(0, SEARCH_LIMIT)
+        .map(({ u }) => ({
+          ...publicUser(u),
+          youFollow: u.youFollow === 1,
+          followsYou: u.followsYou === 1,
+        }));
+    },
 
     /** Who the user follows, and who follows the user (REQ-HABITS-014). */
     people: (userId: number) => {

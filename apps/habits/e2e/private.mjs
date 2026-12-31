@@ -413,7 +413,7 @@ try {
   for (const [path, ready] of [
     ['/calendar', 'SHOW ONLY'],
     ['/feed', 'Invite a friend'],
-    ['/users', 'FIND BY USERNAME'],
+    ['/users', 'FOLLOWING'],
     ['/users/ann', 'SETTINGS'],
     ['/notifs', 'Notif tray'],
     ['/private', 'encrypted'],
