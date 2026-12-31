@@ -97,5 +97,24 @@ await run(
     await open();
     check('a long name fits on the feed', await fits());
     await shot(ann.p, 'long');
+
+    await person('long_name_1502', 'long_name_1502');
+    await ann.api('PUT', '/users/long_name_1502/follow');
+    await open();
+    const none = await ann.p.$eval('.feed-link[href$="1502"]', (e) => {
+      const line = e.querySelector('.sub');
+      const name = e.querySelector('b').getBoundingClientRect();
+      return {
+        text: line.textContent,
+        rows: Math.round(line.getBoundingClientRect().height / 24),
+        below: line.getBoundingClientRect().top >= name.bottom,
+      };
+    });
+    check(
+      'no entries: one line, below the name',
+      none.text === 'No entries in 2 weeks' && none.rows === 1 && none.below,
+      JSON.stringify(none),
+    );
+    await shot(ann.p, 'none');
   },
 );

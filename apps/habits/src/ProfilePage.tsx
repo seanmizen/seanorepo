@@ -8,7 +8,7 @@ import {
   signOut,
 } from './api';
 import { addDays, todayKey } from './day';
-import { LoadLine } from './loaders';
+import { LoadBody } from './loaders';
 import { PrivacyLink } from './PrivacyPage';
 import { Link, replace, userPath } from './route';
 import { SettingsGroup } from './Settings';
@@ -179,7 +179,7 @@ export const ProfilePage = ({
         </>
       )}
       {note && <output className="muted small center">{note}</output>}
-      {!profile && !error && <LoadLine />}
+      {!profile && !error && <LoadBody />}
       {profile && (
         <>
           <WeekCard

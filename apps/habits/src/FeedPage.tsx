@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { type Feed, getFeed } from './api';
 import { addDays, fromKey, inPause, todayKey } from './day';
-import { LoadLine } from './loaders';
+import { LoadBody } from './loaders';
 import { Link, userPath } from './route';
 import {
   AddFriend,
@@ -59,7 +59,7 @@ export const FeedPage = ({ username }: { username: string }) => {
         </div>
       </header>
       {error && <p className="error small hint">Could not load the feed.</p>}
-      {!feed && !error && <LoadLine />}
+      {!feed && !error && <LoadBody />}
       {feed && following === 0 && (
         <>
           <p className="muted hint">
@@ -79,13 +79,16 @@ export const FeedPage = ({ username }: { username: string }) => {
                   <span className="grow feed-body">
                     <span>
                       <b>{p.isYou ? 'You' : p.user.name}</b>
-                      <span className="muted small">
-                        {' '}
-                        ·{' '}
-                        {p.latest
-                          ? dayLabel(p.latest.date, today, yesterday)
-                          : 'No entries in 2 weeks'}
-                      </span>
+                      {p.latest ? (
+                        <span className="muted small">
+                          {' '}
+                          · {dayLabel(p.latest.date, today, yesterday)}
+                        </span>
+                      ) : (
+                        <span className="muted small sub">
+                          No entries in 2 weeks
+                        </span>
+                      )}
                     </span>
                     {p.latest && <Chips day={p.latest.day} />}
                     <span
@@ -117,7 +120,7 @@ export const FeedPage = ({ username }: { username: string }) => {
           })}
         </div>
       )}
-      <InviteButton username={username} />
+      {(feed || error) && <InviteButton username={username} />}
     </main>
   );
 };
