@@ -90,7 +90,7 @@ const TITLES: Record<Route['view'], string> = {
   calendar: 'Calendar',
   feed: 'Feed',
   notifs: 'Notif tray',
-  people: 'People',
+  people: 'Friends',
   privacy: 'Privacy policy',
   user: 'People',
   missing: 'Not found',
@@ -228,9 +228,7 @@ const Main = ({
                 onSettings={(s) => setPauses(s.pauses)}
               />
             ) : route.view === 'people' ? (
-              <PeoplePage
-                me={{ username: me.username, name: me.name || me.username }}
-              />
+              <PeoplePage username={me.username} q={route.q} />
             ) : route.view === 'feed' ? (
               <FeedPage username={me.username} />
             ) : route.view === 'notifs' ? (
@@ -280,6 +278,7 @@ const Main = ({
               {TABS.map((t) => {
                 const on =
                   route.view === t.view ||
+                  (t.view === 'feed' && route.view === 'people') ||
                   (t.view === 'profile' &&
                     (isMe ||
                       ['private', 'code', 'privacy'].includes(route.view))) ||

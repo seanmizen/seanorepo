@@ -2,7 +2,14 @@ import { useEffect, useState } from 'react';
 import { type Feed, getFeed } from './api';
 import { addDays, fromKey, inPause, todayKey } from './day';
 import { Link, userPath } from './route';
-import { Avatar, BotherButton, Chips, dayLabel, InviteButton } from './social';
+import {
+  AddFriend,
+  Avatar,
+  BotherButton,
+  Chips,
+  dayLabel,
+  InviteButton,
+} from './social';
 
 /**
  * The people that the user follows, with their last 7 days and their latest
@@ -46,16 +53,18 @@ export const FeedPage = ({ username }: { username: string }) => {
           </Link>
           <h1>Feed</h1>
         </div>
+        <div className="nav-buttons">
+          <AddFriend />
+        </div>
       </header>
       {error && <p className="error small hint">Could not load the feed.</p>}
       {feed && following === 0 && (
-        <p className="muted hint">
-          You don't follow anyone yet. Invite a friend, or{' '}
-          <Link className="text-link" href="/users">
-            find someone by username
-          </Link>
-          .
-        </p>
+        <>
+          <p className="muted hint">
+            You don’t follow anyone yet. Search for a friend, or invite one.
+          </p>
+          <AddFriend className="btn" />
+        </>
       )}
       {people.length > 0 && (
         <div className="group">

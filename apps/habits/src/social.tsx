@@ -4,6 +4,7 @@ import {
   bother,
   type PublicUser,
   type SharedDay,
+  setFollow,
 } from './api';
 import { useFind } from './me';
 import { Link, userPath } from './route';
@@ -142,6 +143,60 @@ export const InviteButton = ({ username }: { username: string }) => {
         <PrivateLinkSheet username={username} onClose={() => setWarn(false)} />
       )}
     </>
+  );
+};
+
+/** Opens the search for friends. It is the same on each page (REQ-HABITS-036). */
+export const AddFriend = ({ className = 'pill' }: { className?: string }) => (
+  <Link className={`add-friend ${className}`} href="/users?q=">
+    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        d="M16 20v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM19 8v6M22 11h-6"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+    Add friend
+  </Link>
+);
+
+/** Follows a person from a list. */
+export const FollowPill = ({
+  user,
+  back,
+  onDone,
+}: {
+  user: PublicUser;
+  /** The person follows the user already. */
+  back: boolean;
+  onDone: () => void;
+}) => {
+  const [busy, setBusy] = useState(false);
+  const text = back ? 'Follow back' : 'Add';
+  const press = async () => {
+    setBusy(true);
+    try {
+      await setFollow(user.username, true);
+      onDone();
+    } catch {
+      toast(`Could not add ${user.name}. Try again.`);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <button
+      type="button"
+      className="pill"
+      aria-label={`${text}: ${user.name}`}
+      disabled={busy}
+      onClick={press}
+    >
+      {text}
+    </button>
   );
 };
 

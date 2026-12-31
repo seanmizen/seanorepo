@@ -27,7 +27,8 @@ export type Route =
   | { view: 'calendar'; month: string | null; habits: string[] }
   | { view: 'feed' }
   | { view: 'notifs' }
-  | { view: 'people' }
+  /** q: the search for friends. Null: no search (REQ-HABITS-036). */
+  | { view: 'people'; q: string | null }
   /** The privacy policy. It opens with no sign-in (REQ-HABITS-030). */
   | { view: 'privacy' }
   /** add: the link was shared, and offers a follow (REQ-HABITS-007). */
@@ -79,7 +80,7 @@ export const parseRoute = (path: string, search: string): Route => {
     case 'inbox':
       return arg === undefined ? { view: 'notifs' } : { view: 'missing' };
     case 'users': {
-      if (arg === undefined) return { view: 'people' };
+      if (arg === undefined) return { view: 'people', q: query.get('q') };
       const username = arg.toLowerCase();
       return /^[a-z0-9_]{3,20}$/.test(username)
         ? { view: 'user', username, add: query.has('add') }

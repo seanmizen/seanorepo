@@ -109,3 +109,64 @@ test('a user from before the search gets the note one time', async () => {
   await ann.call('PUT', '/settings', { findNote: false });
   expect(await me()).toMatchObject({ findBy: 'everyone', findNote: false });
 });
+
+test('the search finds names and usernames together (REQ-HABITS-036)', async () => {
+  const { user, accounts } = await setup();
+  const ann = user('ann');
+  const people = [
+    ['okafor_s', 'Sam Okafor'],
+    ['samira', 'Samira Khan'],
+    ['samwise99', 'Dan Price'],
+    ['jose', 'José Núñez'],
+    ['hidden_sam', 'Sam Hidden'],
+    ['secret_sam', 'Sam Secret'],
+  ].map(([username, name]) => {
+    const u = user(username);
+    accounts.setProfile(u.id, username, name);
+    return u;
+  });
+  const [, samira, , , hidden, secret] = people;
+  await hidden.call('PUT', '/settings', { findBy: 'username' });
+  await secret.call('PUT', '/settings', { findBy: 'private' });
+  const find = async (q: string, who = ann) =>
+    (await who.call('GET', `/find?q=${encodeURIComponent(q)}`)).json.people.map(
+      (p: { username: string }) => p.username,
+    );
+
+  expect(await find('sam')).toEqual(['okafor_s', 'samira', 'samwise99']);
+  expect(await find('SAM O')).toEqual(['okafor_s']);
+  expect(await find('@samira')).toEqual(['samira']);
+  expect(await find('nunez')).toEqual(['jose']);
+  expect(await find('khan')).toEqual(['samira']);
+  for (const none of ['', 'sa', '%%%', '___', 'ann', 'example.com'])
+    expect(await find(none)).toEqual([]);
+
+  // Only the exact username finds this one, and nothing finds a private one.
+  expect(await find('hidden_sa')).toEqual([]);
+  expect(await find('hidden_sam')).toEqual(['hidden_sam']);
+  expect(await find('secret_sam')).toEqual([]);
+
+  await ann.call('PUT', '/users/samira/follow');
+  await samira.call('PUT', '/users/ann/follow');
+  const { people: found } = (await ann.call('GET', '/find?q=samira')).json;
+  // No email, and nothing about the setting.
+  expect(found).toEqual([
+    {
+      username: 'samira',
+      name: 'Samira Khan',
+      youFollow: true,
+      followsYou: true,
+    },
+  ]);
+  await samira.call('PUT', '/settings', { findBy: 'private' });
+  expect(await find('samira')).toEqual(['samira']);
+  expect(await find('samira', hidden)).toEqual([]);
+});
+
+test('a user cannot search without end', async () => {
+  const { user } = await setup();
+  const ann = user('ann');
+  for (let i = 0; i < 60; i++) await ann.call('GET', '/find?q=sam');
+  expect((await ann.call('GET', '/find?q=sam')).status).toBe(429);
+  expect((await user('bob').call('GET', '/find?q=sam')).status).toBe(200);
+});

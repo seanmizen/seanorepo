@@ -11,7 +11,14 @@ import { addDays, dateKey, fromKey, inPause, todayKey } from './day';
 import { PrivacyLink } from './PrivacyPage';
 import { Link, replace, userPath } from './route';
 import { SettingsGroup } from './Settings';
-import { Avatar, BotherButton, Chips, dayLabel, InviteButton } from './social';
+import {
+  AddFriend,
+  Avatar,
+  BotherButton,
+  Chips,
+  dayLabel,
+  InviteButton,
+} from './social';
 
 /** The weeks of day squares on the page. */
 const WEEKS = 6;
@@ -99,7 +106,7 @@ export const ProfilePage = ({
     return (
       <main className="page">
         <Link className="link back" href="/users">
-          ‹ People
+          ‹ Friends
         </Link>
         <header className="head">
           <h1>This profile isn’t available</h1>
@@ -115,7 +122,7 @@ export const ProfilePage = ({
     <main className="page">
       {!isMe && (
         <Link className="link back" href="/users">
-          ‹ People
+          ‹ Friends
         </Link>
       )}
       <header className="head profile-head">
@@ -157,7 +164,12 @@ export const ProfilePage = ({
       {profile?.youFollow && (
         <BotherButton user={profile.user} className="btn" />
       )}
-      {profile?.isYou && <InviteButton username={username} />}
+      {profile?.isYou && (
+        <>
+          <AddFriend className="btn" />
+          <InviteButton username={username} />
+        </>
+      )}
       {note && <output className="muted small center">{note}</output>}
       {profile && (
         <>

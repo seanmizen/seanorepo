@@ -1,14 +1,23 @@
 import {
-  type FormEvent,
   type ReactNode,
   useCallback,
   useEffect,
+  useLayoutEffect,
+  useRef,
   useState,
 } from 'react';
-import { getPeople, type People, type PublicUser, removeFollower } from './api';
+import {
+  ApiError,
+  type Found,
+  findPeople,
+  getPeople,
+  type People,
+  type PublicUser,
+  removeFollower,
+} from './api';
 import { useFind } from './me';
-import { go, Link, userPath } from './route';
-import { Avatar, InviteButton } from './social';
+import { Link, replace, userPath } from './route';
+import { Avatar, FollowPill, InviteButton } from './social';
 import { toast } from './toast';
 
 const PersonRow = ({
@@ -106,107 +115,205 @@ const RemoveSheet = ({
   );
 };
 
+const SEARCH_MIN = 3;
+const SEARCH_DELAY_MS = 250;
+
+/** The answers to a search (REQ-HABITS-036). */
+const Results = ({ q, username }: { q: string; username: string }) => {
+  const [found, setFound] = useState<{ q: string; people: Found[] } | null>(
+    null,
+  );
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let old = false;
+    findPeople(q).then(
+      (people) => {
+        if (old) return;
+        setFound({ q, people });
+        setError('');
+      },
+      (e) => {
+        if (old) return;
+        setError(
+          e instanceof ApiError && e.status === 429
+            ? e.message
+            : 'Could not search. Check the connection.',
+        );
+      },
+    );
+    return () => {
+      old = true;
+    };
+  }, [q]);
+
+  if (error)
+    return (
+      <p className="error hint" role="alert">
+        {error}
+      </p>
+    );
+  if (!found) return null;
+  if (found.people.length === 0)
+    return (
+      <>
+        <p className="muted hint">
+          No one found for “{found.q}”. Send your friend a link to join you.
+        </p>
+        <InviteButton username={username} />
+      </>
+    );
+  const followed = (who: string) =>
+    setFound({
+      ...found,
+      people: found.people.map((p) =>
+        p.username === who ? { ...p, youFollow: true } : p,
+      ),
+    });
+  return (
+    <div className="group">
+      {found.people.map((p) => (
+        <PersonRow key={p.username} user={p}>
+          {p.youFollow ? (
+            <span className="muted small">Following</span>
+          ) : (
+            <FollowPill
+              user={p}
+              back={p.followsYou}
+              onDone={() => followed(p.username)}
+            />
+          )}
+        </PersonRow>
+      ))}
+    </div>
+  );
+};
+
 /**
- * The page /users (REQ-HABITS-014): the people with a connection to the
- * user, and a way to open a page by username. It never lists other people.
+ * The page /users: the search for friends (REQ-HABITS-036), who the user
+ * follows, and who follows the user (REQ-HABITS-014).
  */
-export const PeoplePage = ({ me }: { me: PublicUser }) => {
+export const PeoplePage = ({
+  username,
+  q,
+}: {
+  username: string;
+  q: string | null;
+}) => {
   const [people, setPeople] = useState<People | null>(null);
   const [error, setError] = useState(false);
-  const [find, setFind] = useState('');
+  const [text, setText] = useState(q ?? '');
   const [removing, setRemoving] = useState<PublicUser | null>(null);
+  const input = useRef<HTMLInputElement>(null);
 
   const load = useCallback(() => {
     getPeople().then(setPeople, () => setError(true));
   }, []);
   useEffect(load, [load]);
 
-  const username = find.trim().replace(/^@/, '').toLowerCase();
-  const open = (e: FormEvent) => {
-    e.preventDefault();
-    go(userPath(username));
-  };
+  // "Add friend" opens /users?q=, ready to type.
+  const ready = q === '';
+  useLayoutEffect(() => {
+    if (ready) input.current?.focus();
+  }, [ready]);
+
+  // Each search has an address, and Back leaves the page.
+  const words = text.trim();
+  useEffect(() => {
+    if (words === (q ?? '')) return;
+    const t = setTimeout(
+      () =>
+        replace(words ? `/users?q=${encodeURIComponent(words)}` : '/users?q='),
+      SEARCH_DELAY_MS,
+    );
+    return () => clearTimeout(t);
+  }, [words, q]);
+  const search = (q ?? '').replace(/^@/, '');
 
   return (
     <main className="page">
+      <Link className="link back" href="/feed">
+        ‹ Feed
+      </Link>
       <header className="head">
-        <h1>People</h1>
+        <h1>Friends</h1>
       </header>
-      <form onSubmit={open}>
-        <label className="section-label" htmlFor="find">
-          FIND BY USERNAME
-        </label>
-        <div className="group find">
-          <input
-            id="find"
-            className="field"
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
-            placeholder="username"
-            value={find}
-            onChange={(e) => setFind(e.target.value)}
-          />
-          <button
-            type="submit"
-            className="pill"
-            disabled={!/^[a-z0-9_]{3,20}$/.test(username)}
-          >
-            Go
-          </button>
-        </div>
-      </form>
-      <div className="section-label">YOU</div>
-      <div className="group">
-        <PersonRow user={me} />
+      <div className="group search">
+        <input
+          ref={input}
+          type="search"
+          aria-label="Search by name or username"
+          placeholder="Search by name or username"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          maxLength={60}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+        />
       </div>
-      {error && <p className="error hint">Could not load your people.</p>}
-      {people && (
+      {words && search ? (
+        search.length < SEARCH_MIN ? (
+          <p className="muted hint">Type 3 letters or more.</p>
+        ) : (
+          <Results q={search} username={username} />
+        )
+      ) : (
         <>
-          <div className="section-label">
-            FOLLOWING · {people.following.length}
-          </div>
-          {people.following.length === 0 ? (
-            <p className="muted hint">You don't follow anyone yet.</p>
-          ) : (
-            <div className="group">
-              {people.following.map((p) => (
-                <PersonRow
-                  key={p.username}
-                  user={p}
-                  note={p.mutual ? 'Follows you' : ''}
-                />
-              ))}
-            </div>
+          {error && <p className="error hint">Could not load your friends.</p>}
+          {people && (
+            <>
+              <div className="section-label">
+                FOLLOWING · {people.following.length}
+              </div>
+              {people.following.length === 0 ? (
+                <p className="muted hint">You don’t follow anyone yet.</p>
+              ) : (
+                <div className="group">
+                  {people.following.map((p) => (
+                    <PersonRow
+                      key={p.username}
+                      user={p}
+                      note={p.mutual ? 'Follows you' : ''}
+                    />
+                  ))}
+                </div>
+              )}
+              <div className="section-label">
+                FOLLOWERS · {people.followers.length}
+              </div>
+              {people.followers.length === 0 ? (
+                <p className="muted hint">No one follows you yet.</p>
+              ) : (
+                <div className="group">
+                  {people.followers.map((p) => (
+                    <PersonRow
+                      key={p.username}
+                      user={p}
+                      note={p.mutual ? 'Following' : p.open ? '' : 'Private'}
+                    >
+                      <span className="person-do">
+                        {!p.mutual && p.open && (
+                          <FollowPill user={p} back onDone={load} />
+                        )}
+                        <button
+                          type="button"
+                          className="pill quiet"
+                          aria-label={`Remove ${p.name}`}
+                          onClick={() => setRemoving(p)}
+                        >
+                          Remove
+                        </button>
+                      </span>
+                    </PersonRow>
+                  ))}
+                </div>
+              )}
+            </>
           )}
-          <div className="section-label">
-            FOLLOWERS · {people.followers.length}
-          </div>
-          {people.followers.length === 0 ? (
-            <p className="muted hint">No one follows you yet.</p>
-          ) : (
-            <div className="group">
-              {people.followers.map((p) => (
-                <PersonRow
-                  key={p.username}
-                  user={p}
-                  note={p.mutual ? 'Following' : p.open ? undefined : 'Private'}
-                >
-                  <button
-                    type="button"
-                    className="pill quiet"
-                    aria-label={`Remove ${p.name}`}
-                    onClick={() => setRemoving(p)}
-                  >
-                    Remove
-                  </button>
-                </PersonRow>
-              ))}
-            </div>
-          )}
+          <InviteButton username={username} />
         </>
       )}
-      <InviteButton username={me.username} />
       {removing && (
         <RemoveSheet
           user={removing}

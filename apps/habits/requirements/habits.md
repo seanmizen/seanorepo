@@ -214,12 +214,11 @@ read and change only their own log, and followers see only a part of it.
 - **Origin:** #1534
 - **Type:** constraint
 - **Priority:** P1
-- **Statement:** The page `/users` shall show the user, who they follow and
-  who follows them, and open a page by its exact username, and never list a
-  person with no connection to the user.
+- **Statement:** With no search, the page `/users` shall show only who the user
+  follows and who follows the user.
 - **Rationale:** Sean wants `/users` to be useful for each user. The log holds
-  health data, so a list of all accounts would show strangers to each other.
-  Sean can change this choice.
+  personal data, so a list of all accounts would show strangers to each other.
+  The search is in REQ-HABITS-036.
 - **Verification:** Test — `apps/habits/habits-be/src/habits.test.ts`
 - **Relations:** none
 
@@ -571,4 +570,21 @@ read and change only their own log, and followers see only a part of it.
 - **Rationale:** Sean does not want to stop the copy. The link works for
   followers now, and for others when the profile is not private any more.
 - **Verification:** Test — `apps/habits/e2e/friends.mjs`
+- **Relations:** none
+
+## REQ-HABITS-036 — A search for friends by name and username
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1567
+- **Type:** functional
+- **Priority:** P1
+- **Statement:** The page `/users?q=` shall show at most 10 people whose name or
+  username matches the search, and that the user can find (REQ-HABITS-034).
+- **Rationale:** Users ask for a way to find a friend with no link and no exact
+  username. A search has 3 letters or more, and each user has 60 searches in a
+  minute, so nobody can list all accounts. The button "Add friend" is one
+  component, and each page that needs the search uses it.
+- **Verification:** Test — `apps/habits/habits-be/src/friends.test.ts`,
+  `apps/habits/e2e/friends.mjs`
 - **Relations:** none

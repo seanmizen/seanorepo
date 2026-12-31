@@ -48,6 +48,7 @@ type AppOptions = {
 const MAX_RANGE_DAYS = 400;
 /** The feed shows this many days. */
 const FEED_DAYS = 14;
+const SEARCHES_PER_MINUTE = 60;
 const COOKIE = 'habits_session';
 
 /** An encrypted habit can have years of entries. */
@@ -795,6 +796,26 @@ const buildApp = ({
   /** Only people with a connection to the user, never each user (REQ-HABITS-014). */
   app.get('/api/habits/users', { preHandler: hasUsername }, async (request) =>
     accounts.people((request.user as User).id),
+  );
+
+  // One user can do this many searches in a minute (REQ-HABITS-036).
+  const searches = new Map<number, number[]>();
+  app.get<{ Querystring: { q?: unknown } }>(
+    '/api/habits/find',
+    { preHandler: hasUsername },
+    async (request, reply) => {
+      const { id } = request.user as User;
+      const now = Date.now();
+      const recent = (searches.get(id) ?? []).filter((t) => t > now - 60_000);
+      if (recent.length >= SEARCHES_PER_MINUTE)
+        return reply
+          .code(429)
+          .send({ error: 'Too many searches. Try again in a minute.' });
+      searches.set(id, [...recent, now]);
+      return {
+        people: accounts.search(id, String(request.query.q ?? '').slice(0, 60)),
+      };
+    },
   );
 
   app.get<{

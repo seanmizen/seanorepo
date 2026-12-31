@@ -972,12 +972,6 @@ a.tab.on {
   color: var(--blue);
 }
 
-.find {
-  display: flex;
-  align-items: center;
-  padding-right: 12px;
-}
-
 .pill:disabled {
   color: var(--outline);
 }
@@ -1484,4 +1478,23 @@ button.text-link {
 
 .person .pill {
   flex: none;
+}
+
+.person-do {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+a.add-friend {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  text-decoration: none;
+}
+
+a.add-friend.btn {
+  display: flex;
 }
