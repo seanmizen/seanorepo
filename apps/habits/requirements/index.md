@@ -13,7 +13,7 @@
 | [`REQ-HABITS-006`](habits.md#req-habits-006--sign-in-with-an-emailed-code-and-no-password) | Sign-in with an emailed code, and no password | active | functional | P1 | sean |
 | [`REQ-HABITS-007`](habits.md#req-habits-007--a-shared-link-offers-a-follow) | A shared link offers a follow | active | functional | P2 | sean |
 | [`REQ-HABITS-008`](habits.md#req-habits-008--a-private-habit-has-no-effect-on-what-followers-see) | A private habit has no effect on what followers see | active | constraint | P1 | sean |
-| [`REQ-HABITS-009`](habits.md#req-habits-009--a-missed-day-gives-an-inbox-item-and-an-email) | A missed day gives an inbox item and an email | active | functional | P2 | sean |
+| [`REQ-HABITS-009`](habits.md#req-habits-009--a-missed-day-gives-a-notification-and-an-email) | A missed day gives a notification and an email | active | functional | P2 | sean |
 | [`REQ-HABITS-010`](habits.md#req-habits-010--a-touched-day-gets-no-reminder) | A touched day gets no reminder | active | functional | P2 | sean |
 | [`REQ-HABITS-011`](habits.md#req-habits-011--send-emails-and-stop-tracking-are-separate-settings) | Send emails and stop tracking are separate settings | active | functional | P2 | sean |
 | [`REQ-HABITS-012`](habits.md#req-habits-012--week-month-and-year-in-review-emails) | Week, month and year in review emails | active | functional | P3 | sean |
@@ -29,6 +29,7 @@
 | [`REQ-HABITS-022`](habits.md#req-habits-022--an-invite-link-has-a-preview-card-with-the-name) | An invite link has a preview card with the name | active | functional | P2 | sean |
 | [`REQ-HABITS-023`](habits.md#req-habits-023--the-server-cannot-read-a-private-habit) | The server cannot read a private habit | active | constraint | P1 | sean |
 | [`REQ-HABITS-024`](habits.md#req-habits-024--a-passkey-or-a-recovery-code-opens-the-private-habits) | A passkey or a recovery code opens the private habits | active | functional | P1 | claude |
+| [`REQ-HABITS-025`](habits.md#req-habits-025--the-user-picks-light-dark-or-auto-colours) | The user picks light, dark or auto colours | active | functional | P3 | sean |
 
 ## Dependency graph
 

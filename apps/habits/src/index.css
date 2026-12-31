@@ -16,27 +16,27 @@
   --partial-bg: #ffe3b8;
   --partial-fg: #7a4500;
   --bar: rgba(249, 249, 249, 0.94);
-  color-scheme: light dark;
+  color-scheme: light;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #000000;
-    --card: #1c1c1e;
-    --text: #ffffff;
-    --muted: #98989f;
-    --sep: #38383a;
-    --fill: #2c2c2e;
-    --outline: #48484a;
-    --rest: #5e5ce6;
-    --blue: #0a84ff;
-    --red: #ff453a;
-    --green: #30d158;
-    --orange: #ff9f0a;
-    --partial-bg: #4a3000;
-    --partial-fg: #ffd28a;
-    --bar: rgba(22, 22, 24, 0.94);
-  }
+/* The script in index.html sets data-theme (REQ-HABITS-025). */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #000000;
+  --card: #1c1c1e;
+  --text: #ffffff;
+  --muted: #98989f;
+  --sep: #38383a;
+  --fill: #2c2c2e;
+  --outline: #48484a;
+  --rest: #5e5ce6;
+  --blue: #0a84ff;
+  --red: #ff453a;
+  --green: #30d158;
+  --orange: #ff9f0a;
+  --partial-bg: #4a3000;
+  --partial-fg: #ffd28a;
+  --bar: rgba(22, 22, 24, 0.94);
 }
 
 * {
@@ -564,6 +564,13 @@ button.chip {
 .tabs {
   padding-left: 8px;
   padding-right: 8px;
+}
+
+/* Five tabs fit on a phone of 320 px. */
+.tabs .tab {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
 }
 
 .tab {
@@ -1204,6 +1211,10 @@ button.text-link {
   display: flex;
   border-radius: 9px;
   background: var(--fill);
+}
+
+.setting .segments {
+  flex: none;
 }
 
 .segments button {

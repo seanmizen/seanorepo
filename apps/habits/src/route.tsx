@@ -24,7 +24,7 @@ export type Route =
   /** month YYYY-MM. Null: this month. habits: the slugs of the chosen ones (REQ-HABITS-015). */
   | { view: 'calendar'; month: string | null; habits: string[] }
   | { view: 'feed' }
-  | { view: 'inbox' }
+  | { view: 'notifs' }
   | { view: 'people' }
   /** add: the link was shared, and offers a follow (REQ-HABITS-007). */
   | { view: 'user'; username: string; add: boolean }
@@ -65,9 +65,12 @@ export const parseRoute = (path: string, search: string): Route => {
         : { view: 'missing' };
     }
     case 'feed':
-    case 'inbox':
+    case 'notifs':
     case 'private':
       return arg === undefined ? { view: head } : { view: 'missing' };
+    // The address from before the name "Notif tray".
+    case 'inbox':
+      return arg === undefined ? { view: 'notifs' } : { view: 'missing' };
     case 'users': {
       if (arg === undefined) return { view: 'people' };
       const username = arg.toLowerCase();

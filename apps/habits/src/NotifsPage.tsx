@@ -30,7 +30,7 @@ const longDate = (date: string) =>
   });
 
 /** The noon reminders and the new followers (REQ-HABITS-009). */
-export const InboxPage = ({ onRead }: { onRead: () => void }) => {
+export const NotifsPage = ({ onRead }: { onRead: () => void }) => {
   const [items, setItems] = useState<Notification[] | null>(null);
   const [error, setError] = useState(false);
 
@@ -56,7 +56,7 @@ export const InboxPage = ({ onRead }: { onRead: () => void }) => {
     );
   };
 
-  /** Takes a reminder out of the inbox. The day stays "not done". */
+  /** Takes a reminder out of the tray. The day stays "not done". */
   const drop = async (id: number) => {
     setItems((list) => (list ?? []).filter((n) => n.id !== id));
     await dismiss(id).catch(() => undefined);
@@ -129,7 +129,7 @@ export const InboxPage = ({ onRead }: { onRead: () => void }) => {
   return (
     <main className="page">
       <header className="head">
-        <h1>Inbox</h1>
+        <h1>Notif tray</h1>
         {reminders > 1 && (
           <div className="nav-buttons">
             <button type="button" className="pill quiet" onClick={dropAll}>
@@ -138,7 +138,7 @@ export const InboxPage = ({ onRead }: { onRead: () => void }) => {
           </div>
         )}
       </header>
-      {error && <p className="error hint">Could not load the inbox.</p>}
+      {error && <p className="error hint">Could not load the notif tray.</p>}
       {items && items.length === 0 && (
         <p className="muted hint">
           Nothing here yet. Reminders and new followers show here.

@@ -46,11 +46,6 @@ export const FeedPage = ({ username }: { username: string }) => {
           </Link>
           <h1>Feed</h1>
         </div>
-        <div className="nav-buttons">
-          <Link className="pill" href={userPath(username)}>
-            My page
-          </Link>
-        </div>
       </header>
       {error && <p className="error small hint">Could not load the feed.</p>}
       {feed && following === 0 && (

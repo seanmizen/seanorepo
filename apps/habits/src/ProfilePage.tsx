@@ -21,11 +21,14 @@ const WEEKS = 6;
  */
 export const ProfilePage = ({
   username,
+  isMe,
   ask,
   onSignedOut,
   onSettings,
 }: {
   username: string;
+  /** Your own page is a tab, so it has no way back to People. */
+  isMe: boolean;
   ask: boolean;
   onSignedOut: () => void;
   onSettings: (s: Settings) => void;
@@ -84,9 +87,11 @@ export const ProfilePage = ({
 
   return (
     <main className="page">
-      <Link className="link back" href="/users">
-        ‹ People
-      </Link>
+      {!isMe && (
+        <Link className="link back" href="/users">
+          ‹ People
+        </Link>
+      )}
       <header className="head profile-head">
         {profile && <Avatar user={profile.user} />}
         <div className="grow">

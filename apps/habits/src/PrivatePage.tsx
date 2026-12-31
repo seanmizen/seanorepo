@@ -194,7 +194,7 @@ export const VaultGate = () => {
     <>
       <p className="muted hint">
         Private habits are encrypted on your phone before they are saved. The
-        people who run Habits cannot read them in the database.
+        people who run the Habits app cannot read them in the database.
       </p>
       <p className="hint">
         <b>

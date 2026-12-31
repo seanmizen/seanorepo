@@ -129,7 +129,7 @@ read and change only their own log, and followers see only a part of it.
 - **Verification:** Test — `apps/habits/habits-be/src/habits.test.ts`
 - **Relations:** none
 
-## REQ-HABITS-009 — A missed day gives an inbox item and an email
+## REQ-HABITS-009 — A missed day gives a notification and an email
 
 - **Status:** active
 - **Source:** sean
@@ -138,7 +138,7 @@ read and change only their own log, and followers see only a part of it.
 - **Priority:** P2
 - **Statement:** At the noon reminder, the habits backend shall give each
   user with no entry for yesterday, and with an entry in the 30 days before
-  it, one inbox item and one email for that day.
+  it, one item in the notif tray and one email for that day.
 - **Rationale:** Sean wants the late reminders and the follows in a
   notifications tab. A user who stopped logging gets no more emails.
 - **Verification:** Test — `apps/habits/habits-be/src/habits.test.ts`
@@ -170,7 +170,7 @@ read and change only their own log, and followers see only a part of it.
 - **Priority:** P2
 - **Statement:** The habits backend shall keep "send emails" and "stop
   tracking" as two settings, each with no effect on the value of the other.
-- **Rationale:** With emails off, the reminder still goes to the inbox and
+- **Rationale:** With emails off, the reminder still goes to the notif tray and
   still marks the day "not done". Stop tracking is also holiday mode: no
   reminders, and a ghost look on the calendar. It can end by itself on a
   date that the user picks.
@@ -383,4 +383,20 @@ read and change only their own log, and followers see only a part of it.
   cannot make a key. A user who loses the passkey and the code loses the
   private habits. The last step makes sure that the user has the code.
 - **Verification:** Test — `apps/habits/e2e/private.mjs`
+- **Relations:** none
+
+## REQ-HABITS-025 — The user picks light, dark or auto colours
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1545
+- **Type:** functional
+- **Priority:** P3
+- **Statement:** The page shall show light colours by default, and let the user
+  pick light, dark, or the mode of the phone.
+- **Rationale:** Sean wants light as the default, also on a phone in dark mode.
+  The browser keeps the choice, so the first paint and the sign-in page have
+  the right colours with no answer from the server.
+- **Verification:** Inspection — `apps/habits/public/index.html`,
+  `apps/habits/src/theme.ts`
 - **Relations:** none

@@ -3,9 +3,27 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f2f2f7" />
+    <!-- Light, dark or auto (REQ-HABITS-025). It runs before the first paint,
+         so a dark page shows no light flash. src/theme.ts saves the choice. -->
+    <script>
+      (() => {
+        const phone = matchMedia('(prefers-color-scheme: dark)');
+        const show = () => {
+          let theme = null;
+          try {
+            theme = localStorage.getItem('theme');
+          } catch {}
+          const dark = theme === 'dark' || (theme === 'auto' && phone.matches);
+          document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+          document.querySelector('meta[name="theme-color"]').content = dark ? '#000000' : '#f2f2f7';
+        };
+        show();
+        phone.addEventListener('change', show);
+        addEventListener('storage', show);
+        addEventListener('theme', show);
+      })();
+    </script>
     <meta name="robots" content="noindex" />
     <!-- Add to Home Screen opens the page full screen, as an app (REQ-HABITS-003). -->
     <meta name="apple-mobile-web-app-capable" content="yes" />
