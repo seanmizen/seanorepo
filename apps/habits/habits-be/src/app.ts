@@ -846,6 +846,18 @@ const buildApp = ({
     },
   );
 
+  /** The removed person gets no message (REQ-HABITS-033). */
+  app.delete<{ Params: { username: string } }>(
+    '/api/habits/followers/:username',
+    { preHandler: hasUsername },
+    async (request, reply) => {
+      const user = accounts.byUsername(request.params.username);
+      if (!user || !accounts.removeFollower((request.user as User).id, user.id))
+        return reply.code(404).send({ error: 'They don’t follow you.' });
+      return { ok: true };
+    },
+  );
+
   /**
    * Bothers a friend about yesterday (REQ-HABITS-027): an item in the notif
    * tray, and an email when the friend wants it. `result` tells the page what

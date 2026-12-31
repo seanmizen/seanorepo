@@ -206,6 +206,21 @@ const createAccounts = (db: Database) => {
       ).run(followerId, followeeId);
     },
 
+    /**
+     * Takes a follower away (REQ-HABITS-033). The old item goes from the notif
+     * tray, so a new follow gives a new one. False when it is no follower.
+     */
+    removeFollower: db.transaction((userId: number, followerId: number) => {
+      const gone = db
+        .query('DELETE FROM follows WHERE follower_id = ? AND followee_id = ?')
+        .run(followerId, userId).changes;
+      if (!gone) return false;
+      db.query(
+        "DELETE FROM notifications WHERE user_id = ? AND kind = 'follow' AND actor_id = ?",
+      ).run(userId, followerId);
+      return true;
+    }),
+
     isFollowing: (followerId: number, followeeId: number) =>
       db
         .query(

@@ -525,3 +525,19 @@ read and change only their own log, and followers see only a part of it.
   only a tap on "Turn on notifications" opens the question of the phone.
 - **Verification:** Test — `apps/habits/e2e/notifs.mjs`
 - **Relations:** none
+
+## REQ-HABITS-033 — A user can remove a follower
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1569
+- **Type:** functional
+- **Priority:** P1
+- **Statement:** A user shall be able to remove a follower, with no message to
+  the removed person.
+- **Rationale:** Sean wants users to control who sees them. The person can
+  follow again, and the user then gets a new item in the notif tray. The page
+  says this before it removes the follower.
+- **Verification:** Test — `apps/habits/habits-be/src/friends.test.ts`,
+  `apps/habits/e2e/friends.mjs`
+- **Relations:** none

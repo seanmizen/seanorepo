@@ -37,6 +37,7 @@
 | [`REQ-HABITS-030`](habits.md#req-habits-030--a-privacy-policy-that-opens-with-no-sign-in) | A privacy policy that opens with no sign-in | active | functional | P1 | sean |
 | [`REQ-HABITS-031`](habits.md#req-habits-031--notifications-on-a-phone-with-a-number-on-the-icon) | Notifications on a phone, with a number on the icon | active | functional | P1 | sean |
 | [`REQ-HABITS-032`](habits.md#req-habits-032--the-page-asks-before-the-phone-asks-at-most-two-times) | The page asks before the phone asks, at most two times | active | constraint | P2 | sean |
+| [`REQ-HABITS-033`](habits.md#req-habits-033--a-user-can-remove-a-follower) | A user can remove a follower | active | functional | P1 | sean |
 
 ## Dependency graph
 

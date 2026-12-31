@@ -270,6 +270,9 @@ export const setFollow = (username: string, on: boolean) =>
     { method: on ? 'PUT' : 'DELETE' },
   );
 
+export const removeFollower = (username: string) =>
+  call(`/followers/${encodeURIComponent(username)}`, { method: 'DELETE' });
+
 /** What a bother did (REQ-HABITS-027). */
 export type BotherResult =
   | 'sent'
