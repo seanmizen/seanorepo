@@ -206,7 +206,9 @@ export const EditPage = () => {
             <Link className="grow edit-name" href={`/log/edit/${h.slug}`}>
               <span className="name">{h.name}</span>
               <span className="muted small">
-                {ROLE_NAMES[h.role]}
+                {h.spec.week
+                  ? `${h.spec.week} ${h.spec.week === 1 ? 'day' : 'days'} a week`
+                  : ROLE_NAMES[h.role]}
                 {h.shared?.mine && h.shared.listed && ' · Public habit'}
               </span>
             </Link>

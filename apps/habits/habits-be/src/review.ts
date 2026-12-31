@@ -31,6 +31,8 @@ type HabitSummary = {
   name: string;
   /** Days with an entry that is not a rest day. */
   days: number;
+  /** With a weekly goal: the goal, and the days that are done. */
+  goal: { done: number; week: number } | null;
   /** For each number: the total, or the best value of an extra number. */
   totals: { label: string; unit: string; total: number }[];
   best: { label: string; unit: string; value: number }[];
@@ -86,6 +88,13 @@ const summarise = (
     const out: HabitSummary = {
       name: h.name,
       days: entries.length,
+      goal: h.spec.week
+        ? {
+            done: entries.filter((e) => habitState(h.spec, e) === 'done')
+              .length,
+            week: h.spec.week,
+          }
+        : null,
       totals: [],
       best: [],
       top: [],
@@ -160,7 +169,9 @@ const reviewEmail = (
     '',
     ...s.habits.map((h) => {
       const parts = [
-        `${h.days} ${h.days === 1 ? 'day' : 'days'}`,
+        period === 'week' && h.goal
+          ? `${h.goal.done} of ${h.goal.week} ${h.goal.week === 1 ? 'day' : 'days'}`
+          : `${h.days} ${h.days === 1 ? 'day' : 'days'}`,
         ...h.totals.map((t) =>
           h.totals.length > 1
             ? `${t.label} ${total(t.total, t.unit)}`

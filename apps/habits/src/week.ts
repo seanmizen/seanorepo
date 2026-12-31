@@ -63,10 +63,14 @@ export const weekHabits = (
     days.some((d) => h.states[d] || (d <= today && isOn(h, d))),
   );
 
+/** The text on the log for a weekly goal. */
+export const goalText = (done: number, goal: number, isNow: boolean) =>
+  `${done} of ${goal} ${goal === 1 ? 'day' : 'days'} ${isNow ? 'this' : 'that'} week`;
+
 const plural = (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`;
 
 /**
- * What the user did in the week. A needed habit has a target: each day, less
+ * What the user did in the week. A weekly goal is the target. A needed habit has a target: each day, less
  * the rest days, the paused days and the days without the habit.
  */
 export const weekCount = (
@@ -75,6 +79,7 @@ export const weekCount = (
   pauses: Pause[],
 ): { text: string; met: boolean } => {
   const done = days.filter((d) => h.states[d] === 'done').length;
+  if (h.week) return { text: `${done} of ${h.week}`, met: done >= h.week };
   if (h.role !== 'needed') return { text: plural(done), met: false };
   const target = days.filter((d) => {
     const state = h.states[d];

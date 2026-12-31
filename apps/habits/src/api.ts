@@ -63,6 +63,8 @@ export type SharedDay = {
 export type SharedWeekHabit = {
   name: string;
   role: Role;
+  /** The goal of days each week, or null (REQ-HABITS-040). */
+  week: number | null;
   addedOn: string | null;
   removedOn: string | null;
   states: Record<string, 'done' | 'partial' | 'rest'>;

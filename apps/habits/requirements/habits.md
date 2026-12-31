@@ -636,3 +636,21 @@ read and change only their own log, and followers see only a part of it.
 - **Verification:** Test — `apps/habits/src/week.test.ts`,
   `apps/habits/habits-be/src/friends.test.ts`, `apps/habits/e2e/week.mjs`
 - **Relations:** none
+
+## REQ-HABITS-040 — A habit can have a goal of days each week
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1571
+- **Type:** functional
+- **Priority:** P2
+- **Statement:** A habit with a goal of 1 to 6 days each week shall never hold
+  back the green colour of a day.
+- **Rationale:** Not each habit is for every day. On a day without the gym, the
+  user did nothing wrong. The log and the page of the user show "2 of 3", and
+  the week is from Monday to Sunday. The goal is in the form of the habit, so
+  it is encrypted for a private habit. A habit with no weekly goal does not
+  change.
+- **Verification:** Test — `apps/habits/habits-be/src/habits.test.ts`,
+  `apps/habits/src/week.test.ts`, `apps/habits/e2e/week.mjs`
+- **Relations:** none

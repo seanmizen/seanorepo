@@ -3,10 +3,16 @@ import { createAccounts } from './accounts';
 import { buildApp } from './app';
 import { isDate, londonDate, shiftDate } from './dates';
 import { openDatabase } from './db';
-import { type Entry, emptyEntry, type Spec } from './habit';
+import {
+  dayStatus,
+  type Entry,
+  emptyEntry,
+  parseSpec,
+  type Spec,
+} from './habit';
 import { offMailer } from './mail';
 import { createPush } from './push';
-import { periodOf, summarise } from './review';
+import { periodOf, reviewEmail, summarise } from './review';
 import { createStore, type UserHabit } from './store';
 
 const setup = () => {
@@ -789,6 +795,7 @@ describe('reviews (REQ-HABITS-012)', () => {
         {
           name: 'gym',
           days: 2,
+          goal: null,
           totals: [{ label: 'time', unit: 'min', total: 150 }],
           best: [{ label: 'Squat', unit: 'kg', value: 140 }],
           top: ['Legs'],
@@ -796,6 +803,7 @@ describe('reviews (REQ-HABITS-012)', () => {
         {
           name: 'guitar',
           days: 1,
+          goal: null,
           totals: [{ label: 'time', unit: 'min', total: 30 }],
           best: [],
           top: [],
@@ -1082,5 +1090,65 @@ describe('the public list (REQ-HABITS-019)', () => {
       share: true,
     });
     expect(res.status).toBe(409);
+  });
+});
+
+describe('a goal of days each week (REQ-HABITS-040)', () => {
+  const tick = {
+    fields: [{ id: 'a', label: 'Done', kind: 'check', extra: false }],
+    need: 'all',
+    rest: false,
+  };
+  const spec = (week?: unknown) => parseSpec({ ...tick, week }) as Spec;
+  const habit = (slug: string, s: Spec): UserHabit => ({
+    id: 0,
+    slug,
+    name: slug,
+    spec: s,
+    role: 'needed',
+    private: false,
+    sealed: null,
+    addedOn: null,
+    removedOn: null,
+    shared: null,
+  });
+  const done = { rest: false, values: { a: true } };
+
+  test('the form takes 1 to 6, and an old habit does not change', () => {
+    expect(spec(3).week).toBe(3);
+    expect(parseSpec(tick)).toEqual(tick as Spec);
+    expect(spec(null)).toEqual(tick as Spec);
+    for (const bad of [0, 7, 2.5, '3', -1, true])
+      expect(typeof parseSpec({ ...tick, week: bad })).toBe('string');
+  });
+
+  test('it never holds back a green day', () => {
+    const gym = habit('gym', spec(3));
+    const read = habit('read', spec());
+    const status = (entries: Record<string, Entry>) =>
+      dayStatus([gym, read], entries, '2026-12-01');
+    expect(status({ read: done })).toBe('full');
+    expect(status({ gym: done })).toBe('partial');
+    // With only weekly habits, one of them is sufficient.
+    expect(dayStatus([gym], { gym: done }, '2026-12-01')).toBe('full');
+  });
+
+  test('the week in review says how the goal went', () => {
+    const rows = ['2026-12-01', '2026-12-02'].map((date) => ({
+      date,
+      acknowledged: true,
+      entries: { gym: done },
+      sealed: {},
+    }));
+    const text = (period: 'week' | 'month') =>
+      reviewEmail(
+        period,
+        '2026-12-01',
+        '2026-12-07',
+        summarise([habit('gym', spec(3))], rows, '2026-12-01', '2026-12-07'),
+        'https://habits.example',
+      ).text;
+    expect(text('week')).toContain('gym: 2 of 3 days');
+    expect(text('month')).toContain('gym: 2 days');
   });
 });
