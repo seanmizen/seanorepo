@@ -11,8 +11,18 @@ import {
 import { changeHabit, createHabit, type Habit, type HabitInput } from './api';
 import { HabitRow } from './HabitRow';
 import { NumberInput, Segments, Switch } from './habits';
-import { go, Link } from './route';
+import { VaultGate } from './PrivatePage';
+import { go, Link, stateText } from './route';
+import {
+  changePrivate,
+  confirmOpen,
+  createPrivate,
+  makeOpen,
+  makePrivate,
+  saveOrder,
+} from './sealed';
 import { useHabits } from './useHabits';
+import { useVault } from './useVault';
 
 /** An id that no other field had: an old entry can still have its value. */
 const newId = () => `f${Math.random().toString(36).slice(2, 10)}`;
@@ -299,7 +309,8 @@ const HabitForm = ({
   habit?: Habit;
   firstName?: string;
 }) => {
-  const { habits, refresh } = useHabits();
+  const { habits, order, refresh, flush } = useHabits();
+  const { state } = useVault();
   const [name, setName] = useState(habit?.name ?? firstName);
   const [start] = useState(() => guess(firstName));
   const [kind, setKind] = useState<Kind>(start.kind);
@@ -344,7 +355,12 @@ const HabitForm = ({
       h.role === 'either' && h.removedOn === null && h.slug !== habit?.slug,
   );
   // A copy of the habit of another person does not go on the list again.
-  const canShare = !habit?.shared || habit.shared.mine;
+  const canShare =
+    !isPrivate && !habit?.from && (!habit?.shared || habit.shared.mine);
+  // A private habit from before the encryption can stay as it is.
+  const needsKey =
+    (isPrivate && !(habit?.private && habit.sealed === null)) ||
+    Boolean(habit?.sealed);
 
   const save = async () => {
     if (problem || typeof checked === 'string') {
@@ -358,10 +374,32 @@ const HabitForm = ({
       private: isPrivate,
       share: canShare && share,
     };
+    if (habit?.sealed && !isPrivate && !confirmOpen(name)) return;
     setBusy(true);
     try {
-      if (habit) await changeHabit(habit.slug, body);
-      else await createHabit(body);
+      if (needsKey && state.status !== 'open')
+        throw new Error('Set up or unlock private habits first.');
+      const open = state.status === 'open' ? state : null;
+      if (!(await flush()))
+        throw new Error('A change in the log is not saved yet. Try again.');
+      let slug = habit?.slug;
+      if (!open || (!isPrivate && !habit?.sealed)) {
+        if (habit) await changeHabit(habit.slug, body);
+        else await createHabit(body);
+      } else if (!habit) slug = await createPrivate(open, body);
+      else if (!habit.sealed) slug = await makePrivate(open, habit, body);
+      else if (isPrivate) await changePrivate(open, habit, body);
+      else slug = await makeOpen(open, habit, body);
+      // The habit keeps its place with its new slug. A new one goes last.
+      if (slug && slug !== habit?.slug) {
+        const next = slug;
+        await saveOrder(
+          open,
+          habit
+            ? order.map((x) => (x === habit.slug ? next : x))
+            : [...order, next],
+        ).catch(() => undefined);
+      }
       await refresh();
       go(habit ? '/log/edit' : '/log');
     } catch (e) {
@@ -537,7 +575,7 @@ const HabitForm = ({
           <span>
             Private
             <span className="muted small goal">
-              Your followers do not see when you do it
+              Encrypted. Only you can read it.
             </span>
           </span>
           <Switch on={isPrivate} label="Private" onChange={setPrivate} />
@@ -560,6 +598,8 @@ const HabitForm = ({
         )}
       </div>
 
+      {isPrivate && needsKey && <VaultGate />}
+
       {error && (
         <p className="error small hint" role="alert">
           {error}
@@ -572,9 +612,9 @@ const HabitForm = ({
   );
 };
 
-/** /log/new?name= */
-export const NewHabitPage = ({ name }: { name: string }) => (
-  <HabitForm firstName={name.slice(0, LIMITS.name)} />
+/** /log/new. The name from the search is in the state of the page (go()). */
+export const NewHabitPage = () => (
+  <HabitForm firstName={stateText('name').slice(0, LIMITS.name)} />
 );
 
 /** /log/edit/<slug> */

@@ -186,6 +186,11 @@ export const ProfilePage = ({
             />
           )}
           {profile.isYou && (
+            <Link className="link" href="/private">
+              Private habits
+            </Link>
+          )}
+          {profile.isYou && (
             <button
               type="button"
               className="link"

@@ -56,6 +56,7 @@ describe('the move of the old log (REQ-HABITS-021)', () => {
       {
         date: '2026-12-29',
         acknowledged: true,
+        sealed: {},
         entries: {
           gym: {
             rest: false,
@@ -68,7 +69,7 @@ describe('the move of the old log (REQ-HABITS-021)', () => {
           guitar: { rest: false, values: { time: 20 } },
         },
       },
-      { date: '2026-12-30', acknowledged: true, entries: {} },
+      { date: '2026-12-30', acknowledged: true, entries: {}, sealed: {} },
     ]);
     const habits = store.habits(1);
     expect(habits.map((h) => h.slug)).toEqual([

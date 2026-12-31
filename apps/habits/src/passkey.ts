@@ -1,0 +1,118 @@
+import { fromBase64, randomBytes, toBase64 } from './crypto';
+
+/**
+ * Passkeys as a source of a secret (the WebAuthn extension "prf"). The secret
+ * comes from the passkey and the salt, and stays in the browser. Sign-in does
+ * not use the passkey, so the server checks nothing here (REQ-HABITS-023).
+ */
+
+export class NoPasskey extends Error {}
+
+const CANCELLED = 'No passkey was used. Try again, or use the recovery code.';
+const UNSUPPORTED =
+  'This passkey cannot encrypt. Use the recovery code, or a passkey from your phone.';
+
+export const canUsePasskeys = () =>
+  typeof PublicKeyCredential !== 'undefined' && !!navigator.credentials;
+
+type Prf = { enabled?: boolean; results?: { first?: BufferSource } };
+
+const secretOf = (c: PublicKeyCredential) => {
+  const { prf } = c.getClientExtensionResults() as { prf?: Prf };
+  const first = prf?.results?.first;
+  if (!first) return null;
+  const bytes =
+    first instanceof ArrayBuffer
+      ? new Uint8Array(first)
+      : new Uint8Array(first.buffer, first.byteOffset, first.byteLength);
+  // A copy, and always 32 bytes.
+  return bytes.length === 32 ? new Uint8Array(bytes) : null;
+};
+
+const ask = async (work: () => Promise<Credential | null>) => {
+  let c: Credential | null;
+  try {
+    c = await work();
+  } catch {
+    throw new NoPasskey(CANCELLED);
+  }
+  if (!(c instanceof PublicKeyCredential)) throw new NoPasskey(CANCELLED);
+  return c;
+};
+
+/** The secret of one of these passkeys. The user picks which one. */
+export const readPasskey = async (
+  keys: { credential: string; salt: string }[],
+) => {
+  const c = await ask(() =>
+    navigator.credentials.get({
+      publicKey: {
+        challenge: randomBytes(32),
+        allowCredentials: keys.map((k) => ({
+          type: 'public-key' as const,
+          id: fromBase64(k.credential),
+        })),
+        // The secret is different with and without this check, so always ask.
+        userVerification: 'required',
+        extensions: {
+          prf: {
+            evalByCredential: Object.fromEntries(
+              keys.map((k) => [k.credential, { first: fromBase64(k.salt) }]),
+            ),
+          },
+        },
+      },
+    }),
+  );
+  const secret = secretOf(c);
+  if (!secret) throw new NoPasskey(UNSUPPORTED);
+  return { credential: toBase64(new Uint8Array(c.rawId)), secret };
+};
+
+/**
+ * Makes a passkey, and gives its secret. Some browsers give the secret only
+ * when the passkey is used. Safari lets the page ask for that only after a new
+ * tap, so `nextTap` waits for one.
+ */
+export const makePasskey = async (
+  username: string,
+  existing: string[],
+  nextTap: () => Promise<void>,
+) => {
+  const salt = randomBytes(32);
+  const c = await ask(() =>
+    navigator.credentials.create({
+      publicKey: {
+        challenge: randomBytes(32),
+        rp: { name: 'Habits' },
+        user: {
+          id: randomBytes(16),
+          name: `${username} (private habits)`,
+          displayName: `${username} (private habits)`,
+        },
+        pubKeyCredParams: [
+          { type: 'public-key', alg: -7 },
+          { type: 'public-key', alg: -257 },
+        ],
+        excludeCredentials: existing.map((id) => ({
+          type: 'public-key' as const,
+          id: fromBase64(id),
+        })),
+        authenticatorSelection: {
+          residentKey: 'preferred',
+          userVerification: 'required',
+        },
+        extensions: { prf: { eval: { first: salt } } },
+      },
+    }),
+  );
+  const { prf } = c.getClientExtensionResults() as { prf?: Prf };
+  if (!prf?.enabled && !prf?.results) throw new NoPasskey(UNSUPPORTED);
+  const credential = toBase64(new Uint8Array(c.rawId));
+  let secret = secretOf(c);
+  if (!secret) {
+    await nextTap();
+    secret = (await readPasskey([{ credential, salt: toBase64(salt) }])).secret;
+  }
+  return { credential, salt: toBase64(salt), secret };
+};

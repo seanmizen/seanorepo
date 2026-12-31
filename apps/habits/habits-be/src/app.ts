@@ -8,7 +8,15 @@ import {
   type User,
 } from './accounts';
 import { dayCount, isDate, londonDate, shiftDate } from './dates';
-import { parseEntry, parseName, parseSpec, ROLES, type Role } from './habit';
+import {
+  isSealedSlug,
+  isStoredEntry,
+  parseEntry,
+  parseName,
+  parseSpec,
+  ROLES,
+  type Role,
+} from './habit';
 import type { Mailer } from './mail';
 import {
   PERIODS,
@@ -17,7 +25,7 @@ import {
   reviewEmail,
   summarise,
 } from './review';
-import type { HabitInput, Store, UserHabit } from './store';
+import type { HabitInput, NewEntry, Store, UserHabit, VaultKey } from './store';
 
 type LogLevel = 'error' | 'warn' | 'info' | 'debug';
 
@@ -38,6 +46,57 @@ const MAX_RANGE_DAYS = 400;
 /** The feed shows this many days. */
 const FEED_DAYS = 14;
 const COOKIE = 'habits_session';
+
+/** An encrypted habit can have years of entries. */
+const SEAL_BODY_BYTES = 20 * 1024 * 1024;
+
+/** Text that can be ciphertext from the page (src/crypto.ts). */
+const isSealed = (v: unknown, max = 64_000): v is string =>
+  typeof v === 'string' &&
+  v.length <= max &&
+  /^A[Q-Za-f][A-Za-z0-9_-]{37,}$/.test(v);
+const isId = (v: unknown): v is string =>
+  typeof v === 'string' && /^[0-9a-f]{32}$/.test(v);
+
+const parseKey = (v: unknown): VaultKey | null => {
+  const k = (v ?? {}) as Record<keyof VaultKey, unknown>;
+  const credential = k.kind === 'recovery' ? null : k.credential;
+  if (
+    !isId(k.id) ||
+    (k.kind !== 'passkey' && k.kind !== 'recovery') ||
+    typeof k.salt !== 'string' ||
+    !/^[A-Za-z0-9_-]{43}$/.test(k.salt) ||
+    !isSealed(k.wrapped, 200) ||
+    (credential !== null &&
+      (typeof credential !== 'string' ||
+        !/^[A-Za-z0-9_-]{1,1400}$/.test(credential)))
+  )
+    return null;
+  return {
+    id: k.id,
+    kind: k.kind,
+    credential,
+    salt: k.salt,
+    wrapped: k.wrapped,
+  };
+};
+
+/** The new rows of a habit that changes to or from encrypted, or null. */
+const parseRows = <T>(
+  v: unknown,
+  toData: (row: Record<string, unknown>) => T | null,
+): (Omit<NewEntry, 'data'> & { data: T })[] | null => {
+  if (!Array.isArray(v)) return null;
+  const out: (Omit<NewEntry, 'data'> & { data: T })[] = [];
+  for (const r of v) {
+    const row = (r ?? {}) as Record<string, unknown>;
+    const data = toData(row);
+    if (!isDate(row.date) || !Number.isInteger(row.updatedAt) || data === null)
+      return null;
+    out.push({ date: row.date, updatedAt: row.updatedAt as number, data });
+  }
+  return out;
+};
 
 /** The habit as the page gets it. The number of the row stays here. */
 const habitView = ({ id: _, ...h }: UserHabit) => h;
@@ -276,11 +335,25 @@ const buildApp = ({
 
   const NO_HABIT = { error: 'You have no such habit.' };
   const TOO_MANY = { error: 'You have too many habits. Remove one first.' };
+  const IS_SEALED = {
+    error: 'This habit is encrypted. Close Habits and open it again.',
+  };
+  const NOT_SEALED = {
+    error: 'A private habit must be encrypted. Close Habits and open it again.',
+  };
+  const CHANGED = {
+    error: 'The log changed on another device. Try again.',
+  };
   const SHARE_NAME = { error: 'Pick a username before you share a habit.' };
 
-  app.get('/api/habits/mine', { preHandler: signedIn }, async (request) => ({
-    habits: store.habits((request.user as User).id).map(habitView),
-  }));
+  /** `order`: the order of all the habits, as ciphertext, or null. */
+  app.get('/api/habits/mine', { preHandler: signedIn }, async (request) => {
+    const userId = (request.user as User).id;
+    return {
+      habits: store.habits(userId).map(habitView),
+      order: store.sealedOrder(userId),
+    };
+  });
 
   app.post<{ Body: HabitBody }>(
     '/api/habits/mine',
@@ -291,6 +364,8 @@ const buildApp = ({
       if (typeof h === 'string') return reply.code(400).send({ error: h });
       if (!h.name || !h.spec)
         return reply.code(400).send({ error: 'Give name and spec.' });
+      // Plain text of a private habit does not go in the database.
+      if (h.private) return reply.code(409).send(NOT_SEALED);
       if (h.share && !user.username) return reply.code(409).send(SHARE_NAME);
       const made = store.create(
         user.id,
@@ -298,7 +373,7 @@ const buildApp = ({
           name: h.name,
           spec: h.spec,
           role: h.role ?? 'needed',
-          private: h.private ?? false,
+          private: false,
         },
         h.share ?? false,
         londonDate(),
@@ -333,6 +408,9 @@ const buildApp = ({
       if (h.share && !user.username) return reply.code(409).send(SHARE_NAME);
       const old = store.habit(user.id, slug);
       if (!old) return reply.code(404).send(NO_HABIT);
+      if (old.sealed !== null) return reply.code(409).send(IS_SEALED);
+      // A habit from before REQ-HABITS-023 can be private and not encrypted.
+      if (h.private && !old.private) return reply.code(409).send(NOT_SEALED);
       // The saved entries have a value of this kind for the field.
       const changed = h.spec?.fields.some((f) =>
         old.spec.fields.some((o) => o.id === f.id && o.kind !== f.kind),
@@ -370,6 +448,216 @@ const buildApp = ({
       const h = store.restore(userId, request.params.slug, londonDate());
       if (!h) return reply.code(404).send(NO_HABIT);
       return { habit: habitView(h) };
+    },
+  );
+
+  // --- Encrypted habits (REQ-HABITS-023). No plain text comes here. ---
+
+  // Each write says which vault its key is from. A page that was open on
+  // another device can have the key of a vault that is gone.
+  const OLD_VAULT = {
+    error: 'Private habits changed on another device. Unlock them again.',
+  };
+  const BAD_SEALED = { error: 'The encrypted data has a bad format.' };
+
+  app.get('/api/habits/vault', { preHandler: signedIn }, async (request) => ({
+    vault: store.vault((request.user as User).id),
+  }));
+
+  app.post<{ Body: { id?: unknown; keys?: unknown } }>(
+    '/api/habits/vault',
+    { preHandler: signedIn },
+    async (request, reply) => {
+      const { id, keys } = request.body ?? {};
+      const parsed = Array.isArray(keys) ? keys.map(parseKey) : [];
+      const good = parsed.filter((k) => k !== null);
+      if (
+        !isId(id) ||
+        good.length !== parsed.length ||
+        good.length > 2 ||
+        good.filter((k) => k.kind === 'recovery').length !== 1
+      )
+        return reply.code(400).send(BAD_SEALED);
+      if (!store.createVault((request.user as User).id, id, good))
+        return reply.code(409).send({
+          error: 'Private habits are set up on another device. Unlock them.',
+        });
+      return { ok: true };
+    },
+  );
+
+  app.post<{ Body: { key?: unknown; vault?: unknown } }>(
+    '/api/habits/vault/keys',
+    { preHandler: signedIn },
+    async (request, reply) => {
+      const { key: body, vault } = request.body ?? {};
+      const key = parseKey(body);
+      if (!key || !isId(vault)) return reply.code(400).send(BAD_SEALED);
+      const userId = (request.user as User).id;
+      if (!store.isVault(userId, vault)) return reply.code(409).send(OLD_VAULT);
+      if ((store.vault(userId)?.keys.length ?? 0) >= 20)
+        return reply.code(409).send({ error: 'You have too many passkeys.' });
+      store.addKey(userId, key);
+      return { ok: true };
+    },
+  );
+
+  /** Deletes each encrypted habit too: nobody can read them without a key. */
+  app.delete<{ Querystring: { vault?: string } }>(
+    '/api/habits/vault',
+    { preHandler: signedIn },
+    async (request, reply) => {
+      const userId = (request.user as User).id;
+      if (!store.isVault(userId, String(request.query.vault)))
+        return reply.code(409).send(OLD_VAULT);
+      store.destroyVault(userId);
+      return { ok: true };
+    },
+  );
+
+  app.put<{ Body: { sealed?: unknown; vault?: unknown } }>(
+    '/api/habits/vault/order',
+    { preHandler: signedIn },
+    async (request, reply) => {
+      const { sealed, vault } = request.body ?? {};
+      if (!isSealed(sealed) || !isId(vault))
+        return reply.code(400).send(BAD_SEALED);
+      const userId = (request.user as User).id;
+      if (!store.isVault(userId, vault)) return reply.code(409).send(OLD_VAULT);
+      store.putSealedOrder(userId, sealed);
+      return { ok: true };
+    },
+  );
+
+  app.post<{ Body: { slug?: unknown; sealed?: unknown; vault?: unknown } }>(
+    '/api/habits/sealed',
+    { preHandler: signedIn },
+    async (request, reply) => {
+      const userId = (request.user as User).id;
+      const { slug, sealed, vault } = request.body ?? {};
+      if (!isSealedSlug(slug) || !isSealed(sealed) || !isId(vault))
+        return reply.code(400).send(BAD_SEALED);
+      if (!store.isVault(userId, vault)) return reply.code(409).send(OLD_VAULT);
+      const h = store.createSealed(userId, slug, sealed);
+      if (!h) return reply.code(409).send(TOO_MANY);
+      return { habit: habitView(h) };
+    },
+  );
+
+  app.put<{
+    Params: { slug: string };
+    Body: { sealed?: unknown; vault?: unknown };
+  }>(
+    '/api/habits/sealed/:slug',
+    { preHandler: signedIn },
+    async (request, reply) => {
+      const { sealed, vault } = request.body ?? {};
+      if (!isSealed(sealed) || !isId(vault))
+        return reply.code(400).send(BAD_SEALED);
+      const userId = (request.user as User).id;
+      const { slug } = request.params;
+      if (!store.habit(userId, slug)?.sealed)
+        return reply.code(404).send(NO_HABIT);
+      if (!store.isVault(userId, vault)) return reply.code(409).send(OLD_VAULT);
+      return {
+        habit: habitView(store.updateSealed(userId, slug, sealed) as UserHabit),
+      };
+    },
+  );
+
+  /** Each entry of one habit, for a change to or from encrypted. */
+  app.get<{ Params: { slug: string } }>(
+    '/api/habits/mine/:slug/entries',
+    { preHandler: signedIn },
+    async (request, reply) => {
+      const h = store.habit((request.user as User).id, request.params.slug);
+      if (!h) return reply.code(404).send(NO_HABIT);
+      return {
+        entries: store.rows(h.id).map((r) => ({
+          date: r.date,
+          updatedAt: r.updated_at,
+          ...(h.sealed === null
+            ? { entry: JSON.parse(r.data) }
+            : { sealed: r.data }),
+        })),
+      };
+    },
+  );
+
+  /** All in one step: an interrupted request changes nothing. */
+  app.post<{
+    Params: { slug: string };
+    Body: {
+      vault?: unknown;
+      slug?: unknown;
+      sealed?: unknown;
+      entries?: unknown;
+    };
+  }>(
+    '/api/habits/mine/:slug/seal',
+    { preHandler: signedIn, bodyLimit: SEAL_BODY_BYTES },
+    async (request, reply) => {
+      const { vault, slug, sealed, entries: rows } = request.body ?? {};
+      const entries = parseRows(rows, (r) =>
+        isSealed(r.sealed) ? r.sealed : null,
+      );
+      if (!isSealedSlug(slug) || !isSealed(sealed) || !entries || !isId(vault))
+        return reply.code(400).send(BAD_SEALED);
+      const userId = (request.user as User).id;
+      const done = store.seal(userId, request.params.slug, {
+        vault,
+        slug,
+        sealed,
+        entries,
+      });
+      if (done === 'none') return reply.code(404).send(NO_HABIT);
+      if (done === 'vault') return reply.code(409).send(OLD_VAULT);
+      if (done === 'changed') return reply.code(409).send(CHANGED);
+      return { ok: true };
+    },
+  );
+
+  app.post<{
+    Params: { slug: string };
+    Body: HabitBody & {
+      entries?: unknown;
+      from?: unknown;
+      addedOn?: unknown;
+    };
+  }>(
+    '/api/habits/mine/:slug/unseal',
+    { preHandler: signedIn, bodyLimit: SEAL_BODY_BYTES },
+    async (request, reply) => {
+      const user = request.user as User;
+      const h = parseHabit(request.body);
+      if (typeof h === 'string') return reply.code(400).send({ error: h });
+      const { from, addedOn = null } = request.body ?? {};
+      const entries = parseRows(request.body?.entries, (r) =>
+        isStoredEntry(r.entry) ? JSON.stringify(r.entry) : null,
+      );
+      if (
+        !h.name ||
+        !h.spec ||
+        !h.role ||
+        !entries ||
+        !(addedOn === null || isDate(addedOn))
+      )
+        return reply
+          .code(400)
+          .send({ error: 'Give name, spec, role and entries.' });
+      if (h.share && !user.username) return reply.code(409).send(SHARE_NAME);
+      const done = store.unseal(
+        user.id,
+        request.params.slug,
+        { name: h.name, spec: h.spec, role: h.role, private: false },
+        entries,
+        Number.isInteger(from) ? (from as number) : null,
+        addedOn as string | null,
+        h.share ?? false,
+      );
+      if (done === 'none') return reply.code(404).send(NO_HABIT);
+      if (done === 'changed') return reply.code(409).send(CHANGED);
+      return { habit: habitView(done) };
     },
   );
 
@@ -439,6 +727,18 @@ const buildApp = ({
         return reply.code(400).send({ error: 'Date must be YYYY-MM-DD.' });
       const h = store.habit(userId, slug);
       if (!h) return reply.code(404).send(NO_HABIT);
+      if (h.sealed !== null) {
+        const { sealed, vault } = (request.body ?? {}) as {
+          sealed?: unknown;
+          vault?: unknown;
+        };
+        if (!isSealed(sealed) || !isId(vault))
+          return reply.code(409).send(IS_SEALED);
+        if (!store.isVault(userId, vault))
+          return reply.code(409).send(OLD_VAULT);
+        store.putSealedEntry(userId, h.id, date, sealed);
+        return { date };
+      }
       const entry = parseEntry(h.spec, request.body, store.entry(h.id, date));
       if (!entry)
         return reply.code(400).send({ error: 'The entry has a bad value.' });
@@ -740,12 +1040,15 @@ const buildApp = ({
       let emailed = 0;
       let failed = 0;
       for (const u of users) {
+        const habits = store.habits(u.id);
+        const open = habits.filter((h) => !h.private);
         const mail = reviewEmail(
           period as Period,
           from,
           to,
-          summarise(store.habits(u.id), store.days(u.id, from, to), from, to),
+          summarise(open, store.days(u.id, from, to), from, to),
           siteUrl,
+          open.length < habits.length,
         );
         try {
           await mailer.send({ to: u.email, ...mail });

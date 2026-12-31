@@ -11,6 +11,7 @@ import {
   type Rule,
   type Spec,
 } from './habit';
+import { purge } from './migrate';
 
 /**
  * The habits of each user, the public list, and the entries
@@ -24,6 +25,8 @@ type UserHabit = Rule & {
   id: number;
   name: string;
   private: boolean;
+  /** The habit as ciphertext, or null. Then name, spec and role are empty. */
+  sealed: string | null;
   /** The public habit that it comes from, or that it is. */
   shared: { id: number; mine: boolean; listed: boolean } | null;
 };
@@ -46,10 +49,24 @@ type Day = {
   date: string;
   acknowledged: boolean;
   entries: Record<string, Entry>;
+  /** The entries of encrypted habits, as ciphertext. */
+  sealed: Record<string, string>;
 };
 
 type Chip = { text: string; rest: boolean };
 type SharedDay = { status: DayStatus; chips: Chip[] };
+
+/** `updatedAt`: from the row that `data` replaces. */
+type NewEntry = { date: string; data: string; updatedAt: number };
+
+type VaultKey = {
+  id: string;
+  kind: 'passkey' | 'recovery';
+  /** The id of the passkey. */
+  credential: string | null;
+  salt: string;
+  wrapped: string;
+};
 
 type HabitInput = { name: string; spec: Spec; role: Role; private: boolean };
 
@@ -60,6 +77,7 @@ type HabitRow = {
   spec: string;
   role: Role;
   private: number;
+  sealed: string | null;
   added_on: string | null;
   removed_on: string | null;
   shared_id: number | null;
@@ -67,7 +85,7 @@ type HabitRow = {
   listed: number | null;
 };
 
-const HABIT_SQL = `SELECT h.id, h.slug, h.name, h.spec, h.role, h.private,
+const HABIT_SQL = `SELECT h.id, h.slug, h.name, h.spec, h.role, h.private, h.sealed,
     h.added_on, h.removed_on, h.shared_id, s.owner_id, s.listed
   FROM user_habits h LEFT JOIN shared_habits s ON s.id = h.shared_id
   WHERE h.user_id = ?`;
@@ -82,7 +100,38 @@ const slugOf = (name: string) =>
     .slice(0, 30)
     .replace(/-+$/, '') || 'habit';
 
-const createStore = (db: Database) => {
+/** How long to wait before a purge that did not work goes again. */
+const PURGE_RETRY_MS = 60_000;
+
+/** The place of each encrypted habit. The real one is in the ciphertext. */
+const SEALED_PLACE = 1_000_000;
+
+/** A row number that does not show when the row was made. */
+const randomId = () =>
+  Number(crypto.getRandomValues(new BigUint64Array(1))[0] >> 12n) + 1_000_000;
+
+/** `warn`: for the log. It gets no user data. */
+const createStore = (
+  db: Database,
+  path = ':memory:',
+  warn: (text: string) => void = () => undefined,
+) => {
+  /** Never throws: the change before it is saved. It runs until it works. */
+  const clean = () => {
+    let done = false;
+    try {
+      done = purge(db, path);
+    } catch {
+      // For example, the disk is full.
+    }
+    if (done) return;
+    warn('old plain text can still be in the database file, trying again soon');
+    setTimeout(clean, PURGE_RETRY_MS).unref();
+  };
+  // The last run can have stopped before its purge.
+  if (db.query('SELECT 1 FROM user_habits WHERE sealed IS NOT NULL').get())
+    clean();
+
   const toHabit = (userId: number, r: HabitRow): UserHabit => ({
     id: r.id,
     slug: r.slug,
@@ -90,6 +139,7 @@ const createStore = (db: Database) => {
     spec: JSON.parse(r.spec),
     role: r.role,
     private: r.private === 1,
+    sealed: r.sealed,
     addedOn: r.added_on,
     removedOn: r.removed_on,
     shared:
@@ -124,6 +174,16 @@ const createStore = (db: Database) => {
     }
   };
 
+  /** The number of habits, and the place of a new one. */
+  const room = (userId: number) => {
+    const { n, last } = db
+      .query<{ n: number; last: number | null }, [number]>(
+        'SELECT COUNT(*) AS n, MAX(IIF(sealed IS NULL, position, NULL)) AS last FROM user_habits WHERE user_id = ?',
+      )
+      .get(userId) ?? { n: 0, last: null };
+    return n >= MAX_HABITS ? null : (last ?? -1) + 1;
+  };
+
   /** Null: the user has too many habits. */
   const insert = (
     userId: number,
@@ -132,12 +192,8 @@ const createStore = (db: Database) => {
     today: string,
     now: number,
   ): UserHabit | null => {
-    const { n, last } = db
-      .query<{ n: number; last: number | null }, [number]>(
-        'SELECT COUNT(*) AS n, MAX(position) AS last FROM user_habits WHERE user_id = ?',
-      )
-      .get(userId) ?? { n: 0, last: null };
-    if (n >= MAX_HABITS) return null;
+    const position = room(userId);
+    if (position === null) return null;
     const slug = freeSlug(userId, h.name);
     db.query(
       `INSERT INTO user_habits
@@ -151,7 +207,7 @@ const createStore = (db: Database) => {
       JSON.stringify(h.spec),
       h.role,
       h.private ? 1 : 0,
-      (last ?? -1) + 1,
+      position,
       today,
       now,
     );
@@ -198,7 +254,12 @@ const createStore = (db: Database) => {
   const days = (userId: number, from: string, to: string): Day[] => {
     const out = new Map<string, Day>();
     const at = (date: string) => {
-      const d = out.get(date) ?? { date, acknowledged: false, entries: {} };
+      const d = out.get(date) ?? {
+        date,
+        acknowledged: false,
+        entries: {},
+        sealed: {},
+      };
       out.set(date, d);
       return d;
     };
@@ -210,17 +271,109 @@ const createStore = (db: Database) => {
       at(r.date).acknowledged = true;
     for (const r of db
       .query<
-        { date: string; slug: string; data: string },
+        { date: string; slug: string; data: string; sealed: number },
         [number, string, string]
       >(
-        `SELECT e.date, h.slug, e.data FROM entries e
+        `SELECT e.date, h.slug, e.data, h.sealed IS NOT NULL AS sealed FROM entries e
          JOIN user_habits h ON h.id = e.habit_id
          WHERE h.user_id = ? AND e.date >= ? AND e.date <= ?`,
       )
-      .all(userId, from, to))
-      at(r.date).entries[r.slug] = JSON.parse(r.data);
+      .all(userId, from, to)) {
+      const d = at(r.date);
+      if (r.sealed) d.sealed[r.slug] = r.data;
+      else d.entries[r.slug] = JSON.parse(r.data);
+    }
     return [...out.values()].sort((a, b) => a.date.localeCompare(b.date));
   };
+
+  /**
+   * The vault of the user is `id`. A page that was open on another device
+   * can have the key of a vault that is gone: nobody could read its text.
+   */
+  const isVault = (userId: number, id: string) =>
+    db
+      .query('SELECT 1 FROM vaults WHERE user_id = ? AND id = ?')
+      .get(userId, id) !== null;
+
+  const rowsOf = (habitId: number) =>
+    db
+      .query<{ date: string; data: string; updated_at: number }, [number]>(
+        'SELECT date, data, updated_at FROM entries WHERE habit_id = ? ORDER BY date',
+      )
+      .all(habitId);
+
+  /** False: `next` is not from the entries as they are now. */
+  const isCurrent = (habitId: number, next: NewEntry[]) => {
+    const now = rowsOf(habitId);
+    const byDate = new Map(next.map((e) => [e.date, e]));
+    return (
+      next.length === now.length &&
+      byDate.size === now.length &&
+      now.every((r) => byDate.get(r.date)?.updatedAt === r.updated_at)
+    );
+  };
+
+  /**
+   * Takes a habit of the user off the public list with its plain text. When
+   * other people use it, the row stays for them with no owner.
+   */
+  const forgetShared = (h: UserHabit) => {
+    if (!h.shared?.mine) return;
+    db.query('UPDATE user_habits SET shared_id = NULL WHERE id = ?').run(h.id);
+    const used = db
+      .query('SELECT 1 FROM user_habits WHERE shared_id = ?')
+      .get(h.shared.id);
+    db.query(
+      used
+        ? // The time it was made can show whose it was.
+          'UPDATE shared_habits SET owner_id = NULL, listed = 0, created_at = 0 WHERE id = ?'
+        : 'DELETE FROM shared_habits WHERE id = ?',
+    ).run(h.shared.id);
+  };
+
+  /**
+   * A new row takes the place of the old one. The number, the place and the
+   * dates of the old row can show which habit it was.
+   */
+  const insertSealed = (userId: number, slug: string, sealed: string) => {
+    const id = randomId();
+    db.query(
+      `INSERT INTO user_habits
+         (id, user_id, slug, sealed, name, spec, role, private, position, created_at)
+       VALUES (?, ?, ?, ?, '', '{}', 'needed', 1, ?, 0)`,
+    ).run(id, userId, slug, sealed, SEALED_PLACE);
+    return id;
+  };
+
+  const sealRows = db.transaction(
+    (
+      userId: number,
+      slug: string,
+      next: {
+        vault: string;
+        slug: string;
+        sealed: string;
+        entries: NewEntry[];
+      },
+      now = Date.now(),
+    ): 'none' | 'vault' | 'changed' | 'ok' => {
+      const h = habit(userId, slug);
+      if (!h || h.sealed !== null) return 'none';
+      if (!isVault(userId, next.vault)) return 'vault';
+      if (!isCurrent(h.id, next.entries)) return 'changed';
+      forgetShared(h);
+      const id = insertSealed(userId, next.slug, next.sealed);
+      db.query('UPDATE user_habits SET removed_on = ? WHERE id = ?').run(
+        h.removedOn,
+        id,
+      );
+      for (const e of next.entries) putRow(id, e.date, e.data, now);
+      db.query('DELETE FROM user_habits WHERE id = ?').run(h.id);
+      // The log from before REQ-HABITS-017 has the same entries in plain text.
+      db.query('DELETE FROM user_days WHERE user_id = ?').run(userId);
+      return 'ok';
+    },
+  );
 
   const acknowledge = (userId: number, date: string) => {
     db.query(
@@ -228,11 +381,174 @@ const createStore = (db: Database) => {
     ).run(userId, date);
   };
 
+  const putRow = (habitId: number, date: string, data: string, now: number) =>
+    // A later save always has a later number, also in the same millisecond.
+    db
+      .query(
+        `INSERT INTO entries (habit_id, date, data, updated_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT(habit_id, date) DO UPDATE SET data = excluded.data,
+           updated_at = MAX(excluded.updated_at, entries.updated_at + 1)`,
+      )
+      .run(habitId, date, data, now);
+
+  const insertKey = (userId: number, k: VaultKey, now: number) =>
+    db
+      .query(
+        `INSERT INTO vault_keys (id, user_id, kind, credential, salt, wrapped, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(k.id, userId, k.kind, k.credential, k.salt, k.wrapped, now);
+
   return {
     habits,
     habit,
     days,
     acknowledge,
+
+    // --- Encrypted habits (REQ-HABITS-023). The page makes each ciphertext. ---
+
+    vault: (userId: number): { id: string; keys: VaultKey[] } | null => {
+      const v = db
+        .query<{ id: string }, [number]>(
+          'SELECT id FROM vaults WHERE user_id = ?',
+        )
+        .get(userId);
+      if (!v) return null;
+      const keys = db
+        .query<VaultKey, [number]>(
+          `SELECT id, kind, credential, salt, wrapped FROM vault_keys
+           WHERE user_id = ? ORDER BY created_at, id`,
+        )
+        .all(userId);
+      return { id: v.id, keys };
+    },
+
+    /** False: the user has a vault. A second one would lose the first key. */
+    createVault: db.transaction(
+      (userId: number, id: string, keys: VaultKey[], now = Date.now()) => {
+        const has = db
+          .query('SELECT 1 FROM vaults WHERE user_id = ?')
+          .get(userId);
+        if (has) return false;
+        db.query(
+          'INSERT INTO vaults (user_id, id, created_at) VALUES (?, ?, ?)',
+        ).run(userId, id, now);
+        for (const k of keys) insertKey(userId, k, now);
+        return true;
+      },
+    ),
+
+    /** Adds a passkey, or replaces the recovery code. */
+    addKey: db.transaction((userId: number, k: VaultKey, now = Date.now()) => {
+      if (k.kind === 'recovery')
+        db.query(
+          "DELETE FROM vault_keys WHERE user_id = ? AND kind = 'recovery'",
+        ).run(userId);
+      insertKey(userId, k, now);
+      return true;
+    }),
+
+    isVault,
+
+    /** The order of all the habits, as ciphertext, or null. */
+    sealedOrder: (userId: number) =>
+      db
+        .query<{ habit_order: string | null }, [number]>(
+          'SELECT habit_order FROM vaults WHERE user_id = ?',
+        )
+        .get(userId)?.habit_order ?? null,
+
+    putSealedOrder: (userId: number, sealed: string) => {
+      db.query('UPDATE vaults SET habit_order = ? WHERE user_id = ?').run(
+        sealed,
+        userId,
+      );
+    },
+
+    /** For a user who lost each key: deletes the vault and what is in it. */
+    destroyVault: db.transaction((userId: number) => {
+      db.query(
+        'DELETE FROM user_habits WHERE user_id = ? AND sealed IS NOT NULL',
+      ).run(userId);
+      db.query('DELETE FROM vaults WHERE user_id = ?').run(userId);
+    }),
+
+    rows: (habitId: number) => rowsOf(habitId),
+
+    createSealed: db.transaction(
+      (userId: number, slug: string, sealed: string) => {
+        if (room(userId) === null || habit(userId, slug)) return null;
+        insertSealed(userId, slug, sealed);
+        return habit(userId, slug);
+      },
+    ),
+
+    updateSealed: (userId: number, slug: string, sealed: string) => {
+      db.query(
+        'UPDATE user_habits SET sealed = ? WHERE user_id = ? AND slug = ? AND sealed IS NOT NULL',
+      ).run(sealed, userId, slug);
+      return habit(userId, slug);
+    },
+
+    /** Encrypts an open habit: the page sends its ciphertext and a new slug. */
+    seal: (...args: Parameters<typeof sealRows>) => {
+      const done = sealRows(...args);
+      if (done === 'ok') clean();
+      return done;
+    },
+
+    /** Makes an encrypted habit open again. The user sends its plain text. */
+    unseal: db.transaction(
+      (
+        userId: number,
+        slug: string,
+        h: HabitInput,
+        entries: NewEntry[],
+        from: number | null,
+        addedOn: string | null,
+        share: boolean,
+        now = Date.now(),
+      ) => {
+        const old = habit(userId, slug);
+        if (!old || old.sealed === null) return 'none' as const;
+        if (!isCurrent(old.id, entries)) return 'changed' as const;
+        for (const e of entries) putRow(old.id, e.date, e.data, now);
+        const next = freeSlug(userId, h.name);
+        // One habit goes and one comes, so there is always a place.
+        const position = room(userId) ?? MAX_HABITS;
+        db.query(
+          `UPDATE user_habits SET slug = ?, sealed = NULL, name = ?, spec = ?,
+             role = ?, private = 0, added_on = ?, position = ?, created_at = ?,
+             shared_id = (SELECT id FROM shared_habits WHERE id = ?) WHERE id = ?`,
+        ).run(
+          next,
+          h.name,
+          JSON.stringify(h.spec),
+          h.role,
+          addedOn,
+          position,
+          now,
+          from,
+          old.id,
+        );
+        const made = habit(userId, next) as UserHabit;
+        if (share) setShared(userId, made, true, now);
+        return habit(userId, next) as UserHabit;
+      },
+    ),
+
+    putSealedEntry: db.transaction(
+      (
+        userId: number,
+        habitId: number,
+        date: string,
+        data: string,
+        now = Date.now(),
+      ) => {
+        putRow(habitId, date, data, now);
+        acknowledge(userId, date);
+      },
+    ),
 
     create: db.transaction(
       (
@@ -320,9 +636,12 @@ const createStore = (db: Database) => {
       return habit(userId, slug);
     },
 
-    /** The slugs in their new order. The others go after them. */
+    /**
+     * The slugs in their new order. The others go after them. The place of an
+     * encrypted habit is only in the ciphertext.
+     */
     order: db.transaction((userId: number, slugs: string[]) => {
-      const all = habits(userId);
+      const all = habits(userId).filter((h) => h.sealed === null);
       const at = (h: UserHabit) => {
         const i = slugs.indexOf(h.slug);
         return i < 0 ? slugs.length : i;
@@ -347,7 +666,8 @@ const createStore = (db: Database) => {
       userId: number,
       search: string,
       today: string,
-      limit = 50,
+      // The page searches in this list itself (REQ-HABITS-023).
+      limit = 500,
     ): SharedHabit[] => {
       const like = `%${search
         .trim()
@@ -415,11 +735,7 @@ const createStore = (db: Database) => {
             date,
           );
         } else {
-          db.query(
-            `INSERT INTO entries (habit_id, date, data, updated_at) VALUES (?, ?, ?, ?)
-             ON CONFLICT(habit_id, date) DO UPDATE SET data = excluded.data,
-               updated_at = excluded.updated_at`,
-          ).run(habitId, date, JSON.stringify(e), now);
+          putRow(habitId, date, JSON.stringify(e), now);
         }
         acknowledge(userId, date);
       },
@@ -464,4 +780,13 @@ const createStore = (db: Database) => {
 type Store = ReturnType<typeof createStore>;
 
 export { createStore, slugOf };
-export type { Day, HabitInput, SharedDay, SharedHabit, Store, UserHabit };
+export type {
+  Day,
+  HabitInput,
+  NewEntry,
+  VaultKey,
+  SharedDay,
+  SharedHabit,
+  Store,
+  UserHabit,
+};

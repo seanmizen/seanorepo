@@ -15,10 +15,12 @@ export type Route =
   /** The edit mode of the log (REQ-HABITS-018). */
   | { view: 'edit' }
   | { view: 'habit'; slug: string }
-  /** The public list. q: the search. */
-  | { view: 'add'; q: string }
+  /** The public list. Its search is in the history state (go()). */
+  | { view: 'add' }
   /** The form for a new habit. */
-  | { view: 'new'; name: string }
+  | { view: 'new' }
+  /** Set up or unlock the private habits (REQ-HABITS-023). */
+  | { view: 'private' }
   /** month YYYY-MM. Null: this month. habits: the slugs of the chosen ones (REQ-HABITS-015). */
   | { view: 'calendar'; month: string | null; habits: string[] }
   | { view: 'feed' }
@@ -52,8 +54,8 @@ export const parseRoute = (path: string, search: string): Route => {
     case 'log':
       if (arg === undefined) return { view: 'log', date: null };
       if (arg === 'edit') return { view: 'edit' };
-      if (arg === 'add') return { view: 'add', q: query.get('q') ?? '' };
-      if (arg === 'new') return { view: 'new', name: query.get('name') ?? '' };
+      if (arg === 'add') return { view: 'add' };
+      if (arg === 'new') return { view: 'new' };
       return isPastDay(arg) ? { view: 'log', date: arg } : { view: 'missing' };
     case 'calendar': {
       const habits = (query.get('habits') ?? '').split(',').filter(Boolean);
@@ -64,6 +66,7 @@ export const parseRoute = (path: string, search: string): Route => {
     }
     case 'feed':
     case 'inbox':
+    case 'private':
       return arg === undefined ? { view: head } : { view: 'missing' };
     case 'users': {
       if (arg === undefined) return { view: 'people' };
@@ -89,21 +92,32 @@ export const userPath = (username: string) => `/users/${username}`;
 
 const changed = () => window.dispatchEvent(new PopStateEvent('popstate'));
 
-export const go = (path: string) => {
-  window.history.pushState(null, '', path);
+/**
+ * `state` stays with the page over a reload, and does not go to the server.
+ * The name of a new habit and the search are there: the habit can become a
+ * private one.
+ */
+export const go = (path: string, state: unknown = null) => {
+  window.history.pushState(state, '', path);
   window.scrollTo(0, 0);
   changed();
 };
 
 /** Changes the URL with no new step for the Back button. */
-export const replace = (path: string) => {
-  window.history.replaceState(null, '', path);
+export const replace = (path: string, state: unknown = null) => {
+  window.history.replaceState(state, '', path);
   changed();
 };
 
 const subscribe = (onChange: () => void) => {
   window.addEventListener('popstate', onChange);
   return () => window.removeEventListener('popstate', onChange);
+};
+
+/** A text from the history state of the page. */
+export const stateText = (name: string) => {
+  const v = (window.history.state as Record<string, unknown> | null)?.[name];
+  return typeof v === 'string' ? v : '';
 };
 
 /** The path and the query of the page, live. */
@@ -119,9 +133,13 @@ export const useUrl = () =>
  */
 export const Link = ({
   href,
+  state,
   onClick,
   ...rest
-}: AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }) => (
+}: AnchorHTMLAttributes<HTMLAnchorElement> & {
+  href: string;
+  state?: unknown;
+}) => (
   <a
     {...rest}
     href={href}
@@ -137,7 +155,7 @@ export const Link = ({
       )
         return;
       e.preventDefault();
-      go(href);
+      go(href, state);
     }}
   />
 );

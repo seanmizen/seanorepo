@@ -27,6 +27,8 @@
 | [`REQ-HABITS-020`](habits.md#req-habits-020--a-removed-habit-keeps-its-entries) | A removed habit keeps its entries | active | functional | P1 | claude |
 | [`REQ-HABITS-021`](habits.md#req-habits-021--the-move-to-the-new-tables-loses-nothing) | The move to the new tables loses nothing | active | constraint | P1 | sean |
 | [`REQ-HABITS-022`](habits.md#req-habits-022--an-invite-link-has-a-preview-card-with-the-name) | An invite link has a preview card with the name | active | functional | P2 | sean |
+| [`REQ-HABITS-023`](habits.md#req-habits-023--the-server-cannot-read-a-private-habit) | The server cannot read a private habit | active | constraint | P1 | sean |
+| [`REQ-HABITS-024`](habits.md#req-habits-024--a-passkey-or-a-recovery-code-opens-the-private-habits) | A passkey or a recovery code opens the private habits | active | functional | P1 | claude |
 
 ## Dependency graph
 

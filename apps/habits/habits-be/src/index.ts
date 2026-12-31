@@ -7,7 +7,8 @@ import { createStore } from './store';
 
 const env = readEnv();
 const db = openDatabase(env.dbPath);
-const store = createStore(db);
+let warn = (text: string): void => console.warn(text);
+const store = createStore(db, env.dbPath, (text) => warn(text));
 const accounts = createAccounts(db);
 const mailer = env.smtp ? smtpMailer(env.smtp) : offMailer();
 const app = buildApp({
@@ -20,6 +21,7 @@ const app = buildApp({
   logLevel: env.logLevel,
 });
 
+warn = (text) => app.log.warn(text);
 app.log.info(
   `email ${mailer.on ? 'on' : 'off'}${env.devCodes ? ', sign-in codes in the answer (HABITS_DEV_CODES)' : ''}`,
 );

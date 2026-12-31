@@ -9,8 +9,8 @@ import {
 /** The entries of one day, by the slug of the habit. */
 export type Entries = Record<string, Entry>;
 
-/** paused: no entry, on a day with tracking off (REQ-HABITS-011). */
-export type ShownStatus = DayStatus | 'paused';
+/** unreadable: a private entry did not decrypt (REQ-HABITS-023). paused: no entry, on a day with tracking off (REQ-HABITS-011). */
+export type ShownStatus = DayStatus | 'paused' | 'unreadable';
 
 /**
  * The colour of a day on the calendar. `chosen`: only these habits count
@@ -60,6 +60,7 @@ export const STATUS_WORDS: Record<ShownStatus | 'future', string> = {
   rest: 'rest day',
   paused: 'not tracked',
   empty: 'nothing logged',
+  unreadable: 'could not be read',
   future: 'later',
 };
 

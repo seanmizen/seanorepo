@@ -8,8 +8,10 @@ import { EditPage } from './EditPage';
 import { FeedPage } from './FeedPage';
 import { EditHabitPage, NewHabitPage } from './HabitForm';
 import { InboxPage } from './InboxPage';
+import { forgetKeys } from './keyStore';
 import { LogPage } from './LogPage';
 import { PeoplePage } from './PeoplePage';
+import { PrivatePage } from './PrivatePage';
 import { ProfilePage } from './ProfilePage';
 import { PausedContext } from './paused';
 import {
@@ -24,6 +26,7 @@ import {
 import { PickName, SignIn } from './SignIn';
 import { useDays } from './useDays';
 import { HabitsContext, useLoadHabits } from './useHabits';
+import { useLoadVault, VaultContext } from './useVault';
 import './index.css';
 
 const Icon = ({ d }: { d: string }) => (
@@ -72,6 +75,7 @@ const TITLES: Record<Route['view'], string> = {
   habit: 'Edit habit',
   add: 'Add a habit',
   new: 'New habit',
+  private: 'Private habits',
   calendar: 'Calendar',
   feed: 'Feed',
   inbox: 'Inbox',
@@ -111,8 +115,20 @@ const Main = ({
   // "Today" of the open page. It changes when the page comes back to the
   // screen on a new day.
   const [today, setToday] = useState(todayKey);
-  const { days, load, update, saveState, loadError } = useDays();
-  const { habits, refresh, failed } = useLoadHabits();
+  const vault = useLoadVault(me.username);
+  const { state } = vault;
+  const { loaded, refresh, failed } = useLoadHabits(state);
+  const refreshVault = vault.refresh;
+  const reloadAll = useCallback(() => {
+    refreshVault();
+    refresh();
+  }, [refreshVault, refresh]);
+  const { days, damaged, load, update, flush, saveState, loadError } = useDays(
+    state?.status === 'open' ? state : null,
+    [...(loaded?.order ?? [])].sort().join(),
+    reloadAll,
+  );
+  const unreadable = damaged.size + (loaded?.unreadable ?? 0);
   const [pauses, setPauses] = useState<Pause[]>([]);
   useEffect(() => {
     getSettings().then(
@@ -125,10 +141,14 @@ const Main = ({
   // The app can stay open overnight on the home screen. /log and /calendar
   // have no date, so they move to the new day.
   useEffect(() => {
-    const onShow = () => setToday(todayKey());
+    const onShow = () => {
+      setToday(todayKey());
+      // Another device can have changed the habits or the vault.
+      if (document.visibilityState === 'visible') reloadAll();
+    };
     document.addEventListener('visibilitychange', onShow);
     return () => document.removeEventListener('visibilitychange', onShow);
-  }, []);
+  }, [reloadAll]);
 
   // One address for each view: / and /?date= become /log and /log/<date>.
   const isRoot = path === '/';
@@ -148,84 +168,107 @@ const Main = ({
   const onRead = useCallback(() => setUnread(0), [setUnread]);
 
   return (
-    <HabitsContext.Provider value={{ habits: habits ?? [], refresh }}>
-      <PausedContext.Provider value={paused}>
-        <div className="app">
-          {(loadError || failed) && (
-            <div className="banner" role="alert">
-              Could not load the log. Check the connection and open the app
-              again.
-            </div>
-          )}
-          {route.view === 'user' ? (
-            <ProfilePage
-              key={route.username}
-              username={route.username}
-              ask={route.add}
-              onSignedOut={onSignedOut}
-              onSettings={(s) => setPauses(s.pauses)}
-            />
-          ) : route.view === 'people' ? (
-            <PeoplePage
-              me={{ username: me.username, name: me.name || me.username }}
-            />
-          ) : route.view === 'feed' ? (
-            <FeedPage username={me.username} />
-          ) : route.view === 'inbox' ? (
-            <InboxPage onRead={onRead} />
-          ) : route.view === 'missing' ? (
-            <MissingPage />
-          ) : habits === null ? null : route.view === 'edit' ? (
-            <EditPage />
-          ) : route.view === 'habit' ? (
-            <EditHabitPage key={route.slug} slug={route.slug} />
-          ) : route.view === 'add' ? (
-            <AddPage q={route.q} />
-          ) : route.view === 'new' ? (
-            <NewHabitPage name={route.name} />
-          ) : route.view === 'log' ? (
-            <LogPage
-              date={route.date ?? today}
-              days={days}
-              load={load}
-              update={update}
-              saveState={saveState}
-            />
-          ) : (
-            <CalendarPage
-              key={month}
-              month={month}
-              chosen={route.habits}
-              days={days}
-              load={load}
-            />
-          )}
-          <nav className="tabs">
-            {TABS.map((t) => {
-              const on =
-                route.view === t.view ||
-                (t.view === 'log' &&
-                  ['edit', 'habit', 'add', 'new'].includes(route.view));
-              return (
-                <Link
-                  key={t.view}
-                  className={on ? 'tab on' : 'tab'}
-                  aria-current={on ? 'page' : undefined}
-                  href={t.href}
-                >
-                  <Icon d={t.icon} />
-                  {t.label}
-                  {t.view === 'inbox' && unread > 0 && (
-                    <output className="badge" aria-label={`${unread} new`}>
-                      {unread > 9 ? '9+' : unread}
-                    </output>
-                  )}
-                </Link>
-              );
-            })}
-          </nav>
-        </div>
-      </PausedContext.Provider>
+    <HabitsContext.Provider
+      value={{
+        habits: loaded?.habits ?? [],
+        locked: loaded?.locked ?? 0,
+        order: loaded?.order ?? [],
+        refresh,
+        flush,
+        damaged,
+      }}
+    >
+      <VaultContext.Provider value={state && { ...vault, state }}>
+        <PausedContext.Provider value={paused}>
+          <div className="app">
+            {(loadError || failed || vault.failed) && (
+              <div className="banner" role="alert">
+                Could not load the log. Check the connection and open the app
+                again.
+              </div>
+            )}
+            {unreadable > 0 && (
+              <div className="banner" role="alert">
+                {unreadable === 1
+                  ? '1 private item could not be read.'
+                  : `${unreadable} private items could not be read.`}{' '}
+                They are still saved, and nothing was changed.
+              </div>
+            )}
+            {route.view === 'user' ? (
+              <ProfilePage
+                key={route.username}
+                username={route.username}
+                ask={route.add}
+                onSignedOut={onSignedOut}
+                onSettings={(s) => setPauses(s.pauses)}
+              />
+            ) : route.view === 'people' ? (
+              <PeoplePage
+                me={{ username: me.username, name: me.name || me.username }}
+              />
+            ) : route.view === 'feed' ? (
+              <FeedPage username={me.username} />
+            ) : route.view === 'inbox' ? (
+              <InboxPage onRead={onRead} />
+            ) : route.view === 'missing' ? (
+              <MissingPage />
+            ) : loaded === null ? null : route.view === 'private' ? (
+              <PrivatePage />
+            ) : route.view === 'edit' ? (
+              <EditPage />
+            ) : route.view === 'habit' ? (
+              <EditHabitPage key={route.slug} slug={route.slug} />
+            ) : route.view === 'add' ? (
+              <AddPage />
+            ) : route.view === 'new' ? (
+              <NewHabitPage />
+            ) : route.view === 'log' ? (
+              <LogPage
+                date={route.date ?? today}
+                days={days}
+                load={load}
+                update={update}
+                saveState={saveState}
+              />
+            ) : (
+              <CalendarPage
+                key={month}
+                month={month}
+                chosen={route.habits}
+                days={days}
+                load={load}
+              />
+            )}
+            <nav className="tabs">
+              {TABS.map((t) => {
+                const on =
+                  route.view === t.view ||
+                  (t.view === 'log' &&
+                    ['edit', 'habit', 'add', 'new', 'private'].includes(
+                      route.view,
+                    ));
+                return (
+                  <Link
+                    key={t.view}
+                    className={on ? 'tab on' : 'tab'}
+                    aria-current={on ? 'page' : undefined}
+                    href={t.href}
+                  >
+                    <Icon d={t.icon} />
+                    {t.label}
+                    {t.view === 'inbox' && unread > 0 && (
+                      <output className="badge" aria-label={`${unread} new`}>
+                        {unread > 9 ? '9+' : unread}
+                      </output>
+                    )}
+                  </Link>
+                );
+              })}
+            </nav>
+          </div>
+        </PausedContext.Provider>
+      </VaultContext.Provider>
     </HabitsContext.Provider>
   );
 };
@@ -267,6 +310,12 @@ const App = () => {
     return () => document.removeEventListener('visibilitychange', onShow);
   }, [refresh]);
 
+  // Signed out, also when the session ended by itself.
+  const signedOut = me === null;
+  useEffect(() => {
+    if (signedOut) forgetKeys();
+  }, [signedOut]);
+
   if (me === undefined) {
     return failed ? (
       <div className="banner" role="alert">
@@ -279,6 +328,8 @@ const App = () => {
   if (!me.username) return <PickName me={me} onDone={(m) => setMe(m)} />;
   return (
     <Main
+      // Another user can sign in from another tab. Nothing of the first stays.
+      key={me.email}
       me={{ ...me, username: me.username }}
       unread={unread}
       setUnread={setUnread}
