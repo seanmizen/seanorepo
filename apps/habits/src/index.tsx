@@ -9,6 +9,7 @@ import { FeedPage } from './FeedPage';
 import { EditHabitPage, NewHabitPage } from './HabitForm';
 import { forgetKeys } from './keyStore';
 import { LogPage } from './LogPage';
+import { LoadPage } from './loaders';
 import { FindContext } from './me';
 import { NotifsPage } from './NotifsPage';
 import { PeoplePage } from './PeoplePage';
@@ -244,7 +245,9 @@ const Main = ({
               />
             ) : route.view === 'missing' ? (
               <MissingPage />
-            ) : loaded === null ? null : route.view === 'private' ? (
+            ) : loaded === null ? (
+              !failed && !vault.failed && <LoadPage />
+            ) : route.view === 'private' ? (
               <PrivatePage />
             ) : route.view === 'code' ? (
               <CodePage />
@@ -264,6 +267,7 @@ const Main = ({
                 load={load}
                 update={update}
                 saveState={saveState}
+                failed={Boolean(loadError)}
               />
             ) : (
               <CalendarPage
@@ -272,6 +276,7 @@ const Main = ({
                 chosen={route.habits}
                 days={days}
                 load={load}
+                failed={Boolean(loadError)}
               />
             )}
             <Toast />
@@ -393,7 +398,9 @@ const App = () => {
       <div className="banner" role="alert">
         Could not reach the server. Check the connection and open the app again.
       </div>
-    ) : null;
+    ) : (
+      <LoadPage />
+    );
   }
   if (me === null)
     return <SignIn oldLink={oldLink} onSignedIn={(m) => setMe(m)} />;

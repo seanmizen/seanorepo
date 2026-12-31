@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { type Feed, getFeed } from './api';
 import { addDays, fromKey, inPause, todayKey } from './day';
+import { LoadLine } from './loaders';
 import { Link, userPath } from './route';
 import {
   AddFriend,
@@ -58,6 +59,7 @@ export const FeedPage = ({ username }: { username: string }) => {
         </div>
       </header>
       {error && <p className="error small hint">Could not load the feed.</p>}
+      {!feed && !error && <LoadLine />}
       {feed && following === 0 && (
         <>
           <p className="muted hint">

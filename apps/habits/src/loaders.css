@@ -1,0 +1,153 @@
+/* The loaders (REQ-HABITS-041). Each one waits before it shows, so a short
+   load has no flash. */
+.load-line,
+.load-ticks {
+  --wait: 0.35s;
+  --lap: 2.8s;
+  animation: load-show 0.2s var(--wait) both;
+}
+
+@keyframes load-show {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Seven boxes in a line, as the days of a week. They fill from the left, then
+   clear to the right. It takes no space, so the page does not move. */
+.load-line {
+  display: flex;
+  gap: 3px;
+  height: 3px;
+  margin-bottom: -3px;
+  overflow: hidden;
+}
+
+.load-line i {
+  flex: 1;
+  border-radius: 1.5px;
+  background: var(--fill);
+  overflow: hidden;
+}
+
+.load-line i::after {
+  content: "";
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--green);
+  transform-origin: left;
+  animation: load-fill 1.8s calc(var(--wait) + var(--i) * 0.11s) both infinite;
+}
+
+@keyframes load-fill {
+  0% {
+    transform: scaleX(0);
+    transform-origin: left;
+  }
+  12%,
+  50% {
+    transform: scaleX(1);
+    transform-origin: left;
+  }
+  50.01% {
+    transform: scaleX(1);
+    transform-origin: right;
+  }
+  62%,
+  100% {
+    transform: scaleX(0);
+    transform-origin: right;
+  }
+}
+
+/* The four boxes of the app icon. They appear, then get their ticks. */
+.load-ticks {
+  display: inline-block;
+  line-height: 0;
+}
+
+.load-ticks svg {
+  overflow: visible;
+}
+
+.load-ticks g {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: load-box var(--lap) calc(var(--wait) + var(--i) * 0.2s) both
+    infinite;
+}
+
+.load-ticks .edge {
+  fill: none;
+  stroke: var(--outline);
+}
+
+.load-ticks .full {
+  fill: var(--green);
+  animation: load-full var(--lap) calc(var(--wait) + var(--i) * 0.2s) both
+    infinite;
+}
+
+.load-ticks path {
+  fill: none;
+  stroke: #fff;
+  stroke-dasharray: 1;
+  animation: load-tick var(--lap) calc(var(--wait) + var(--i) * 0.2s) both
+    infinite;
+}
+
+@keyframes load-box {
+  0% {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  9%,
+  76% {
+    opacity: 1;
+    transform: none;
+  }
+  85%,
+  100% {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+}
+
+@keyframes load-full {
+  0%,
+  29% {
+    opacity: 0;
+  }
+  34%,
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes load-tick {
+  0%,
+  31% {
+    stroke-dashoffset: 1;
+    opacity: 0;
+  }
+  31.1% {
+    stroke-dashoffset: 1;
+    opacity: 1;
+  }
+  40%,
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+/* No movement: the last state of each loader. */
+@media (prefers-reduced-motion: reduce) {
+  .load-line i::after,
+  .load-ticks g,
+  .load-ticks .full,
+  .load-ticks path {
+    animation: none;
+  }
+}

@@ -9,6 +9,7 @@ import {
   type PublicUser,
   setFollow,
 } from './api';
+import { LoadLine } from './loaders';
 import { Link, logPath, userPath } from './route';
 import { Avatar } from './social';
 
@@ -190,6 +191,7 @@ export const NotifsPage = ({ onRead }: { onRead: () => void }) => {
         )}
       </header>
       {error && <p className="error hint">Could not load the notif tray.</p>}
+      {!items && !error && <LoadLine />}
       {items && items.length === 0 && (
         <p className="muted hint">
           Nothing here yet. Reminders, bothers and new followers show here.

@@ -10,6 +10,7 @@ import {
 } from './day';
 import { entryText } from './HabitRow';
 import { Chevron, HabitIcon } from './habits';
+import { LoadLine } from './loaders';
 import { LockedNote } from './PrivatePage';
 import { PausedContext } from './paused';
 import { calendarPath, Link, logPath, replace } from './route';
@@ -46,6 +47,8 @@ type Props = {
   chosen: string[];
   days: Record<string, Entries>;
   load: (from: string, to: string, dates: string[]) => void;
+  /** The log did not load. The app says so. */
+  failed: boolean;
 };
 
 /** A month. Each day has the colour of its status (REQ-HABITS-004). */
@@ -54,6 +57,7 @@ export const CalendarPage = ({
   chosen: slugs,
   days,
   load,
+  failed,
 }: Props) => {
   const paused = useContext(PausedContext);
   const today = todayKey();
@@ -194,6 +198,7 @@ export const CalendarPage = ({
       )}
 
       <div className="group cal">
+        {!days[from] && !failed && <LoadLine />}
         <div className="cal-head">
           <span className="cal-title">
             {MONTHS[month.m]} {month.y}

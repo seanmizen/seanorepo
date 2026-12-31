@@ -45,6 +45,7 @@
 | [`REQ-HABITS-038`](habits.md#req-habits-038--a-form-never-loses-changes-with-no-question) | A form never loses changes with no question | active | functional | P1 | sean |
 | [`REQ-HABITS-039`](habits.md#req-habits-039--the-page-of-a-user-shows-a-week-habit-by-habit) | The page of a user shows a week, habit by habit | active | functional | P2 | sean |
 | [`REQ-HABITS-040`](habits.md#req-habits-040--a-habit-can-have-a-goal-of-days-each-week) | A habit can have a goal of days each week | active | functional | P2 | sean |
+| [`REQ-HABITS-041`](habits.md#req-habits-041--the-app-has-its-own-loaders) | The app has its own loaders | active | functional | P2 | sean |
 
 ## Dependency graph
 

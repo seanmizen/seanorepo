@@ -7,6 +7,7 @@ import {
   restoreHabit,
   type SharedHabit,
 } from './api';
+import { LoadLine } from './loaders';
 import { Link, replace, stateText } from './route';
 import { useHabits } from './useHabits';
 
@@ -112,6 +113,7 @@ export const AddHabits = ({
       <div className="section-label">
         {name ? 'PUBLIC HABITS' : 'POPULAR HABITS'}
       </div>
+      {!found && !error && <LoadLine />}
       {found?.length === 0 && (
         <p className="muted hint">No public habit matches “{name}”.</p>
       )}

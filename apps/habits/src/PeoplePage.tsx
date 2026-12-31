@@ -15,6 +15,7 @@ import {
   type PublicUser,
   removeFollower,
 } from './api';
+import { LoadLine } from './loaders';
 import { useFind } from './me';
 import { Link, replace, userPath } from './route';
 import { Avatar, FollowPill, InviteButton } from './social';
@@ -153,7 +154,7 @@ const Results = ({ q, username }: { q: string; username: string }) => {
         {error}
       </p>
     );
-  if (!found) return null;
+  if (!found) return <LoadLine />;
   if (found.people.length === 0)
     return (
       <>
@@ -261,6 +262,7 @@ export const PeoplePage = ({
       ) : (
         <>
           {error && <p className="error hint">Could not load your friends.</p>}
+          {!people && !error && <LoadLine />}
           {people && (
             <>
               <div className="section-label">

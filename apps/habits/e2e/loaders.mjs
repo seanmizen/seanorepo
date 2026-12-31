@@ -1,0 +1,107 @@
+/**
+ * loaders.mjs: the loaders show while a page loads, in a real browser with
+ * the real backend (REQ-HABITS-041).
+ *
+ * Run it: yarn workspace habits test:loaders. It builds the page first.
+ */
+
+import { run, sleep } from './app.mjs';
+
+await run({ name: 'loaders', port: 4196 }, async ({ person, check, shot }) => {
+  const { p, open, tap, text } = await person('ann', 'Ann');
+  let hold = '';
+  let fail = false;
+  let held = [];
+  await p.setRequestInterception(true);
+  p.on('request', (r) => {
+    if (hold && new URL(r.url()).pathname.startsWith(`/api/habits${hold}`))
+      held.push(r);
+    else r.continue();
+  });
+  const release = async () => {
+    hold = '';
+    for (const r of held) await (fail ? r.abort() : r.continue());
+    held = [];
+    await sleep(400);
+  };
+  /** How much of the loader the user can see. Null: it is not there. */
+  const seen = (what) =>
+    p.evaluate((s) => {
+      const e = document.querySelector(s);
+      return e && Number(getComputedStyle(e).opacity);
+    }, what);
+
+  await open('/log');
+  hold = '/mine';
+  await p.reload({ waitUntil: 'domcontentloaded' });
+  await p.waitForSelector('.load-ticks');
+  check('a short load shows nothing', (await seen('.load-ticks')) === 0);
+  await sleep(1900);
+  check('an empty page shows the ticks', (await seen('.load-ticks')) === 1);
+  await shot(p, 'ticks');
+  await release();
+  check('they go after the load', (await seen('.load-ticks')) === null);
+
+  for (const [tab, path] of [
+    ['Feed', '/feed'],
+    ['Notif tray', '/notifications'],
+    ['Profile', '/users/ann'],
+  ]) {
+    hold = path;
+    await tap(tab, '.tabs');
+    await sleep(900);
+    check(`${tab} shows the line`, (await seen('.load-line')) === 1);
+    if (tab === 'Feed') await shot(p, 'line');
+    const width = await p.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    check(`${tab} fits`, width <= 0);
+    await release();
+    check(`${tab} loses the line`, (await seen('.load-line')) === null);
+  }
+
+  // An old week: the page stays, and only the card loads.
+  for (let i = 0; i < 5; i++) await tap('Previous week');
+  hold = '/users/ann';
+  await tap('Previous week');
+  await sleep(900);
+  check('a card loads by itself', (await seen('.week-card .load-line')) === 1);
+  check('and the page stays', (await text()).includes('@ann'));
+  await shot(p, 'card');
+  await release();
+
+  hold = '/log';
+  await open('/calendar/2026-01');
+  await sleep(500);
+  check('the calendar shows the line', (await seen('.cal .load-line')) === 1);
+  await release();
+  check('and loses it', (await seen('.load-line')) === null);
+
+  fail = true;
+  hold = '/feed';
+  await tap('Feed', '.tabs');
+  await sleep(500);
+  await release();
+  check(
+    'a failed load shows the error, not a loader',
+    (await seen('.load-line')) === null &&
+      (await text()).includes('Could not load the feed.'),
+  );
+  fail = false;
+
+  await p.emulateMediaFeatures([
+    { name: 'prefers-reduced-motion', value: 'reduce' },
+  ]);
+  hold = '/feed';
+  await tap('Calendar', '.tabs');
+  await tap('Feed', '.tabs');
+  await sleep(700);
+  const moving = await p.evaluate(
+    () =>
+      document
+        .getAnimations()
+        .filter((a) => a.effect.getTiming().iterations === Infinity).length,
+  );
+  check('reduced motion stops the movement', moving === 0, moving);
+  await release();
+});
