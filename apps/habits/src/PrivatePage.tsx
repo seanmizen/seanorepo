@@ -494,7 +494,8 @@ const AddPasskey = () => {
   return (
     <>
       <p className="hint center add-passkey">
-        Your recovery code unlocks your habits, so the passkey can too.
+        Enter your recovery code once. After that, your passkey unlocks your
+        habits.
       </p>
       {alert}
       <CodeInput
