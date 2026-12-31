@@ -678,6 +678,16 @@ describe('bother (REQ-HABITS-027)', () => {
     expect(await tray()).toHaveLength(0);
   });
 
+  test('public habits that are new today count from tomorrow', async () => {
+    const { press, tray, db, hide } = await friends();
+    db.query('UPDATE user_habits SET added_on = ?').run(londonDate());
+    expect(await press()).toBe('new-habits');
+    // A new private habit stays a secret (REQ-HABITS-008).
+    hide('gym');
+    expect(await press()).toBe('no-habits');
+    expect(await tray()).toHaveLength(0);
+  });
+
   test('only friends, never on a pause, never yourself', async () => {
     const { press, tray, call, ann, bob, app } = await friends();
     await call(bob, 'PUT', '/settings', { tracking: false });

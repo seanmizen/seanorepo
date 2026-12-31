@@ -74,7 +74,8 @@ await run(
     const text = await press();
     check(
       'Bother says what happened: Bob added the habits only today',
-      text === "Can't bother Bob. Bob had no public habits yesterday.",
+      text ===
+        "Bob's public habits are new today. You can bother them from tomorrow.",
       text,
     );
     check('Bother stays on the feed', ann.p.url() === `${SITE}/feed`);

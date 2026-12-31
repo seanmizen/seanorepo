@@ -206,11 +206,12 @@ const botherText = (result: BotherResult, name: string) =>
     sent: `You bothered ${name}.`,
     green:
       "Nice try - can't bother them! they have completed yesterday's daily habits.",
-    rest: `Can't bother ${name}. Yesterday was a rest day.`,
-    already: `You already bothered ${name} today.`,
-    paused: `Can't bother ${name}. They paused their habits.`,
-    'no-habits': `Can't bother ${name}. ${name} had no public habits yesterday.`,
-    'not-friends': `Can't bother ${name}. They don't follow you.`,
+    rest: `${name} had a rest day yesterday. Leave them to it!`,
+    already: `You already bothered ${name} today. You can bother them again tomorrow.`,
+    paused: `${name} paused their habits. You can bother them when they're back.`,
+    'no-habits': `${name} needs public habits before you can bother them.`,
+    'new-habits': `${name}'s public habits are new today. You can bother them from tomorrow.`,
+    'not-friends': `${name} needs to follow you back before you can bother them.`,
   })[result];
 
 /** Bothers a friend about yesterday. A pop-up says what happened. */
