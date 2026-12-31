@@ -22,8 +22,8 @@ The page has four tabs:
   entry), by the rule in "The colour of a day". A dashed ghost outline:
   tracking off (REQ-HABITS-011).
 - **Feed**: you first, then the people that you follow, each with the last
-  7 days (today is the big square) and the latest shared day
-  (REQ-HABITS-008).
+  7 days (today is the big circle), the latest shared day (REQ-HABITS-008) and
+  a button to bother the friend (REQ-HABITS-027).
 - **Profile**: your own page, with the settings.
 - **Notif tray**: the noon reminders, with "Go to →" and "Dismiss", and "Dismiss
   all days". New followers, with Follow back (REQ-HABITS-009). Bothers from
