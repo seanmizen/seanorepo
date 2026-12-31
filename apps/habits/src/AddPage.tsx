@@ -115,7 +115,13 @@ export const AddHabits = ({
       </div>
       {!found && !error && <LoadLine />}
       {found?.length === 0 && (
-        <p className="muted hint">No public habit matches “{name}”.</p>
+        <p className="muted hint">
+          No public habit matches “{name}”.{' '}
+          <Link className="text-link" href="/log/new" state={{ name }}>
+            Create your own
+          </Link>
+          .
+        </p>
       )}
       {found && found.length > 0 && (
         <div className="group">

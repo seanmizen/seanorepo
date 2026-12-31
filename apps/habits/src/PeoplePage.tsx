@@ -285,7 +285,9 @@ export const PeoplePage = ({
                 FOLLOWERS · {people.followers.length}
               </div>
               {people.followers.length === 0 ? (
-                <p className="muted hint">No one follows you yet.</p>
+                <p className="muted hint">
+                  No one follows you yet. Invite a friend to join you.
+                </p>
               ) : (
                 <div className="group">
                   {people.followers.map((p) => (

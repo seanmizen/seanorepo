@@ -307,6 +307,7 @@ export type BotherResult =
   | 'already'
   | 'paused'
   | 'no-habits'
+  | 'new-habits'
   | 'not-friends';
 
 export const bother = async (username: string) =>

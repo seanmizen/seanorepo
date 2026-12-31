@@ -925,7 +925,11 @@ const buildApp = ({
         .pauses(user.id)
         .some((p) => p.start <= today && (p.end === null || p.end > date));
       if (paused) return { result: 'paused' };
-      if (!store.hasShared(user.id, date)) return { result: 'no-habits' };
+      if (!store.hasShared(user.id, date)) {
+        // Habits that are new today count from tomorrow.
+        const isNew = store.hasShared(user.id, today);
+        return { result: isNew ? 'new-habits' : 'no-habits' };
+      }
       const [shared] = store.sharedDays(user.id, date, date);
       if (shared?.day.status === 'full') return { result: 'green' };
       if (shared?.day.status === 'rest') return { result: 'rest' };
