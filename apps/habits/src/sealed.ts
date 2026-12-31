@@ -164,13 +164,15 @@ export const makeOpen = async (open: OpenVault, old: Habit, h: HabitInput) => {
   return made.slug;
 };
 
-/** The question before a private habit goes to the followers. */
-/** An answer of the server says more than this text, so it stays. */
-export const notEncrypted = (name: string, e: unknown): Error =>
+/** The error of a lock. An answer of the server says more, so it stays. */
+export const lockError = (name: string, on: boolean, e: unknown): Error =>
   e instanceof ApiError && e.status === 409
     ? e
-    : new Error(`${name} isn’t encrypted. Try again.`);
+    : new Error(
+        `${name} ${on ? 'isn’t encrypted' : 'is still private'}. Try again.`,
+      );
 
+/** The question before a private habit goes to the followers. */
 export const confirmOpen = (name: string) =>
   window.confirm(
     `Show ${name} to your followers? They’ll see its old entries too.`,

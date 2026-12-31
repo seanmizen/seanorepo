@@ -1302,6 +1302,11 @@ button.text-link {
   color: var(--muted);
 }
 
+.other-way,
+.add-passkey {
+  margin-top: 28px;
+}
+
 .lost {
   margin-top: 40px;
 }

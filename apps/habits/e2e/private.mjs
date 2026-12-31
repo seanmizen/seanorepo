@@ -711,7 +711,7 @@ try {
   );
   // The phone sets up a new vault. The other page still has the old key.
   await c.goto(`${SITE}/private`);
-  await click(c, 'Use a recovery code instead');
+  await click(c, 'Use a recovery code');
   await wait(c, 'This is your only key');
   const code3 = await c.$eval('.recovery', (e) => e.textContent);
   await type(c, 'Type the last 4 characters', 'ZZZZ');
@@ -820,7 +820,7 @@ try {
   );
 
   await e.goto(`${SITE}/private`);
-  await click(e, 'Use a recovery code instead');
+  await click(e, 'Use a recovery code');
   await wait(e, 'This is your only key');
   const code4 = await e.$eval('.recovery', (x) => x.textContent);
   slow = { path: '/api/habits/vault', ms: 2000 };
@@ -855,9 +855,11 @@ try {
   await click(f, 'Unlock');
   await type(f, 'Recovery code', code4);
   await click(f, 'Unlock');
-  await wait(f, 'Create a passkey on this phone?');
-  await click(f, 'Not now');
   await wait(f, 'private habit is encrypted');
+  check(
+    'a user with only a code gets no question about a passkey',
+    !(await text(f)).includes('Create a passkey on this phone?'),
+  );
   await click(f, 'Log');
   await click(f, 'Edit');
   await click(f, 'Alpha');
@@ -872,6 +874,33 @@ try {
       .catch(() => '')) === 'Alpha two',
     await text(f),
   );
+
+  // A user with only a code adds a passkey later.
+  await withPasskeys(e, true);
+  await e.bringToFront();
+  await e.goto(`${SITE}/private`);
+  await click(e, 'Add a passkey');
+  await type(e, 'Recovery code', code4);
+  await click(e, 'Create passkey');
+  await wait(e, 'Passkey created.');
+  await wait(e, 'You have a spare.');
+  check(
+    'a user with only a code can add a passkey',
+    (await text(e)).includes('Lost your recovery code?'),
+  );
+  await e.goto(`${SITE}/users/eve`);
+  await click(e, 'Sign out');
+  await e.waitForSelector('#email');
+  await signIn(e, 'eve@example.com');
+  await wait(e, 'is locked');
+  await click(e, 'Unlock');
+  await click(e, 'Use my recovery code');
+  await type(e, 'Recovery code', code4);
+  await click(e, 'Unlock');
+  await click(e, 'Create passkey');
+  await wait(e, 'This device already has your passkey.');
+  check('a second passkey on the same phone is refused, with the reason', true);
+  await shot(e, 'has-one');
 
   // One tap on the lock, then the passkey. No code, and no second tap.
   const h = await device();

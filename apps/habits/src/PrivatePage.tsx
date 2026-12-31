@@ -2,7 +2,7 @@ import { type FormEvent, useState } from 'react';
 import { deleteVault, type Habit } from './api';
 import { canUsePasskeys } from './passkey';
 import { go, Link, stateText, userPath } from './route';
-import { makePrivate, notEncrypted, saveOrder } from './sealed';
+import { lockError, makePrivate, saveOrder } from './sealed';
 import { deviceName, toast } from './toast';
 import { useHabits } from './useHabits';
 import { hasPasskey, hasRecovery, type OpenVault, useVault } from './useVault';
@@ -36,7 +36,7 @@ const useStep = () => {
   const alert = (
     <>
       {error && (
-        <p className="error small hint" role="alert">
+        <p className="error small hint center" role="alert">
           {error}
         </p>
       )}
@@ -131,10 +131,9 @@ const SaveCode = ({
         {only ? 'This is your only key' : 'This is your spare key'}
       </h2>
       <p className="hint center">
-        {only
-          ? 'Lose it, and your private habits are gone for good.'
-          : `Keep it somewhere other than this ${deviceName()}.`}{' '}
-        We don’t have a copy.
+        Keep it somewhere other than this {deviceName()}.{' '}
+        {only && 'Lose it, and your private habits are gone for good. '}We don’t
+        have a copy.
       </p>
       <div className="group">
         <p className="recovery">{code}</p>
@@ -313,8 +312,11 @@ export const VaultGate = ({
   return (
     <>
       <p className="hint center">
-        Private habits are encrypted. Your {deviceName()} keeps the key. The
-        people who run the Habits app can’t read them.
+        Private habits are encrypted.{' '}
+        {canPasskey
+          ? `Your ${deviceName()} keeps the key.`
+          : 'You keep the key: a recovery code.'}{' '}
+        The people who run the Habits app can’t read them.
       </p>
       {alert}
       {canPasskey && (
@@ -331,6 +333,11 @@ export const VaultGate = ({
             Your {deviceName()} saves it as a passkey. Unlock it the same way
             you unlock your {deviceName()}.
           </p>
+          <p className="footnote center other-way">
+            If you don’t want to save a passkey to your {deviceName()}, you can
+            use the recovery code instead. You’ll have to keep it safe yourself
+            though.
+          </p>
         </>
       )}
       <button
@@ -341,7 +348,7 @@ export const VaultGate = ({
           run(async () => setPrepared(await vault.setUpWithCode()))
         }
       >
-        {canPasskey ? 'Use a recovery code instead' : 'Use a recovery code'}
+        Use a recovery code
       </button>
     </>
   );
@@ -468,6 +475,43 @@ const PasskeyOffer = () => {
   );
 };
 
+/** For a user with only a recovery code, who wants a passkey after all. */
+const AddPasskey = () => {
+  const vault = useVault();
+  const { busy, run, alert, nextTap, waiting } = useStep();
+  const [asked, setAsked] = useState(false);
+  if (waiting) return alert;
+  if (!asked)
+    return (
+      <button
+        type="button"
+        className="link center-link"
+        onClick={() => setAsked(true)}
+      >
+        Add a passkey
+      </button>
+    );
+  return (
+    <>
+      <p className="hint center add-passkey">
+        Your recovery code unlocks your habits, so the passkey can too.
+      </p>
+      {alert}
+      <CodeInput
+        label="Recovery code"
+        button="Create passkey"
+        disabled={busy}
+        onCode={(code) =>
+          run(async () => {
+            await vault.addPasskey(nextTap, code);
+            toast('Passkey created.');
+          })
+        }
+      />
+    </>
+  );
+};
+
 /** /private/code: a new recovery code, for a user who lost the old one. */
 export const CodePage = () => {
   const vault = useVault();
@@ -563,7 +607,7 @@ export const PrivatePage = () => {
           done.push(h);
         }
       } catch (e) {
-        throw notEncrypted(list[done.length].name, e);
+        throw lockError(list[done.length].name, true, e);
       } finally {
         // Each habit is one step, so the ones before an error are done.
         await refresh();
@@ -643,7 +687,7 @@ export const PrivatePage = () => {
               })
             }
           />
-        ) : vault.canAddPasskey ? (
+        ) : vault.offerPasskey ? (
           <PasskeyOffer />
         ) : plain.length > 0 ? null : (
           <>
@@ -675,10 +719,12 @@ export const PrivatePage = () => {
               <KeyRow name="Passkey" has={hasPasskey(state.vault)} yes="On" />
               <KeyRow name="Recovery code" has yes="Saved" />
             </div>
-            {hasPasskey(state.vault) && (
+            {hasPasskey(state.vault) ? (
               <Link className="link center-link" href="/private/code">
                 Lost your recovery code?
               </Link>
+            ) : (
+              canUsePasskeys() && <AddPasskey />
             )}
           </>
         ))}

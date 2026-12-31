@@ -383,8 +383,9 @@ read and change only their own log, and followers see only a part of it.
   cannot make a key. With no passkey, the code is the only key, so the
   user also types a part of it. The page never sends the code: the share menu
   of the phone does that, and an email from the server would show us the code.
-  A user who opens the habits with the code gets an offer to make a passkey on
-  that device, and `/private/code` replaces a lost code.
+  A user with a passkey who opens the habits with the code gets an offer to make
+  a passkey on that device. A user who wants no passkey can use only a code, and
+  add a passkey later. And `/private/code` replaces a lost code.
 - **Verification:** Test — `apps/habits/e2e/private.mjs`
 - **Relations:** none
 

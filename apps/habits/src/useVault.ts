@@ -243,15 +243,20 @@ export const useLoadVault = (username: string) => {
       if (canUsePasskeys()) setUsed({ vaultId: v.id, code });
       return next;
     },
-    /** The user just typed the code here, so a passkey can take its place. */
-    canAddPasskey: used !== null && used.vaultId === vault?.id,
+    /**
+     * The user has a passkey, and typed the code here: it is on another device.
+     * A user with only a code did not want a passkey, so do not ask again.
+     */
+    offerPasskey:
+      used !== null &&
+      used.vaultId === vault?.id &&
+      vault !== null &&
+      hasPasskey(vault),
     dropPasskeyOffer: () => setUsed(null),
     /** Needs the code: the key on this device cannot be read again. */
-    addPasskey: async (nextTap: () => Promise<void>) => {
+    addPasskey: async (nextTap: () => Promise<void>, code?: string) => {
       const v = need();
-      if (used?.vaultId !== v.id)
-        throw new Error('Unlock with the code first.');
-      const raw = await withCode(v, used.code);
+      const raw = await withCode(v, code ?? used?.code ?? '');
       const existing = passkeysOf(v).map((k) => k.credential);
       const { key } = await passkeyKey(raw, v.id, username, existing, nextTap);
       await addVaultKey(v.id, key);

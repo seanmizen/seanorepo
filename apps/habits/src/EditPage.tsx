@@ -5,9 +5,9 @@ import { LockedNote } from './PrivatePage';
 import { go, Link } from './route';
 import {
   confirmOpen,
+  lockError,
   makeOpen,
   makePrivate,
-  notEncrypted,
   reorder,
   saveOrder,
 } from './sealed';
@@ -92,9 +92,7 @@ export const EditPage = () => {
       });
     } catch (e) {
       setNote({
-        text: on
-          ? notEncrypted(h.name, e).message
-          : `That did not finish. ${e instanceof Error ? e.message : 'Try again.'}`,
+        text: lockError(h.name, on, e).message,
       });
     }
     await refresh();
@@ -240,8 +238,8 @@ export const EditPage = () => {
         </Link>
       </div>
       <p className="footnote">
-        Tap a habit to change it. A closed lock means that your followers do not
-        see it. Drag ≡ to change the order.
+        Tap a habit to change it. A closed lock means only you can read it. Drag
+        ≡ to change the order.
       </p>
     </main>
   );
