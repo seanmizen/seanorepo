@@ -243,7 +243,7 @@ const buildApp = ({
       if (!made) {
         return reply.code(429).send({
           error:
-            'A code went out less than a minute ago. Wait, then try again.',
+            'We sent you a code less than a minute ago. Check your email, or try again in a minute.',
         });
       }
       if (devCodes) return { sent: true, devCode: made.code };
@@ -860,7 +860,7 @@ const buildApp = ({
             to: user.email,
             subject: `${name} bothered you on Habits`,
             text: [
-              `${name} saw that ${longDate(date)} wasn't all green.`,
+              `${name} bothered you about ${longDate(date)}.`,
               '',
               `Fill it in: ${siteUrl}/log/${date}`,
               '',
@@ -1075,7 +1075,7 @@ const buildApp = ({
             to: u.email,
             subject: `Habits: nothing logged for ${longDate(date)}`,
             text: [
-              `There is no entry in your habit log for ${longDate(date)}.`,
+              `You didn't log any habits on ${longDate(date)}.`,
               '',
               `Fill it in: ${siteUrl}/log/${date}`,
             ].join('\n'),

@@ -22,7 +22,9 @@ export const SignIn = ({
   const [step, setStep] = useState<'email' | 'code'>('email');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(
-    oldLink ? 'That sign-in link is used or too old. Get a new code.' : '',
+    oldLink
+      ? 'That sign-in link has expired or has already been used. Get a new code.'
+      : '',
   );
   const [devCode, setDevCode] = useState('');
 

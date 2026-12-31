@@ -315,12 +315,12 @@ try {
   await click(a, 'Private');
   await wait(a, 'can’t read them');
   await shot(a, 'setup');
-  await click(a, 'Create my key');
-  await wait(a, 'Your phone has the only key');
+  await click(a, 'Create a passkey');
+  await wait(a, 'You don’t have a recovery code');
   await wait(a, 'This passkey only works on this device');
   await shot(a, 'warning');
   await click(a, 'Get my recovery code');
-  await wait(a, 'This is your spare key');
+  await wait(a, 'We can’t recover it for you.');
   const code = await a.$eval('.recovery', (e) => e.textContent);
   const kinds = async () =>
     (await sql('SELECT kind FROM vault_keys ORDER BY kind'))
@@ -344,9 +344,12 @@ try {
   await gone(a, 'Copied to clipboard');
   check('the pop-up goes away', true);
   await click(a, 'I’ve saved it');
-  await gone(a, 'This is your spare key');
+  await gone(a, 'We can’t recover it for you.');
   check('then the code works too', (await kinds()) === 'passkey,recovery');
-  check('the warning goes away', !(await text(a)).includes('has the only key'));
+  check(
+    'the warning goes away',
+    !(await text(a)).includes('You don’t have a recovery code'),
+  );
   check(
     'the form keeps its values during the setup',
     (await a.$eval('input[aria-label="Name of the habit"]', (e) => e.value)) ===
@@ -572,10 +575,13 @@ try {
   await a.reload();
   await wait(a, 'Your passkey still works');
   await click(a, 'Get a new code');
-  await wait(a, 'This is your spare key');
+  await wait(a, 'We can’t recover it for you.');
   const code2 = await a.$eval('.recovery', (e) => e.textContent);
   await click(a, 'I’ve saved it');
-  await wait(a, 'New code saved. The old one no longer works.');
+  await wait(
+    a,
+    'Your new recovery code is ready. The old one no longer works.',
+  );
   check('a new code is a different code', code2 !== code);
 
   // An admin changes one entry: an error, and not an empty day.
@@ -701,7 +707,7 @@ try {
   await wait(c, '1 private habit is locked');
   await click(c, 'Unlock');
   await click(c, 'Delete them and start again');
-  await wait(c, 'Create my key');
+  await wait(c, 'Create a passkey');
   await c.goto(`${SITE}/log`);
   await wait(c, OPEN);
   check(
@@ -712,7 +718,10 @@ try {
   // The phone sets up a new vault. The other page still has the old key.
   await c.goto(`${SITE}/private`);
   await click(c, 'Use a recovery code');
-  await wait(c, 'This is your only key');
+  await wait(
+    c,
+    'If you lose it, you lose your private habits for good. We can’t recover it for you.',
+  );
   const code3 = await c.$eval('.recovery', (e) => e.textContent);
   await type(c, 'Type the last 4 characters', 'ZZZZ');
   await click(c, 'I’ve saved it');
@@ -821,7 +830,10 @@ try {
 
   await e.goto(`${SITE}/private`);
   await click(e, 'Use a recovery code');
-  await wait(e, 'This is your only key');
+  await wait(
+    e,
+    'If you lose it, you lose your private habits for good. We can’t recover it for you.',
+  );
   const code4 = await e.$eval('.recovery', (x) => x.textContent);
   slow = { path: '/api/habits/vault', ms: 2000 };
   await back(e);
@@ -883,7 +895,7 @@ try {
   await type(e, 'Recovery code', code4);
   await click(e, 'Create passkey');
   await wait(e, 'Passkey created.');
-  await wait(e, 'You have a spare.');
+  await wait(e, 'Alternatively, use the recovery code you created.');
   check(
     'a user with only a code can add a passkey',
     (await text(e)).includes('Lost your recovery code?'),
@@ -927,9 +939,9 @@ try {
   await wait(h, 'Minoxidil');
   await shot(h, 'f1');
   await click(h, 'Minoxidil: private');
-  await wait(h, 'Create my key');
+  await wait(h, 'Create a passkey');
   await shot(h, 'f2');
-  await click(h, 'Create my key');
+  await click(h, 'Create a passkey');
   await wait(h, 'Minoxidil is private. Only you can read it.');
   await wait(h, 'gone for good');
   const saw = await hal();
@@ -942,7 +954,7 @@ try {
   );
   check(
     'a synced passkey has the text about iPhone and Android',
-    (await text(h)).includes('Switching between iPhone and Android') &&
+    (await text(h)).includes('before you switch between iPhone and Android') &&
       !(await text(h)).includes('only works on this device'),
   );
   await wait(
@@ -996,14 +1008,14 @@ try {
 
   // A code much later: the passkey makes it. It opens a phone with no passkey.
   await click(h, 'Get my recovery code');
-  await wait(h, 'This is your spare key');
+  await wait(h, 'We can’t recover it for you.');
   const code5 = await h.$eval('.recovery', (x) => x.textContent);
   await shot(h, 'f6');
   await click(h, 'I’ve saved it');
-  await wait(h, 'Recovery code saved.');
+  await wait(h, 'Recovery code created.');
   check(
     'the warning goes after a late code',
-    !(await text(h)).includes('has the only key'),
+    !(await text(h)).includes('You don’t have a recovery code'),
   );
   const k = await device();
   await k.bringToFront();

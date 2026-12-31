@@ -27,7 +27,7 @@ const botherText = (result: BotherResult, name: string) =>
     rest: `Can't bother ${name}. Yesterday was a rest day.`,
     already: `You already bothered ${name} today.`,
     paused: `Can't bother ${name}. They paused their habits.`,
-    'no-habits': `Can't bother ${name}. They had no habits you could see yesterday.`,
+    'no-habits': `Can't bother ${name}. ${name} had no public habits yesterday.`,
     'not-friends': `Can't bother ${name}. They don't follow you.`,
   })[result];
 
@@ -255,8 +255,8 @@ export const ProfilePage = ({
           >
             <h2 id="add-title">Add {name} as a friend?</h2>
             <p className="muted small">
-              You will see {name} in your feed. {name} sees you only after a
-              follow back.
+              You will see {name} in your feed. {name} will see you in their
+              feed if they follow you back.
             </p>
             <button
               type="button"

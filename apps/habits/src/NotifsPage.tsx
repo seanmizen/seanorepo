@@ -108,10 +108,7 @@ export const NotifsPage = ({ onRead }: { onRead: () => void }) => {
             <Link href={userPath(n.actor.username)}>
               <b>{n.actor.name}</b>
             </Link>{' '}
-            bothered you
-          </span>
-          <span className="small">
-            They saw that {longDate(n.date)} wasn't all green.
+            bothered you about {longDate(n.date)}
           </span>
           <span className="muted small">{when(n.createdAt)}</span>
           <span className="actions">

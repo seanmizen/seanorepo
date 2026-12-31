@@ -42,9 +42,9 @@ const useStep = () => {
       )}
       {tap && (
         <>
-          <p className="hint center">Key created. Unlock it once to finish.</p>
+          <p className="hint center">Passkey created. Use it once to finish.</p>
           <button type="button" className="btn" onClick={tap}>
-            Unlock
+            Use my passkey
           </button>
         </>
       )}
@@ -127,13 +127,11 @@ const SaveCode = ({
     });
   return (
     <>
-      <h2 className="center">
-        {only ? 'This is your only key' : 'This is your spare key'}
-      </h2>
+      <h2 className="center">Your recovery code</h2>
       <p className="hint center">
-        Keep it somewhere other than this {deviceName()}.{' '}
-        {only && 'Lose it, and your private habits are gone for good. '}We don’t
-        have a copy.
+        Save it somewhere other than this {deviceName()}.{' '}
+        {only && 'If you lose it, you lose your private habits for good. '}We
+        can’t recover it for you.
       </p>
       <div className="group">
         <p className="recovery">{code}</p>
@@ -188,12 +186,12 @@ const BackupOffer = ({ onSkip }: { onSkip: (() => void) | null }) => {
     return (
       <SaveCode
         prepared={prepared}
-        onDone={() => toast('Recovery code saved.')}
+        onDone={() => toast('Recovery code created.')}
       />
     );
   return (
     <>
-      <h2 className="center">Your {deviceName()} has the only key</h2>
+      <h2 className="center">You don’t have a recovery code</h2>
       <p className="hint center">
         {count === 0
           ? 'Private habits are encrypted.'
@@ -224,7 +222,7 @@ const BackupOffer = ({ onSkip }: { onSkip: (() => void) | null }) => {
       <p className="footnote center">
         {vault.backup && !vault.backup.synced
           ? 'This passkey only works on this device.'
-          : 'Switching between iPhone and Android? Save a code first.'}
+          : 'Get a recovery code before you switch between iPhone and Android.'}
       </p>
     </>
   );
@@ -312,11 +310,8 @@ export const VaultGate = ({
   return (
     <>
       <p className="hint center">
-        Private habits are encrypted.{' '}
-        {canPasskey
-          ? `Your ${deviceName()} keeps the key.`
-          : 'You keep the key: a recovery code.'}{' '}
-        The people who run the Habits app can’t read them.
+        Private habits are encrypted, so the people who run the Habits app can’t
+        read them.
       </p>
       {alert}
       {canPasskey && (
@@ -327,11 +322,11 @@ export const VaultGate = ({
             disabled={busy}
             onClick={() => opened(() => vault.setUpWithPasskey(nextTap))}
           >
-            Create my key
+            Create a passkey
           </button>
           <p className="footnote center">
-            Your {deviceName()} saves it as a passkey. Unlock it the same way
-            you unlock your {deviceName()}.
+            It’s saved in your {deviceName()}’s password manager. You use it the
+            same way you unlock your {deviceName()}.
           </p>
           <p className="footnote center other-way">
             If you don’t want to save a passkey to your {deviceName()}, you can
@@ -541,11 +536,11 @@ export const CodePage = () => {
         />
       ) : done ? (
         <output className="hint center">
-          New code saved. The old one no longer works.
+          Your new recovery code is ready. The old one no longer works.
         </output>
       ) : !hasPasskey(state.vault) ? (
         <p className="hint center">
-          Your recovery code is your only key. We can’t replace it.
+          You don’t have a passkey, so we can’t replace your recovery code.
         </p>
       ) : !canUsePasskeys() ? (
         <p className="hint center">
@@ -701,8 +696,8 @@ export const PrivatePage = () => {
                 </h2>
                 <p className="hint center">
                   {hasPasskey(state.vault)
-                    ? `Your ${deviceName()} has the key. You have a spare.`
-                    : `Your recovery code is your only key. Lose it, and ${sealed.length === 1 ? 'it’s' : 'they’re'} gone for good.`}
+                    ? `Unlock ${sealed.length === 1 ? 'it' : 'them'} with the passkey saved in your ${deviceName()}’s password manager. Alternatively, use the recovery code you created.`
+                    : `Unlock ${sealed.length === 1 ? 'it' : 'them'} with your recovery code. If you lose it, you lose your private habits for good.`}
                 </p>
               </>
             ) : (
@@ -718,7 +713,7 @@ export const PrivatePage = () => {
             )}
             <div className="group keys">
               <KeyRow name="Passkey" has={hasPasskey(state.vault)} yes="On" />
-              <KeyRow name="Recovery code" has yes="Saved" />
+              <KeyRow name="Recovery code" has yes="Created" />
             </div>
             {hasPasskey(state.vault) ? (
               <Link className="link center-link" href="/private/code">
@@ -732,8 +727,8 @@ export const PrivatePage = () => {
       {state.status === 'locked' && (
         <>
           <p className="footnote center lost">
-            Without your passkey or recovery code, nobody can unlock these
-            habits. Not even us.
+            You need your passkey or recovery code to unlock these habits. We
+            can’t do it for you.
           </p>
           <button
             type="button"
