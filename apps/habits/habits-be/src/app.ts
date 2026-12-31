@@ -456,7 +456,7 @@ const buildApp = ({
   // Each write says which vault its key is from. A page that was open on
   // another device can have the key of a vault that is gone.
   const OLD_VAULT = {
-    error: 'Private habits changed on another device. Unlock them again.',
+    error: 'Your private habits changed on another device. Unlock them again.',
   };
   const BAD_SEALED = { error: 'The encrypted data has a bad format.' };
 

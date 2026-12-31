@@ -13,6 +13,7 @@
   --red: #ff3b30;
   --green: #34c759;
   --orange: #ff9500;
+  --ok: #1f7a37;
   --partial-bg: #ffe3b8;
   --partial-fg: #7a4500;
   --bar: rgba(249, 249, 249, 0.94);
@@ -34,6 +35,7 @@
   --red: #ff453a;
   --green: #30d158;
   --orange: #ff9f0a;
+  --ok: #30d158;
   --partial-bg: #4a3000;
   --partial-fg: #ffd28a;
   --bar: rgba(22, 22, 24, 0.94);
@@ -1254,11 +1256,91 @@ button.text-link {
   color: var(--red);
 }
 
-.group.warning {
-  padding: 14px 16px;
-  border: 1px solid var(--orange);
+.lock-badge {
+  width: 84px;
+  height: 84px;
+  margin: 20px auto 16px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--fill);
+  color: var(--blue);
 }
 
-.warning p {
-  margin: 6px 0 0;
+.lock-badge.calm,
+.key-state.on svg {
+  color: var(--ok);
+}
+
+.page > h2.center {
+  margin: 0 32px 8px;
+  font-size: 24px;
+  line-height: 30px;
+}
+
+.page > .center {
+  text-wrap: balance;
+}
+
+.page > form {
+  margin-top: 12px;
+}
+
+.page > .hint.center {
+  margin-bottom: 12px;
+}
+
+.keys {
+  margin-top: 24px;
+}
+
+.key-state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+}
+
+.other-way,
+.add-passkey {
+  margin-top: 28px;
+}
+
+.lost {
+  margin-top: 40px;
+}
+
+.toast-place {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  bottom: calc(96px + env(safe-area-inset-bottom));
+  z-index: 5;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.toast {
+  padding: 12px 18px;
+  border-radius: 22px;
+  background: var(--text);
+  color: var(--bg);
+  font-size: 15px;
+  text-align: center;
+  animation: toast-in 0.15s ease-out;
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    animation: none;
+  }
 }

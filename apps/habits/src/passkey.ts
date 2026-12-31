@@ -8,9 +8,9 @@ import { fromBase64, randomBytes, toBase64 } from './crypto';
 
 export class NoPasskey extends Error {}
 
-const CANCELLED = 'No passkey was used. Try again, or use a recovery code.';
-const UNSUPPORTED =
-  'This passkey cannot encrypt. Use a recovery code, or a passkey from your phone.';
+const CANCELLED = 'Passkey not used. Try again.';
+const HAS_ONE = 'This device already has your passkey.';
+const UNSUPPORTED = 'This passkey won’t work here. Use a recovery code.';
 
 export const canUsePasskeys = () =>
   typeof PublicKeyCredential !== 'undefined' && !!navigator.credentials;
@@ -43,8 +43,10 @@ const ask = async (work: () => Promise<Credential | null>) => {
   let c: Credential | null;
   try {
     c = await work();
-  } catch {
-    throw new NoPasskey(CANCELLED);
+  } catch (e) {
+    // From excludeCredentials: a passkey of this vault is here.
+    const has = e instanceof DOMException && e.name === 'InvalidStateError';
+    throw new NoPasskey(has ? HAS_ONE : CANCELLED);
   }
   if (!(c instanceof PublicKeyCredential)) throw new NoPasskey(CANCELLED);
   return c;
