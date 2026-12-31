@@ -38,15 +38,33 @@ export const PrivacyPage = ({ back }: { back: ReactNode }) => (
         </ul>
       </Part>
       <Part title="Who can see it">
+        <p>You choose who can find you, in your settings:</p>
+        <ul>
+          <li>
+            Everyone: anyone with a Habits account can find you by your name or
+            username.
+          </li>
+          <li>
+            People with my username: only someone with your exact username or
+            your invite link can find you.
+          </li>
+          <li>
+            Private profile: only people who already follow you can open your
+            page.
+          </li>
+        </ul>
         <p>
-          Anyone with a Habits account who knows your username can see your
-          name, how many people you follow and are followed by, when you paused
-          tracking, and what you log for habits that aren’t private.
+          People who can open your page see your name, how many people you
+          follow and are followed by, when you paused tracking, and what you log
+          for habits that aren’t private. They can follow you without asking.
+          You can remove a follower.
         </p>
         <p>
-          Anyone with your invite link can see your name. If you let others use
-          one of your habits, everyone on Habits can see its name and your
-          username.
+          The people you follow can always see your name and username. Unless
+          your profile is private, anyone with your invite link can see your
+          name, even without an account. If you let others use one of your
+          habits, everyone on Habits can see its name. They see your username
+          too if you chose Everyone.
         </p>
         <p>
           The people who run the Habits app can read everything except your

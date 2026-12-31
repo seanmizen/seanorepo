@@ -36,6 +36,7 @@ export const ProfilePage = ({
 }) => {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [error, setError] = useState('');
+  const [missing, setMissing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
   const today = todayKey();
@@ -53,11 +54,9 @@ export const ProfilePage = ({
         setError('');
       })
       .catch((e) =>
-        setError(
-          e instanceof ApiError && e.status === 404
-            ? 'No one has this username.'
-            : 'Could not load the page.',
-        ),
+        e instanceof ApiError && e.status === 404
+          ? setMissing(true)
+          : setError('Could not load the page.'),
       );
   }, [username, from, today]);
 
@@ -69,6 +68,14 @@ export const ProfilePage = ({
   };
 
   const follow = async (on: boolean) => {
+    if (
+      !on &&
+      profile?.isPrivate &&
+      !window.confirm(
+        `${name}’s profile is private. If you stop following, you can’t open this page or follow again.`,
+      )
+    )
+      return;
     setBusy(true);
     try {
       await setFollow(username, on);
@@ -85,6 +92,24 @@ export const ProfilePage = ({
   const cells = Array.from({ length: WEEKS * 7 }, (_, i) => addDays(from, i));
   const recent = [...(profile?.days ?? [])].reverse().slice(0, 7);
   const name = profile?.user.name ?? username;
+
+  // The same text for a private, a deleted and an unknown profile, so it does
+  // not say that somebody is there (REQ-HABITS-034).
+  if (missing)
+    return (
+      <main className="page">
+        <Link className="link back" href="/users">
+          ‹ People
+        </Link>
+        <header className="head">
+          <h1>This profile isn’t available</h1>
+        </header>
+        <p className="muted hint">
+          It might have been deleted or made private, or the link might be
+          wrong.
+        </p>
+      </main>
+    );
 
   return (
     <main className="page">

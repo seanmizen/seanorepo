@@ -36,8 +36,10 @@ type SharedHabit = {
   id: number;
   name: string;
   spec: Spec;
-  /** The username. Null: it comes with the app. */
+  /** The username. Null: it comes with the app, or its owner shows no name. */
   owner: string | null;
+  /** It comes with the app. */
+  ours: boolean;
   /** People who use it now, and not in private. */
   users: number;
   /** Of these, the people who logged it yesterday. */
@@ -696,13 +698,14 @@ const createStore = (
             name: string;
             spec: string;
             username: string | null;
+            ours: number;
             users: number;
             yesterday: number;
             added: number;
           },
           [string, number, string, string, number]
         >(
-          `SELECT s.id, s.name, s.spec, u.username,
+          `SELECT s.id, s.name, s.spec, u.username, s.owner_id IS NULL AS ours,
              (SELECT COUNT(DISTINCT h.user_id) FROM user_habits h
                WHERE h.shared_id = s.id AND h.removed_on IS NULL AND h.private = 0) AS users,
              (SELECT COUNT(DISTINCT h.user_id) FROM user_habits h
@@ -710,7 +713,8 @@ const createStore = (
                WHERE h.shared_id = s.id AND h.removed_on IS NULL AND h.private = 0) AS yesterday,
              EXISTS (SELECT 1 FROM user_habits h WHERE h.shared_id = s.id
                AND h.user_id = ? AND h.removed_on IS NULL) AS added
-           FROM shared_habits s LEFT JOIN users u ON u.id = s.owner_id
+           FROM shared_habits s LEFT JOIN users u
+             ON u.id = s.owner_id AND u.find_by = 'everyone'
            WHERE s.listed = 1
              AND (s.name LIKE ? ESCAPE '\\' OR u.username LIKE ? ESCAPE '\\')
            ORDER BY users DESC, yesterday DESC, s.name COLLATE NOCASE, s.id LIMIT ?`,
@@ -721,6 +725,7 @@ const createStore = (
           name: r.name,
           spec: JSON.parse(r.spec),
           owner: r.username,
+          ours: r.ours === 1,
           users: r.users,
           yesterday: r.yesterday,
           added: r.added === 1,

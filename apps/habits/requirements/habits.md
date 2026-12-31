@@ -541,3 +541,34 @@ read and change only their own log, and followers see only a part of it.
 - **Verification:** Test — `apps/habits/habits-be/src/friends.test.ts`,
   `apps/habits/e2e/friends.mjs`
 - **Relations:** none
+
+## REQ-HABITS-034 — A user chooses who can find them
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1568
+- **Type:** constraint
+- **Priority:** P1
+- **Statement:** The backend shall apply the choice of each user on each route:
+  everyone, people with the exact username, or only present followers.
+- **Rationale:** A follow needs no approval, and the log is personal, so the
+  search needs a way out. A private profile gives the same answer as an unknown
+  username, so nobody learns that it is there. The sign-up still says that the
+  username is taken. A user from before the search sees a note one time.
+- **Verification:** Test — `apps/habits/habits-be/src/friends.test.ts`,
+  `apps/habits/e2e/friends.mjs`
+- **Relations:** none
+
+## REQ-HABITS-035 — The invite of a private user says who can use the link
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1568
+- **Type:** functional
+- **Priority:** P2
+- **Statement:** The page shall tell a user with a private profile that the
+  invite link works only for present followers, before it copies the link.
+- **Rationale:** Sean does not want to stop the copy. The link works for
+  followers now, and for others when the profile is not private any more.
+- **Verification:** Test — `apps/habits/e2e/friends.mjs`
+- **Relations:** none

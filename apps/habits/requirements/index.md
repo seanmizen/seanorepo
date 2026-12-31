@@ -38,6 +38,8 @@
 | [`REQ-HABITS-031`](habits.md#req-habits-031--notifications-on-a-phone-with-a-number-on-the-icon) | Notifications on a phone, with a number on the icon | active | functional | P1 | sean |
 | [`REQ-HABITS-032`](habits.md#req-habits-032--the-page-asks-before-the-phone-asks-at-most-two-times) | The page asks before the phone asks, at most two times | active | constraint | P2 | sean |
 | [`REQ-HABITS-033`](habits.md#req-habits-033--a-user-can-remove-a-follower) | A user can remove a follower | active | functional | P1 | sean |
+| [`REQ-HABITS-034`](habits.md#req-habits-034--a-user-chooses-who-can-find-them) | A user chooses who can find them | active | constraint | P1 | sean |
+| [`REQ-HABITS-035`](habits.md#req-habits-035--the-invite-of-a-private-user-says-who-can-use-the-link) | The invite of a private user says who can use the link | active | functional | P2 | sean |
 
 ## Dependency graph
 

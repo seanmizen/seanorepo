@@ -1,6 +1,7 @@
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import {
   type Accounts,
+  FIND_BY,
   isEmail,
   isUsername,
   publicUser,
@@ -212,10 +213,27 @@ const buildApp = ({
   const notify = (userId: number, message: Message) =>
     push.notify(userId, message, accounts.unread(userId));
 
+  /**
+   * The user with this page, if the viewer can open it. A private profile
+   * gives the same answer as a username that nobody has (REQ-HABITS-034).
+   */
+  const NO_USER = { error: 'This profile isn’t available.' };
+  const pageOf = (viewerId: number, username: string) => {
+    const user = accounts.byUsername(username);
+    return user &&
+      (user.findBy !== 'private' ||
+        user.id === viewerId ||
+        accounts.isFollowing(viewerId, user.id))
+      ? user
+      : null;
+  };
+
   const me = (u: User) => ({
     email: u.email,
     username: u.username,
     name: u.name,
+    findBy: u.findBy,
+    findNote: accounts.findNote(u.id),
   });
 
   app.get('/api/habits/health', async () => ({ ok: true }));
@@ -228,8 +246,9 @@ const buildApp = ({
     '/api/habits/card/:username',
     async (request, reply) => {
       const user = accounts.byUsername(request.params.username);
-      if (!user)
-        return reply.code(404).send({ error: 'No user has that name.' });
+      // A private profile gives no name (REQ-HABITS-034).
+      if (!user || user.findBy === 'private')
+        return reply.code(404).send(NO_USER);
       return { name: publicUser(user).name };
     },
   );
@@ -786,9 +805,8 @@ const buildApp = ({
     { preHandler: hasUsername },
     async (request, reply) => {
       const viewer = request.user as User;
-      const user = accounts.byUsername(request.params.username);
-      if (!user)
-        return reply.code(404).send({ error: 'No user has that name.' });
+      const user = pageOf(viewer.id, request.params.username);
+      if (!user) return reply.code(404).send(NO_USER);
       const to = isDate(request.query.to) ? request.query.to : londonDate();
       const from = isDate(request.query.from)
         ? request.query.from
@@ -800,6 +818,7 @@ const buildApp = ({
       }
       return {
         user: publicUser(user),
+        isPrivate: user.findBy === 'private',
         ...accounts.counts(user.id),
         isYou: user.id === viewer.id,
         youFollow: accounts.isFollowing(viewer.id, user.id),
@@ -815,9 +834,8 @@ const buildApp = ({
     { preHandler: hasUsername },
     async (request, reply) => {
       const viewer = request.user as User;
-      const user = accounts.byUsername(request.params.username);
-      if (!user)
-        return reply.code(404).send({ error: 'No user has that name.' });
+      const user = pageOf(viewer.id, request.params.username);
+      if (!user) return reply.code(404).send(NO_USER);
       if (user.id === viewer.id) {
         return reply.code(400).send({ error: 'You cannot follow yourself.' });
       }
@@ -826,7 +844,8 @@ const buildApp = ({
         // The answer does not wait for the push service.
         void notify(user.id, {
           title: `${name} followed you`,
-          path: `/users/${username}`,
+          // The page of a private profile does not open for the user.
+          path: pageOf(user.id, username) ? `/users/${username}` : '/notifs',
         });
       }
       return { following: true };
@@ -838,9 +857,8 @@ const buildApp = ({
     { preHandler: hasUsername },
     async (request, reply) => {
       const viewer = request.user as User;
-      const user = accounts.byUsername(request.params.username);
-      if (!user)
-        return reply.code(404).send({ error: 'No user has that name.' });
+      const user = pageOf(viewer.id, request.params.username);
+      if (!user) return reply.code(404).send(NO_USER);
       accounts.unfollow(viewer.id, user.id);
       return { following: false };
     },
@@ -868,9 +886,8 @@ const buildApp = ({
     { preHandler: hasUsername },
     async (request, reply) => {
       const viewer = request.user as User;
-      const user = accounts.byUsername(request.params.username);
-      if (!user)
-        return reply.code(404).send({ error: 'No user has that name.' });
+      const user = pageOf(viewer.id, request.params.username);
+      if (!user) return reply.code(404).send(NO_USER);
       if (user.id === viewer.id) {
         return reply.code(400).send({ error: 'You cannot bother yourself.' });
       }
@@ -1048,7 +1065,8 @@ const buildApp = ({
    * bother on or off (REQ-HABITS-027). tracking: false stops tracking
    * from today, true starts it again. resumeOn: with tracking false, the
    * day that tracking starts again by itself, or null. One setting never
-   * changes another.
+   * changes another. findBy: who can find the user, and findNote: false
+   * closes the note about it (REQ-HABITS-034).
    */
   app.put<{
     Body: {
@@ -1057,14 +1075,23 @@ const buildApp = ({
       tracking?: unknown;
       resumeOn?: unknown;
       reviews?: unknown;
+      findBy?: unknown;
+      findNote?: unknown;
     };
   }>(
     '/api/habits/settings',
     { preHandler: signedIn },
     async (request, reply) => {
       const userId = (request.user as User).id;
-      const { sendEmails, botherEmails, tracking, resumeOn, reviews } =
-        request.body ?? {};
+      const {
+        sendEmails,
+        botherEmails,
+        tracking,
+        resumeOn,
+        reviews,
+        findBy,
+        findNote,
+      } = request.body ?? {};
       const reviewsOk =
         reviews === undefined ||
         (typeof reviews === 'object' &&
@@ -1077,6 +1104,12 @@ const buildApp = ({
           error:
             'reviews must be an object of week, month and year, each true or false.',
         });
+      }
+      const choice = FIND_BY.find((f) => f === findBy);
+      if (findBy !== undefined && !choice) {
+        return reply
+          .code(400)
+          .send({ error: `findBy must be one of ${FIND_BY.join(', ')}.` });
       }
       const today = londonDate();
       if (sendEmails !== undefined && typeof sendEmails !== 'boolean') {
@@ -1103,6 +1136,8 @@ const buildApp = ({
           .code(400)
           .send({ error: 'resumeOn must be a date after today, or null.' });
       }
+      if (choice) accounts.setFindBy(userId, choice);
+      if (findNote === false) accounts.closeFindNote(userId);
       if (typeof sendEmails === 'boolean')
         accounts.setSendEmails(userId, sendEmails);
       if (typeof botherEmails === 'boolean')

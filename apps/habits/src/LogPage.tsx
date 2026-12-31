@@ -10,6 +10,7 @@ import {
   shownStatus,
   todayKey,
 } from './day';
+import { FindNote } from './FindSetting';
 import { HabitRow } from './HabitRow';
 import { Chevron } from './habits';
 import { LockedNote } from './PrivatePage';
@@ -49,6 +50,7 @@ const saveText: Record<SaveState, string> = {
 };
 
 type Props = {
+  username: string;
   date: string;
   days: Record<string, Entries>;
   load: (from: string, to: string, dates: string[]) => void;
@@ -57,7 +59,14 @@ type Props = {
 };
 
 /** One day: each habit is a row that opens (REQ-HABITS-003). */
-export const LogPage = ({ date, days, load, update, saveState }: Props) => {
+export const LogPage = ({
+  username,
+  date,
+  days,
+  load,
+  update,
+  saveState,
+}: Props) => {
   const today = todayKey();
   const paused = useContext(PausedContext);
   const { habits, locked, damaged } = useHabits();
@@ -144,6 +153,7 @@ export const LogPage = ({ date, days, load, update, saveState }: Props) => {
         })}
       </div>
 
+      <FindNote username={username} />
       <LockedNote />
       {rows.length === 0 && locked === 0 ? (
         <>
