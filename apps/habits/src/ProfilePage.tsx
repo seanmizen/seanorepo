@@ -24,6 +24,7 @@ const botherText = (result: BotherResult, name: string) =>
     sent: `You bothered ${name}.`,
     green:
       "Nice try - can't bother them! they have completed yesterday's daily habits.",
+    rest: `Can't bother ${name}. Yesterday was a rest day.`,
     already: `You already bothered ${name} today.`,
     paused: `Can't bother ${name}. They paused their habits.`,
     'no-habits': `Can't bother ${name}. They had no habits you could see yesterday.`,

@@ -849,6 +849,7 @@ const buildApp = ({
       if (!store.hasShared(user.id, date)) return { result: 'no-habits' };
       const [shared] = store.sharedDays(user.id, date, date);
       if (shared?.day.status === 'full') return { result: 'green' };
+      if (shared?.day.status === 'rest') return { result: 'rest' };
       if (!accounts.bother(user.id, viewer.id, date)) {
         return { result: 'already' };
       }

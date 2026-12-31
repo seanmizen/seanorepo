@@ -269,6 +269,7 @@ export const setFollow = (username: string, on: boolean) =>
 export type BotherResult =
   | 'sent'
   | 'green'
+  | 'rest'
   | 'already'
   | 'paused'
   | 'no-habits'

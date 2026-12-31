@@ -247,7 +247,7 @@ All routes start with `/api/habits`. "Session": the cookie from sign-in.
 | `GET /users` | username | `{ following, followers }`, each `{ username, name, mutual }`. Never a person with no connection to the user. |
 | `GET /users/:username?from=&to=` | username | The page of a user: counts, follow state, shared days. |
 | `PUT`, `DELETE /users/:username/follow` | username | Follow, stop. |
-| `POST /users/:username/bother` | username | Bothers a friend about yesterday. `{ result }`: `sent`, `green`, `already`, `paused`, `no-habits` or `not-friends` (REQ-HABITS-027). |
+| `POST /users/:username/bother` | username | Bothers a friend about yesterday. `{ result }`: `sent`, `green`, `rest`, `already`, `paused`, `no-habits` or `not-friends` (REQ-HABITS-027). |
 | `GET /feed?to=` | username | The shared days of each followed user, for 14 days. |
 | `GET /notifications` | session | The notif tray. |
 | `POST /notifications/read` | session | Marks all as read. |

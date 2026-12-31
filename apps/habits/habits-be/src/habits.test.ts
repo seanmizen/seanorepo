@@ -633,6 +633,14 @@ describe('bother (REQ-HABITS-027)', () => {
     expect(await press()).toBe('sent');
   });
 
+  test('a rest day gets no bother', async () => {
+    const { press, tray, mailer, call, bob } = await friends();
+    await call(bob, 'PUT', `/log/${yesterday}/gym`, { rest: true, values: {} });
+    expect(await press()).toBe('rest');
+    expect(await tray()).toHaveLength(0);
+    expect(mailer.outbox).toHaveLength(0);
+  });
+
   test('the email setting is separate, and off keeps the item', async () => {
     const { press, tray, mailer, call, bob } = await friends();
     const off = await call(bob, 'PUT', '/settings', { botherEmails: false });

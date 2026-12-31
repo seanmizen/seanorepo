@@ -429,8 +429,8 @@ read and change only their own log, and followers see only a part of it.
 - **Type:** functional
 - **Priority:** P2
 - **Statement:** When a user bothers a friend whose shared habits were not all
-  green yesterday, the habits backend shall give the friend one item in the
-  notif tray, and one email when the friend has that setting on.
+  green yesterday, and not a rest day, the habits backend shall give the friend
+  one item in the notif tray, and one email when the friend has that setting on.
 - **Rationale:** Sean wants friends to push each other. The button is always
   active, and a pop-up tells the user when the friend was green. Only two
   users who follow each other can bother each other, one time for each day,
