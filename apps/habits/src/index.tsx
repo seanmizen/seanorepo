@@ -7,9 +7,9 @@ import { inPause, type Pause, todayKey } from './day';
 import { EditPage } from './EditPage';
 import { FeedPage } from './FeedPage';
 import { EditHabitPage, NewHabitPage } from './HabitForm';
-import { InboxPage } from './InboxPage';
 import { forgetKeys } from './keyStore';
 import { LogPage } from './LogPage';
+import { NotifsPage } from './NotifsPage';
 import { PeoplePage } from './PeoplePage';
 import { PrivatePage } from './PrivatePage';
 import { ProfilePage } from './ProfilePage';
@@ -21,6 +21,7 @@ import {
   parseRoute,
   type Route,
   replace,
+  userPath,
   useUrl,
 } from './route';
 import { PickName, SignIn } from './SignIn';
@@ -62,9 +63,14 @@ const TABS = [
     icon: 'M16 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M9 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM22 19v-1a4 4 0 0 0-3-3.9M16 4.1a3 3 0 0 1 0 5.8',
   },
   {
-    view: 'inbox',
-    href: '/inbox',
-    label: 'Inbox',
+    view: 'profile',
+    label: 'Profile',
+    icon: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21v-1a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v1',
+  },
+  {
+    view: 'notifs',
+    href: '/notifs',
+    label: 'Notif tray',
     icon: 'M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0',
   },
 ] as const;
@@ -78,7 +84,7 @@ const TITLES: Record<Route['view'], string> = {
   private: 'Private habits',
   calendar: 'Calendar',
   feed: 'Feed',
-  inbox: 'Inbox',
+  notifs: 'Notif tray',
   people: 'People',
   user: 'People',
   missing: 'Not found',
@@ -97,7 +103,7 @@ const MissingPage = () => (
   </main>
 );
 
-/** The four tabs of a signed-in user with a username. */
+/** The tabs of a signed-in user with a username. */
 const Main = ({
   me,
   unread,
@@ -157,8 +163,18 @@ const Main = ({
     if (isRoot) replace(rootDate ? logPath(rootDate) : '/log');
   }, [isRoot, rootDate]);
 
-  const title =
-    route.view === 'user' ? `@${route.username}` : TITLES[route.view];
+  // The address from before the name "Notif tray".
+  const isInbox = path === '/inbox';
+  useEffect(() => {
+    if (isInbox) replace('/notifs');
+  }, [isInbox]);
+
+  const isMe = route.view === 'user' && route.username === me.username;
+  const title = isMe
+    ? 'Profile'
+    : route.view === 'user'
+      ? `@${route.username}`
+      : TITLES[route.view];
   useEffect(() => {
     document.title = `${title} · Habits`;
   }, [title]);
@@ -199,6 +215,7 @@ const Main = ({
               <ProfilePage
                 key={route.username}
                 username={route.username}
+                isMe={isMe}
                 ask={route.add}
                 onSignedOut={onSignedOut}
                 onSettings={(s) => setPauses(s.pauses)}
@@ -209,8 +226,8 @@ const Main = ({
               />
             ) : route.view === 'feed' ? (
               <FeedPage username={me.username} />
-            ) : route.view === 'inbox' ? (
-              <InboxPage onRead={onRead} />
+            ) : route.view === 'notifs' ? (
+              <NotifsPage onRead={onRead} />
             ) : route.view === 'missing' ? (
               <MissingPage />
             ) : loaded === null ? null : route.view === 'private' ? (
@@ -244,6 +261,7 @@ const Main = ({
               {TABS.map((t) => {
                 const on =
                   route.view === t.view ||
+                  (t.view === 'profile' && isMe) ||
                   (t.view === 'log' &&
                     ['edit', 'habit', 'add', 'new', 'private'].includes(
                       route.view,
@@ -253,11 +271,11 @@ const Main = ({
                     key={t.view}
                     className={on ? 'tab on' : 'tab'}
                     aria-current={on ? 'page' : undefined}
-                    href={t.href}
+                    href={t.view === 'profile' ? userPath(me.username) : t.href}
                   >
                     <Icon d={t.icon} />
                     {t.label}
-                    {t.view === 'inbox' && unread > 0 && (
+                    {t.view === 'notifs' && unread > 0 && (
                       <output className="badge" aria-label={`${unread} new`}>
                         {unread > 9 ? '9+' : unread}
                       </output>

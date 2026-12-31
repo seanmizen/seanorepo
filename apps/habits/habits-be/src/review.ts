@@ -175,7 +175,7 @@ const reviewEmail = (
     '',
     `Your calendar: ${siteUrl}/calendar/${to.slice(0, 7)}`,
     '',
-    'You get this email because the review is on in your settings (Feed → My page).',
+    'You get this email because the review is on in your settings (Profile → Settings).',
   ];
   return { subject: title(period, from, to), text: lines.join('\n') };
 };

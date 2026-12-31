@@ -24,16 +24,20 @@ The page has four tabs:
 - **Feed**: you first, then the people that you follow, each with the last
   7 days (today is the big square) and the latest shared day
   (REQ-HABITS-008).
-- **Inbox**: the noon reminders, with "Go to →" and "Dismiss", and "Dismiss
+- **Profile**: your own page, with the settings.
+- **Notif tray**: the noon reminders, with "Go to →" and "Dismiss", and "Dismiss
   all days". New followers, with Follow back (REQ-HABITS-009).
 
-Your own page (Feed → My page) has the settings (REQ-HABITS-011): "Send
-emails", and "Stop tracking my habits", which is also holiday mode. With
+Your own page (the tab Profile) has the settings (REQ-HABITS-011): "Send me
+reminder emails", and "Stop tracking my habits", which is also holiday mode. With
 tracking off, a date field turns tracking on again on that date. Neither
 setting changes the other. The review emails: week (off by default), month
 and year (on by default). The year review goes out on the Spotify Wrapped
 day, the Wednesday after US Thanksgiving, for the 12 months before
 (REQ-HABITS-012).
+
+The colours are light, dark or auto, and light is the default
+(REQ-HABITS-025). The browser keeps the choice, so each device has its own.
 
 Each view has a URL (REQ-HABITS-013). `src/route.tsx` reads it:
 
@@ -46,7 +50,7 @@ Each view has a URL (REQ-HABITS-013). `src/route.tsx` reads it:
 | `/log/new` | The form for a new habit. The name from the search is in the history state, not in the URL (REQ-HABITS-023). |
 | `/private` | Set up, unlock and encrypt the private habits (REQ-HABITS-024). |
 | `/calendar`, `/calendar/YYYY-MM` | Calendar: this month, or that month. `?habits=gym,creatine` colours the days for only those habits: green when each one is done, yellow for some, purple for a rest day (REQ-HABITS-015). |
-| `/feed`, `/inbox` | Feed, Inbox. |
+| `/feed`, `/notifs` | Feed, Notif tray. The old address `/inbox` goes to `/notifs`. |
 | `/users` | People: who you follow, who follows you, and a search by username (REQ-HABITS-014). |
 | `/users/<username>` | The page of a user. |
 
@@ -195,7 +199,7 @@ those habits only (REQ-HABITS-008). No route gives the email of another user.
 The cron job `habits-reminder` (`apps/cron`) runs at 12:00 London time. It
 calls `POST /internal/remind` on habits-be, on the Docker network `edge`.
 habits-be finds each user with no entry for yesterday and an entry in the
-30 days before it, and tracking on. Each one gets an inbox item, and an
+30 days before it, and tracking on. Each one gets an item in the notif tray, and an
 email with a link to that day when "Send emails" is on.
 
 The user acknowledges a day (the table `acknowledged_days`) with a change to
@@ -239,10 +243,10 @@ All routes start with `/api/habits`. "Session": the cookie from sign-in.
 | `GET /users/:username?from=&to=` | username | The page of a user: counts, follow state, shared days. |
 | `PUT`, `DELETE /users/:username/follow` | username | Follow, stop. |
 | `GET /feed?to=` | username | The shared days of each followed user, for 14 days. |
-| `GET /notifications` | session | The inbox. |
+| `GET /notifications` | session | The notif tray. |
 | `POST /notifications/read` | session | Marks all as read. |
-| `POST /notifications/:id/dismiss` | session | Takes one item out of the inbox. For a reminder, acknowledges its day. |
-| `POST /notifications/dismiss-all` | session | Takes each reminder out of the inbox, and acknowledges their days. |
+| `POST /notifications/:id/dismiss` | session | Takes one item out of the notif tray. For a reminder, acknowledges its day. |
+| `POST /notifications/dismiss-all` | session | Takes each reminder out of the notif tray, and acknowledges their days. |
 | `GET /settings` | session | `{ sendEmails, reviews: { week, month, year }, tracking, resumeOn, pauses }`. |
 | `PUT /settings` | session | Any of `{ sendEmails, reviews, tracking, resumeOn }`. `tracking: false` starts a pause today. `resumeOn` is a later date, or null. |
 | `POST /internal/review` | the Docker network | `{ period, date }`. Emails the review of `period` (week, month, year) to each user with it on (REQ-HABITS-012). |
