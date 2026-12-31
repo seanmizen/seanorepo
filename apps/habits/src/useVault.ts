@@ -26,7 +26,7 @@ import {
   wrapKey,
 } from './crypto';
 import { keepOnly, savedKey, saveKey } from './keyStore';
-import { makePasskey, readPasskey } from './passkey';
+import { canUsePasskeys, makePasskey, readPasskey } from './passkey';
 
 /**
  * The vault of the user: the keys for the private habits (REQ-HABITS-023,
@@ -114,7 +114,7 @@ const withPasskey = async (vault: Vault): Promise<RawKey> => {
 const withCode = async (vault: Vault, text: string): Promise<RawKey> => {
   const secret = parseCode(text);
   if (!secret)
-    throw new Error('A recovery code has 8 groups of 4 letters and numbers.');
+    throw new Error('A recovery code is 8 groups of 4 letters and numbers.');
   for (const k of vault.keys.filter((x) => x.kind === 'recovery')) {
     try {
       return await unwrapKey(
@@ -128,7 +128,7 @@ const withCode = async (vault: Vault, text: string): Promise<RawKey> => {
       // Not this key.
     }
   }
-  throw new Error('That is not your recovery code. Nothing was changed.');
+  throw new Error('That’s not your recovery code.');
 };
 
 export const hasPasskey = (v: Vault) => passkeysOf(v).length > 0;
@@ -141,6 +141,10 @@ export const useLoadVault = (username: string) => {
   const [state, setState] = useState<VaultState | null>(null);
   const [failed, setFailed] = useState(false);
   const [backup, setBackup] = useState<Backup | null>(null);
+  /** The code that opened this vault here. Only the page has it. */
+  const [used, setUsed] = useState<{ vaultId: string; code: string } | null>(
+    null,
+  );
 
   const now = useRef<VaultState | null>(null);
   /** A slow old answer must not replace a newer state. */
@@ -233,15 +237,25 @@ export const useLoadVault = (username: string) => {
       return { code, finish: () => create({ id, keys: [key] }, raw) };
     },
     unlockWithPasskey: async () => open(need(), await withPasskey(need())),
-    unlockWithCode: async (code: string) =>
-      open(need(), await withCode(need(), code)),
-    /** Needs the code: the key on this device cannot be read again. */
-    addPasskey: async (code: string, nextTap: () => Promise<void>) => {
+    unlockWithCode: async (code: string) => {
       const v = need();
-      const raw = await withCode(v, code);
+      const next = await open(v, await withCode(v, code));
+      if (canUsePasskeys()) setUsed({ vaultId: v.id, code });
+      return next;
+    },
+    /** The user just typed the code here, so a passkey can take its place. */
+    canAddPasskey: used !== null && used.vaultId === vault?.id,
+    dropPasskeyOffer: () => setUsed(null),
+    /** Needs the code: the key on this device cannot be read again. */
+    addPasskey: async (nextTap: () => Promise<void>) => {
+      const v = need();
+      if (used?.vaultId !== v.id)
+        throw new Error('Unlock with the code first.');
+      const raw = await withCode(v, used.code);
       const existing = passkeysOf(v).map((k) => k.credential);
       const { key } = await passkeyKey(raw, v.id, username, existing, nextTap);
       await addVaultKey(v.id, key);
+      setUsed(null);
       await refresh();
     },
     /** The old code works until finish(). */

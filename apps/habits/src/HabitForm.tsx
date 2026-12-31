@@ -378,7 +378,11 @@ const HabitForm = ({
     setBusy(true);
     try {
       if (needsKey && state.status !== 'open')
-        throw new Error('Set up or unlock private habits first.');
+        throw new Error(
+          state.status === 'none'
+            ? 'Create your key first.'
+            : 'Unlock your private habits first.',
+        );
       const open = state.status === 'open' ? state : null;
       if (!(await flush()))
         throw new Error('A change in the log is not saved yet. Try again.');
@@ -574,9 +578,7 @@ const HabitForm = ({
         <div className="sub-row">
           <span>
             Private
-            <span className="muted small goal">
-              Encrypted. Only you can read it.
-            </span>
+            <span className="muted small goal">Only you can read it.</span>
           </span>
           <Switch on={isPrivate} label="Private" onChange={setPrivate} />
         </div>

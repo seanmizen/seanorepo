@@ -49,6 +49,7 @@ Each view has a URL (REQ-HABITS-013). `src/route.tsx` reads it:
 | `/log/add` | The public habits, with a search, and the removed habits. The search runs in the page and is in the history state (REQ-HABITS-023). |
 | `/log/new` | The form for a new habit. The name from the search is in the history state, not in the URL (REQ-HABITS-023). |
 | `/private` | Set up, unlock and encrypt the private habits (REQ-HABITS-024). |
+| `/private/code` | Get a new recovery code (REQ-HABITS-024). |
 | `/calendar`, `/calendar/YYYY-MM` | Calendar: this month, or that month. `?habits=gym,creatine` colours the days for only those habits: green when each one is done, yellow for some, purple for a rest day (REQ-HABITS-015). |
 | `/feed`, `/notifs` | Feed, Notif tray. The old address `/inbox` goes to `/notifs`. |
 | `/users` | People: who you follow, who follows you, and a search by username (REQ-HABITS-014). |
@@ -162,7 +163,8 @@ puts back an older version of the same row.
 
 **A user who loses the passkey, and has no recovery code, loses the private
 habits.** Nobody can restore them. The page says this after the setup with a
-passkey, and offers a recovery code then and on `/private`. A device can ask for one of them again
+passkey, and offers a recovery code then and on `/private`. The page gives the
+code to the share menu or the clipboard of the device, never to the server. A device can ask for one of them again
 before sign-out: Safari can delete the data of a site that nobody uses.
 
 A habit that was private before this version stays hidden and unencrypted,

@@ -35,6 +35,9 @@ describe('the URL of each view (REQ-HABITS-013)', () => {
     expect(at('/inbox')).toEqual({ view: 'notifs' });
     expect(at('/inbox/1')).toEqual({ view: 'missing' });
     expect(at('/users')).toEqual({ view: 'people' });
+    expect(at('/private')).toEqual({ view: 'private' });
+    expect(at('/private/code')).toEqual({ view: 'code' });
+    expect(at('/private/x')).toEqual({ view: 'missing' });
   });
 
   test('old email links and shared links continue to work', () => {

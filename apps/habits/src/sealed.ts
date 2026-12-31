@@ -8,6 +8,7 @@ import {
   type Spec,
 } from '../habits-be/src/habit';
 import {
+  ApiError,
   changeSealed,
   createSealed,
   getEntries,
@@ -164,9 +165,15 @@ export const makeOpen = async (open: OpenVault, old: Habit, h: HabitInput) => {
 };
 
 /** The question before a private habit goes to the followers. */
+/** An answer of the server says more than this text, so it stays. */
+export const notEncrypted = (name: string, e: unknown): Error =>
+  e instanceof ApiError && e.status === 409
+    ? e
+    : new Error(`${name} isn’t encrypted. Try again.`);
+
 export const confirmOpen = (name: string) =>
   window.confirm(
-    `Show ${name} to your followers? Its old entries show too, and are not encrypted any more.`,
+    `Show ${name} to your followers? They’ll see its old entries too.`,
   );
 
 /**

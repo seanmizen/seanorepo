@@ -7,6 +7,7 @@ import {
   confirmOpen,
   makeOpen,
   makePrivate,
+  notEncrypted,
   reorder,
   saveOrder,
 } from './sealed';
@@ -86,12 +87,14 @@ export const EditPage = () => {
       ).catch(() => undefined);
       setNote({
         text: on
-          ? `${h.name} is private and encrypted. Followers cannot see it.`
-          : `Followers can see ${h.name}.`,
+          ? `${h.name} is private. Only you can read it.`
+          : `Your followers can see ${h.name}.`,
       });
     } catch (e) {
       setNote({
-        text: `That did not finish. ${e instanceof Error ? e.message : 'Try again.'}`,
+        text: on
+          ? notEncrypted(h.name, e).message
+          : `That did not finish. ${e instanceof Error ? e.message : 'Try again.'}`,
       });
     }
     await refresh();

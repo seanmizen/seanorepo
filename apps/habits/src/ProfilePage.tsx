@@ -172,8 +172,7 @@ export const ProfilePage = ({
           <p className="muted small hint">
             {profile.isYou ? (
               <>
-                This is what your followers see. Your private habits are not
-                here, and do not change the colours.{' '}
+                This is what your followers see. Private habits aren’t included.{' '}
                 <Link className="text-link" href="/log/edit">
                   Choose what is private
                 </Link>

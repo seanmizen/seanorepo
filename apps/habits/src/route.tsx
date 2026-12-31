@@ -21,6 +21,8 @@ export type Route =
   | { view: 'new' }
   /** Set up or unlock the private habits (REQ-HABITS-023). */
   | { view: 'private' }
+  /** Get a new recovery code (REQ-HABITS-024). */
+  | { view: 'code' }
   /** month YYYY-MM. Null: this month. habits: the slugs of the chosen ones (REQ-HABITS-015). */
   | { view: 'calendar'; month: string | null; habits: string[] }
   | { view: 'feed' }
@@ -64,9 +66,11 @@ export const parseRoute = (path: string, search: string): Route => {
         ? { view: 'calendar', month: arg, habits }
         : { view: 'missing' };
     }
+    case 'private':
+      if (arg === 'code') return { view: 'code' };
+      return arg === undefined ? { view: head } : { view: 'missing' };
     case 'feed':
     case 'notifs':
-    case 'private':
       return arg === undefined ? { view: head } : { view: 'missing' };
     // The address from before the name "Notif tray".
     case 'inbox':

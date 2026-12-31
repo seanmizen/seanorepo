@@ -11,7 +11,7 @@ import { forgetKeys } from './keyStore';
 import { LogPage } from './LogPage';
 import { NotifsPage } from './NotifsPage';
 import { PeoplePage } from './PeoplePage';
-import { PrivatePage } from './PrivatePage';
+import { CodePage, PrivatePage } from './PrivatePage';
 import { ProfilePage } from './ProfilePage';
 import { PausedContext } from './paused';
 import {
@@ -25,6 +25,7 @@ import {
   useUrl,
 } from './route';
 import { PickName, SignIn } from './SignIn';
+import { Toast } from './toast';
 import { useDays } from './useDays';
 import { HabitsContext, useLoadHabits } from './useHabits';
 import { useLoadVault, VaultContext } from './useVault';
@@ -82,6 +83,7 @@ const TITLES: Record<Route['view'], string> = {
   add: 'Add a habit',
   new: 'New habit',
   private: 'Private habits',
+  code: 'Recovery code',
   calendar: 'Calendar',
   feed: 'Feed',
   notifs: 'Notif tray',
@@ -134,6 +136,7 @@ const Main = ({
     [...(loaded?.order ?? [])].sort().join(),
     reloadAll,
   );
+  const item = loaded?.unreadable ? 'item' : 'entry';
   const unreadable = damaged.size + (loaded?.unreadable ?? 0);
   const [pauses, setPauses] = useState<Pause[]>([]);
   useEffect(() => {
@@ -206,9 +209,9 @@ const Main = ({
             {unreadable > 0 && (
               <div className="banner" role="alert">
                 {unreadable === 1
-                  ? '1 private item could not be read.'
-                  : `${unreadable} private items could not be read.`}{' '}
-                They are still saved, and nothing was changed.
+                  ? `1 private ${item} can’t be read.`
+                  : `${unreadable} private ${item === 'entry' ? 'entries' : 'items'} can’t be read.`}{' '}
+                Nothing was changed.
               </div>
             )}
             {route.view === 'user' ? (
@@ -232,6 +235,8 @@ const Main = ({
               <MissingPage />
             ) : loaded === null ? null : route.view === 'private' ? (
               <PrivatePage />
+            ) : route.view === 'code' ? (
+              <CodePage />
             ) : route.view === 'edit' ? (
               <EditPage />
             ) : route.view === 'habit' ? (
@@ -257,15 +262,15 @@ const Main = ({
                 load={load}
               />
             )}
+            <Toast />
             <nav className="tabs">
               {TABS.map((t) => {
                 const on =
                   route.view === t.view ||
-                  (t.view === 'profile' && isMe) ||
+                  (t.view === 'profile' &&
+                    (isMe || ['private', 'code'].includes(route.view))) ||
                   (t.view === 'log' &&
-                    ['edit', 'habit', 'add', 'new', 'private'].includes(
-                      route.view,
-                    ));
+                    ['edit', 'habit', 'add', 'new'].includes(route.view));
                 return (
                   <Link
                     key={t.view}

@@ -378,9 +378,13 @@ read and change only their own log, and followers see only a part of it.
 - **Priority:** P1
 - **Statement:** The page shall open the private habits on a new device with a
   passkey or with a recovery code, and save a recovery code only after the user
-  types a part of it.
+  says that they saved it.
 - **Rationale:** Sign-in is an emailed code, and the server knows it, so it
-  cannot make a key. The typed part makes sure that the user has the code.
+  cannot make a key. With no passkey, the code is the only key, so the
+  user also types a part of it. The page never sends the code: the share menu
+  of the phone does that, and an email from the server would show us the code.
+  A user who opens the habits with the code gets an offer to make a passkey on
+  that device, and `/private/code` replaces a lost code.
 - **Verification:** Test — `apps/habits/e2e/private.mjs`
 - **Relations:** none
 
