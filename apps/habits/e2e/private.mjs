@@ -393,7 +393,13 @@ try {
     'the day is green with both habits done',
     (await a.$$('.cal-cell .dot.full')).length === 1,
   );
-  await click(a, SECRET.changed);
+  check(
+    'the calendar has the private habit as one item, with no value',
+    /Private habit\s+Done/.test(await text(a)),
+    await text(a),
+  );
+  await shot(a, 'calendar');
+  await click(a, 'Private habit');
   await a.reload();
   await wait(a, 'SHOW ONLY');
   await sleep(300);
@@ -403,6 +409,27 @@ try {
       a.url().includes('habits=p-'),
     a.url(),
   );
+  // A screenshot of any page but the log has no private name.
+  for (const [path, ready] of [
+    ['/calendar', 'SHOW ONLY'],
+    ['/feed', 'Invite a friend'],
+    ['/users', 'FIND BY USERNAME'],
+    ['/users/ann', 'SETTINGS'],
+    ['/notifs', 'Notif tray'],
+    ['/private', 'encrypted'],
+  ]) {
+    await a.goto(`${SITE}${path}`);
+    await wait(a, ready);
+    await sleep(400);
+    const all = await a.evaluate(() => document.documentElement.outerHTML);
+    check(
+      `${path} has no private name`,
+      !all.includes(SECRET.changed) && !all.includes(SECRET.name),
+    );
+  }
+  await a.goto(`${SITE}/log`);
+  await wait(a, SECRET.changed);
+  check('the log still has the private name', true);
   // The search and the name from it stay in the browser.
   await a.goto(`${SITE}/log/add`);
   await wait(a, 'POPULAR');
@@ -942,7 +969,7 @@ try {
   await wait(h, 'Create a passkey');
   await shot(h, 'f2');
   await click(h, 'Create a passkey');
-  await wait(h, 'Minoxidil is private. Only you can read it.');
+  await wait(h, 'Your habit is private. Only you can read it.');
   await wait(h, 'gone for good');
   const saw = await hal();
   check(
@@ -1087,11 +1114,11 @@ try {
   });
   await openDialog();
   check(
-    'the dialog names each habit',
-    (await text(h)).includes('Minoxidil and Guitar won’t be private any more.'),
+    'the dialog gives the number of habits, and no name',
+    (await text(h)).includes('2 private habits won’t be private any more.'),
   );
   await click(h, 'Discard and show my habits');
-  await wait(h, 'Guitar is still private. Try again.');
+  await wait(h, 'One habit is still private. Try again.');
   await shot(h, 'd3');
   check(
     'an error in the middle keeps the passkey, the code and the other habit',

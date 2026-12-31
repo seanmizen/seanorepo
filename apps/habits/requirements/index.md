@@ -33,6 +33,7 @@
 | [`REQ-HABITS-026`](habits.md#req-habits-026--the-page-warns-a-user-who-has-only-a-passkey) | The page warns a user who has only a passkey | active | functional | P1 | sean |
 | [`REQ-HABITS-027`](habits.md#req-habits-027--a-user-can-bother-a-friend-about-yesterday) | A user can bother a friend about yesterday | active | functional | P2 | sean |
 | [`REQ-HABITS-028`](habits.md#req-habits-028--a-user-can-discard-the-passkey-and-the-recovery-code) | A user can discard the passkey and the recovery code | active | functional | P2 | sean |
+| [`REQ-HABITS-029`](habits.md#req-habits-029--the-name-of-a-private-habit-shows-only-on-the-log) | The name of a private habit shows only on the log | active | constraint | P1 | sean |
 
 ## Dependency graph
 

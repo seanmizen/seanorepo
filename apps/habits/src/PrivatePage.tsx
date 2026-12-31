@@ -357,11 +357,12 @@ export const NewVaultNote = () => {
   return <BackupOffer onSkip={vault.dropBackup} />;
 };
 
-const listOf = (habits: Habit[]) =>
-  new Intl.ListFormat('en-GB').format(habits.map((h) => h.name));
+// No text here has the name of a private habit (REQ-HABITS-029).
+const countOf = (n: number) =>
+  n === 1 ? '1 private habit' : `${n} private habits`;
 
 const notYet = (habits: Habit[]) =>
-  `${listOf(habits)} ${habits.length === 1 ? 'isn’t' : 'aren’t'} encrypted yet`;
+  `${countOf(habits.length)} ${habits.length === 1 ? 'isn’t' : 'aren’t'} encrypted yet`;
 
 /** The note on the log, the calendar and the edit page. */
 export const LockedNote = () => {
@@ -617,7 +618,7 @@ const DiscardKeys = ({ onDone }: { onDone: (d: Discarded) => void }) => {
         for (const h of sealed) {
           const slug = await makeOpen(state, h, inputOf(h, false)).catch(
             (e) => {
-              throw lockError(h.name, false, e);
+              throw lockError('One habit', false, e);
             },
           );
           shown.push(h);
@@ -630,7 +631,10 @@ const DiscardKeys = ({ onDone }: { onDone: (d: Discarded) => void }) => {
         // Each habit is one step, so the ones before an error are open.
         await refresh();
         setAsking(false);
-        if (shown.length > 0) toast(`Your followers can see ${listOf(shown)}.`);
+        if (shown.length > 0)
+          toast(
+            `Your followers can now see ${shown.length} more ${shown.length === 1 ? 'habit' : 'habits'}.`,
+          );
       }
     });
 
@@ -655,9 +659,9 @@ const DiscardKeys = ({ onDone }: { onDone: (d: Discarded) => void }) => {
             <h2 id="discard-title">Discard your {words}?</h2>
             {sealed.length > 0 && (
               <p>
-                {listOf(sealed)} won’t be private any more. Your followers will
-                see {sealed.length === 1 ? 'it' : 'them'}, including old
-                entries.
+                {countOf(sealed.length)} won’t be private any more. Your
+                followers will see {sealed.length === 1 ? 'it' : 'them'},
+                including old entries.
               </p>
             )}
             <p className="muted small">
@@ -719,13 +723,15 @@ export const PrivatePage = () => {
           done.push(h);
         }
       } catch (e) {
-        throw lockError(list[done.length].name, true, e);
+        throw lockError('One habit', true, e);
       } finally {
         // Each habit is one step, so the ones before an error are done.
         await refresh();
         if (done.length > 0)
           toast(
-            `${listOf(done)} ${done.length === 1 ? 'is' : 'are'} private. Only you can read ${done.length === 1 ? 'it' : 'them'}.`,
+            done.length === 1
+              ? 'Your habit is private. Only you can read it.'
+              : `Your ${done.length} habits are private. Only you can read them.`,
           );
       }
     });
@@ -791,7 +797,10 @@ export const PrivatePage = () => {
       <VaultGate onOpen={(v) => encrypt(v, stateText('lock'))} />
       {alert}
       {state.status === 'none' && plain.length > 0 && (
-        <p className="footnote center">This also encrypts {listOf(plain)}.</p>
+        <p className="footnote center">
+          This also encrypts your{' '}
+          {plain.length === 1 ? 'private habit' : countOf(plain.length)}.
+        </p>
       )}
       {state.status === 'open' && plain.length > 0 && (
         <>

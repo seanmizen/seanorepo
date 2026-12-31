@@ -1,5 +1,5 @@
 import { useContext, useEffect, useState } from 'react';
-import { habitState } from '../habits-be/src/habit';
+import { type HabitState, habitState } from '../habits-be/src/habit';
 import {
   dateKey,
   type Entries,
@@ -82,6 +82,11 @@ export const CalendarPage = ({
     isDamaged(damaged, k)
       ? 'unreadable'
       : shownStatus(all, days[k], k, paused(k), chosen);
+  // The private habits are one item here, with no name (REQ-HABITS-029).
+  const open = habits.filter((h) => !h.private);
+  const hidden = habits.filter((h) => h.private);
+  const hiddenOn = hidden.length > 0 && hidden.every((h) => chosen.includes(h));
+  const hiddenName = hidden.length === 1 ? 'Private habit' : 'Private habits';
   const atLatest = to >= today;
   const counted = keys.filter((k) => k <= today).map(status);
   const full = counted.filter((s) => s === 'full').length;
@@ -96,6 +101,20 @@ export const CalendarPage = ({
   const choose = (next: string[]) => replace(calendarPath(key, next));
   const selDay = days[sel];
   const sd = fromKey(sel);
+  const onDay = (h: (typeof habits)[number]) =>
+    h.removedOn === null || (sel < h.removedOn && selDay?.[h.slug]);
+  const hiddenStates = hidden.filter(onDay).map((h) => ({
+    state: habitState(h.spec, selDay?.[h.slug]),
+    damaged: damaged.has(`${sel}/${h.slug}`),
+  }));
+  const every = (s: HabitState) => hiddenStates.every((x) => x.state === s);
+  const hiddenState: HabitState = every('none')
+    ? 'none'
+    : every('done')
+      ? 'done'
+      : hiddenStates.every((x) => x.state === 'rest' || x.state === 'none')
+        ? 'rest'
+        : 'partial';
 
   return (
     <main className="page">
@@ -126,7 +145,7 @@ export const CalendarPage = ({
       {habits.length > 0 && (
         <fieldset className="chips choose">
           <legend className="section-label">SHOW ONLY</legend>
-          {habits.map((h) => {
+          {open.map((h) => {
             const on = chosen.includes(h);
             return (
               <button
@@ -146,6 +165,22 @@ export const CalendarPage = ({
               </button>
             );
           })}
+          {hidden.length > 0 && (
+            <button
+              type="button"
+              aria-pressed={hiddenOn}
+              className={hiddenOn ? 'chip on' : 'chip'}
+              onClick={() =>
+                choose(
+                  habits
+                    .filter((x) => (x.private ? !hiddenOn : chosen.includes(x)))
+                    .map((x) => x.slug),
+                )
+              }
+            >
+              {hiddenName}
+            </button>
+          )}
           {chosen.length > 0 && (
             <button
               type="button"
@@ -232,28 +267,41 @@ export const CalendarPage = ({
         </span>
       </div>
       <div className="group">
-        {habits
-          .filter(
-            (h) =>
-              h.removedOn === null || (sel < h.removedOn && selDay?.[h.slug]),
-          )
-          .map((h) => (
-            <div className="row static" key={h.slug}>
-              <HabitIcon
-                state={habitState(h.spec, selDay?.[h.slug])}
-                size={22}
-              />
-              <span className="grow name">{h.name}</span>
-              <span className="muted value">
-                {damaged.has(`${sel}/${h.slug}`)
-                  ? 'Could not be read'
-                  : entryText(h.spec, selDay?.[h.slug], {
-                      long: true,
-                      none: '–',
-                    })}
-              </span>
-            </div>
-          ))}
+        {open.filter(onDay).map((h) => (
+          <div className="row static" key={h.slug}>
+            <HabitIcon state={habitState(h.spec, selDay?.[h.slug])} size={22} />
+            <span className="grow name">{h.name}</span>
+            <span className="muted value">
+              {damaged.has(`${sel}/${h.slug}`)
+                ? 'Could not be read'
+                : entryText(h.spec, selDay?.[h.slug], {
+                    long: true,
+                    none: '–',
+                  })}
+            </span>
+          </div>
+        ))}
+        {hiddenStates.length > 0 && (
+          <div className="row static">
+            <HabitIcon state={hiddenState} size={22} />
+            <span className="grow name">
+              {hiddenStates.length === 1 ? 'Private habit' : 'Private habits'}
+            </span>
+            <span className="muted value">
+              {hiddenStates.some((x) => x.damaged)
+                ? 'Could not be read'
+                : hiddenState === 'none'
+                  ? '–'
+                  : hiddenState === 'rest'
+                    ? 'Rest day'
+                    : hiddenStates.length === 1
+                      ? hiddenState === 'done'
+                        ? 'Done'
+                        : 'Partly done'
+                      : `${hiddenStates.filter((x) => x.state === 'done').length} of ${hiddenStates.length} done`}
+            </span>
+          </div>
+        )}
       </div>
       <Link className="link" href={logPath(sel)}>
         Edit this day
