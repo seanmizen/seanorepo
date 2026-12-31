@@ -420,3 +420,22 @@ read and change only their own log, and followers see only a part of it.
   Android, so the user must know the risk just after the setup.
 - **Verification:** Test — `apps/habits/e2e/private.mjs`
 - **Relations:** none
+
+## REQ-HABITS-027 — A user can bother a friend about yesterday
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1551
+- **Type:** functional
+- **Priority:** P2
+- **Statement:** When a user bothers a friend whose shared habits were not all
+  green yesterday, and not a rest day, the habits backend shall give the friend
+  one item in the notif tray, and one email when the friend has that setting on.
+- **Rationale:** Sean wants friends to push each other. The button is always
+  active, and a pop-up tells the user when the friend was green. Only two
+  users who follow each other can bother each other, one time for each day,
+  so a stranger cannot send emails. The answer uses only what followers can
+  see (REQ-HABITS-008). A user who stopped tracking gets no bother. The email
+  setting is separate from the reminder emails.
+- **Verification:** Test — `apps/habits/habits-be/src/habits.test.ts`
+- **Relations:** none

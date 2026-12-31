@@ -6,6 +6,7 @@ import {
   type Entry,
   entryParts,
   habitState,
+  isActive,
   isEmptyEntry,
   type Role,
   type Rule,
@@ -740,6 +741,10 @@ const createStore = (
         acknowledge(userId, date);
       },
     ),
+
+    /** True when followers can see a habit of the user that counts on `date`. */
+    hasShared: (userId: number, date: string) =>
+      habits(userId).some((h) => !h.private && isActive(h, date)),
 
     /**
      * What followers see (REQ-HABITS-008). The private habits go out before

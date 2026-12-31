@@ -78,7 +78,7 @@ export type Feed = {
 
 export type Notification = {
   id: number;
-  kind: 'reminder' | 'follow';
+  kind: 'reminder' | 'follow' | 'bother';
   actor: (PublicUser & { followedBack: boolean }) | null;
   date: string | null;
   createdAt: number;
@@ -265,6 +265,24 @@ export const setFollow = (username: string, on: boolean) =>
     { method: on ? 'PUT' : 'DELETE' },
   );
 
+/** What a bother did (REQ-HABITS-027). */
+export type BotherResult =
+  | 'sent'
+  | 'green'
+  | 'rest'
+  | 'already'
+  | 'paused'
+  | 'no-habits'
+  | 'not-friends';
+
+export const bother = async (username: string) =>
+  (
+    await call<{ result: BotherResult }>(
+      `/users/${encodeURIComponent(username)}/bother`,
+      { method: 'POST' },
+    )
+  ).result;
+
 export const getFeed = (to: string) => call<Feed>(`/feed?to=${to}`);
 
 export const getNotifications = () =>
@@ -283,6 +301,7 @@ export type Reviews = { week: boolean; month: boolean; year: boolean };
 
 export type Settings = {
   sendEmails: boolean;
+  botherEmails: boolean;
   reviews: Reviews;
   tracking: boolean;
   resumeOn: string | null;
@@ -293,6 +312,7 @@ export const getSettings = () => call<Settings>('/settings');
 
 export const putSettings = (change: {
   sendEmails?: boolean;
+  botherEmails?: boolean;
   tracking?: boolean;
   resumeOn?: string | null;
   reviews?: Partial<Reviews>;

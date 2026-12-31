@@ -26,12 +26,14 @@ The page has four tabs:
   (REQ-HABITS-008).
 - **Profile**: your own page, with the settings.
 - **Notif tray**: the noon reminders, with "Go to →" and "Dismiss", and "Dismiss
-  all days". New followers, with Follow back (REQ-HABITS-009).
+  all days". New followers, with Follow back (REQ-HABITS-009). Bothers from
+  friends (REQ-HABITS-027).
 
 Your own page (the tab Profile) has the settings (REQ-HABITS-011): "Send me
-reminder emails", and "Stop tracking my habits", which is also holiday mode. With
-tracking off, a date field turns tracking on again on that date. Neither
-setting changes the other. The review emails: week (off by default), month
+reminder emails", "Email me when someone bothers me" (REQ-HABITS-027), and "Stop
+tracking my habits", which is also holiday mode. With
+tracking off, a date field turns tracking on again on that date. No
+setting changes another. The review emails: week (off by default), month
 and year (on by default). The year review goes out on the Spotify Wrapped
 day, the Wednesday after US Thanksgiving, for the 12 months before
 (REQ-HABITS-012).
@@ -58,7 +60,7 @@ Each view has a URL (REQ-HABITS-013). `src/route.tsx` reads it:
 Another path shows "Not found", with a link to today.
 
 `/users/<username>` is the page of a user: the colour of each day for 6
-weeks, the recent shared days, and Follow. `/users/<username>?add` also asks
+weeks, the recent shared days, Follow, and Bother (REQ-HABITS-027). `/users/<username>?add` also asks
 "Add X as a friend?" (REQ-HABITS-007). A follow goes one way. In a chat app
 this link has the card "Add X on Habits".
 
@@ -245,6 +247,7 @@ All routes start with `/api/habits`. "Session": the cookie from sign-in.
 | `GET /users` | username | `{ following, followers }`, each `{ username, name, mutual }`. Never a person with no connection to the user. |
 | `GET /users/:username?from=&to=` | username | The page of a user: counts, follow state, shared days. |
 | `PUT`, `DELETE /users/:username/follow` | username | Follow, stop. |
+| `POST /users/:username/bother` | username | Bothers a friend about yesterday. `{ result }`: `sent`, `green`, `rest`, `already`, `paused`, `no-habits` or `not-friends` (REQ-HABITS-027). |
 | `GET /feed?to=` | username | The shared days of each followed user, for 14 days. |
 | `GET /notifications` | session | The notif tray. |
 | `POST /notifications/read` | session | Marks all as read. |
