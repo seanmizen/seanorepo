@@ -22,7 +22,7 @@ check() { if eval "$2"; then echo "  ok   $1"; else echo "  FAIL $1"; fail=1; fi
 # The fake checkout. apps/a depends on apps/b, so b runs first although the
 # list has a first. seanscards and apps/c (no prod:docker) do not run.
 mkdir -p "$t/repo/scripts" "$t/bin"
-cp "$here/prod-docker-all.sh" "$here/log.sh" "$t/repo/scripts/"
+cp -r "$here/prod-docker-all.sh" "$here/log.sh" "$here/no-build" "$t/repo/scripts/"
 for w in a b c seanscards; do
     mkdir -p "$t/repo/apps/$w"
     if [ "$w" = c ]; then echo '{}'; else echo '{"scripts":{"prod:docker":"x"}}'; fi > "$t/repo/apps/$w/package.json"
@@ -42,11 +42,16 @@ if [ "\$1" = workspaces ]; then
         '{"location":"apps/seanscards","name":"seanscards","workspaceDependencies":[]}'
     exit 0
 fi
-echo "\$2" >> "$t/calls"
+build=
+# The app starts with no build: its docker is scripts/no-build/docker.
+case "\$(command -v docker)" in "$t"/repo/scripts/no-build/docker) build=:no-build ;; esac
+echo "\$2\$build" >> "$t/calls"
 i=1; while [ "\$i" -le 40 ]; do echo "build \$2 line \$i"; i=\$((i + 1)); done
-case " \$FAIL " in *" \$2 "*) exit 1 ;; esac
+case " \$FAIL " in *" \$2\$build "*) exit 1 ;; esac
 EOF
-chmod +x "$t/bin/yarn"
+# The real docker of the test: it prints its arguments.
+printf '#!/bin/sh\nprintf "[%%s]" "$@"\n' > "$t/bin/docker"
+chmod +x "$t/bin/yarn" "$t/bin/docker"
 
 # LOG_PREFIX=yes is the decision that log.sh makes under systemd.
 run() { : > "$t/calls"; LOG_PREFIX=yes FAIL="$1" PATH="$t/bin:$PATH" "$t/repo/scripts/prod-docker-all.sh" "${@:2}" > "$t/out" 2>&1; }
@@ -90,18 +95,24 @@ calls() { tr "\n" " " < "$t/calls"; }
 echo "prod-docker-all.sh --since"
 answer $'skip\tb\nbuild\ta\tapps/a/x changed\n' 0
 run "" --since 0123456789; rc=$?
-check "a skipped app does not run" '[ "$rc" = 0 ] && [ "$(calls)" = "a " ]'
+check "an app with no change starts with no build" '[ "$rc" = 0 ] && [ "$(calls)" = "b:no-build a " ]'
 check "select-apps.mjs gets the commit, and the directory and the name of each app" \
     '[ "$(cat "$t/asked")" = "$(printf "%s\n" "--since 0123456789" "apps/b b" "apps/a a")" ]'
-check "-p info names the skipped app, and the reason for the selected app" \
-    'journal 6 | grep -qx "\[prod-docker-all\] skipped, no change since 0123456: b" \
+check "-p info names the app that is not built, and the reason for the selected app" \
+    'journal 6 | grep -qx "\[prod-docker-all\] not built, no change since 0123456: b" \
      && journal 6 | grep -qx "\[prod-docker-all\] a selected: apps/a/x changed"'
 answer $'skip\tb\n' 0
 run "" --since 0123456789
-check "an app with no answer runs" '[ "$(calls)" = "a " ]'
+check "an app with no answer is built" '[ "$(calls)" = "b:no-build a " ]'
 answer $'skip\ta\nskip\tb\n' 0
 run "" --since 0123456789; rc=$?
-check "no changed app is a success" '[ "$rc" = 0 ] && [ -z "$(calls)" ]'
+check "no changed app is a success" '[ "$rc" = 0 ] && [ "$(calls)" = "b:no-build a:no-build " ]'
+run "b:no-build" --since 0123456789; rc=$?
+check "an app that cannot start with its image is built" \
+    '[ "$rc" = 0 ] && [ "$(calls)" = "b:no-build b a:no-build " ] && journal 6 | grep -qx "\[prod-docker-all\] b started"'
+run "b:no-build b" --since 0123456789; rc=$?
+check "when the build fails too, the exit is 1 and the other apps start" \
+    '[ "$rc" = 1 ] && [ "$(calls)" = "b:no-build b a:no-build " ] && grep -q "FAILED b" "$t/out"'
 answer $'skip\ta\nskip\tb\n' 1
 run "" --since 0123456789; rc=$?
 check "an error in the selection runs every app, with a warning" \
@@ -111,4 +122,9 @@ run "" --since 0123456789
 check "an empty answer runs every app" '[ "$(calls)" = "b a " ]'
 run "" --sinc x; rc=$?
 check "an unknown argument exits 2 and runs nothing" '[ "$rc" = 2 ] && [ -z "$(calls)" ]'
+
+echo "no-build/docker"
+got="$(PATH="$t/repo/scripts/no-build:$t/bin:$PATH" docker compose --profile prod up --build --detach "a b")"
+check "it replaces --build, and keeps each other argument" \
+    '[ "$got" = "[compose][--profile][prod][up][--no-build][--detach][a b]" ]'
 exit "$fail"

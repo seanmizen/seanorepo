@@ -309,8 +309,8 @@ does with the repository.
 - **Type:** functional
 - **Priority:** P1
 - **Statement:** When every app runs the code of the last deployed commit, the
-  deploy shall build and start only the apps with an input that changed since
-  that commit.
+  deploy shall build only the apps with an input that changed since that
+  commit.
 - **Rationale:** A deploy of every app took more than 28 minutes, and the one
   new app needed 42 seconds of that time. The Docker cache does not solve
   this: most images copy the root `package.json` and `yarn.lock` before the
@@ -336,8 +336,11 @@ does with the repository.
   It also does every app when it removed a container that never started
   (REQ-SERVER-017).
 
-  A skipped app gets no new base image and does not read a changed file in
-  `/etc/seanorepo`. A person runs `deploy.sh --force` for these.
+  An app with no change still runs its `prod:docker`, with `--no-build`
+  (`scripts/no-build/docker`). Docker makes its container again only when its
+  settings changed, for example a file in `/etc/seanorepo`. When that fails,
+  the deploy builds the app. Such an app gets no new base image, so a person
+  runs `deploy.sh --force` at intervals.
 - **Verification:**
   - Test — `utils/debbie/2026-09-17/payload/assert.sh` › "the deploy builds
     only the changed apps, or every app when it cannot be sure"

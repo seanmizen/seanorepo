@@ -17,8 +17,10 @@
 #
 # With `--since`, scripts/select-apps.mjs decides which apps changed
 # (REQ-DEPLOY-008). When it fails, or gives no answer for an app, the script
-# does the app. The log has the reason for each app that it does, and names
-# each app that it skips.
+# builds the app. The log has the reason for each app that it builds, and names
+# each app that it does not build. Such an app still runs its prod:docker, with
+# no build (scripts/no-build/docker), so it gets a changed secret file. When
+# that fails, for example with no image, the script builds the app.
 #
 # The build output of each workspace is at debug, and its last 30 lines are at
 # error when it fails (run_quiet, REQ-SERVER-019). Each app that started gets
@@ -67,11 +69,15 @@ for ws in $(cut -d' ' -f2 <<< "$order"); do
     if [ -n "$selection" ]; then
         answer="$(awk -F'\t' -v ws="$ws" '$2 == ws { print $1 "\t" $3 }' <<< "$selection")"
         if [ "$answer" = "skip"$'\t' ]; then
-            skipped="$skipped $ws"
-            continue
+            if PATH="$PWD/scripts/no-build:$PATH" run_quiet yarn workspace "$ws" run prod:docker; then
+                skipped="$skipped $ws"
+                continue
+            fi
+            log_warn "$ws did not start with the image that it has, so it is built"
+        else
+            reason="${answer#*$'\t'}"
+            log_info "$ws selected: ${reason:-select-apps.mjs gave no answer}"
         fi
-        reason="${answer#*$'\t'}"
-        log_info "$ws selected: ${reason:-select-apps.mjs gave no answer}"
     fi
     if run_quiet yarn workspace "$ws" run prod:docker; then
         log_info "$ws started"
@@ -80,7 +86,7 @@ for ws in $(cut -d' ' -f2 <<< "$order"); do
     fi
 done
 
-[ -z "$skipped" ] || log_info "skipped, no change since ${since:0:7}:$skipped"
+[ -z "$skipped" ] || log_info "not built, no change since ${since:0:7}:$skipped"
 for ws in $failed; do
     log_err "FAILED $ws"
 done

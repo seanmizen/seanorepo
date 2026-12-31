@@ -26,8 +26,9 @@ The flow:
    only if `apps/cloudflared/config.yml` changed.
 
 `scripts/select-apps.mjs` finds the inputs of each app in its compose file and
-dockerfiles. A new app needs no list. A skipped app does not read a changed
-secret file and gets no new base image: run `deploy.sh --force` for these.
+dockerfiles. A new app needs no list. Each other app starts with the image that
+it has, and gets a changed secret file. It gets no new base image: run
+`deploy.sh --force` for that.
 
 Before you ask Sean to release, run `yarn prod:docker` locally, then
 `scripts/test-deployment.sh`. If ports or hostnames changed,

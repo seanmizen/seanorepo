@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# docker: runs the real docker, with `--no-build` in place of `--build`.
+#
+# Where: only first in PATH, for one app, from scripts/prod-docker-all.sh.
+# When:  for each app that a deploy does not build (REQ-DEPLOY-008).
+# Why:   `docker compose up` makes a container again only when its settings
+#        changed, for example a file in /etc/seanorepo. So the app gets the new
+#        settings with the image that it has. Each app keeps one start command,
+#        its `prod:docker` script, and a new app needs no other one.
+set -euo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PATH="$(printf '%s' "$PATH" | tr ':' '\n' | grep -vxF "$here" | paste -sd: -)"
+export PATH
+
+args=()
+for arg in "$@"; do
+    [ "$arg" != --build ] || arg=--no-build
+    args+=("$arg")
+done
+exec docker "${args[@]}"
