@@ -282,3 +282,8 @@ yarn workspace habits test    # the backend tests
 | `HABITS_DEV_CODES` | `0` | `1`: `POST /auth/code` gives the code in the answer, and sends no email. Local only. Refused with `NODE_ENV=production`. |
 
 In prod, the `SMTP_*` values come from `/etc/seanorepo/habits.env`. The debbie README, "Server secrets", has the row.
+
+## The app icon
+
+`icon.svg` is the source of the three PNG files in `public/`. An iPhone keeps the
+icon from the day the user added the app to the home screen.
