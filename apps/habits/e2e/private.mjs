@@ -604,6 +604,20 @@ try {
   await click(a, 'Get a new code');
   await wait(a, 'We can’t recover it for you.');
   const code2 = await a.$eval('.recovery', (e) => e.textContent);
+  // The code works only after "I've saved it" (REQ-HABITS-038).
+  await a.evaluate(() =>
+    [...document.querySelectorAll('.tabs a')]
+      .find((t) => t.innerText.trim() === 'Feed')
+      .click(),
+  );
+  await sleep(300);
+  check(
+    'to leave with a new code asks first',
+    (await a.evaluate(() => document.body.innerText)).includes(
+      'This code doesn’t work yet',
+    ),
+  );
+  await click(a, 'Stay on this page');
   await click(a, 'I’ve saved it');
   await wait(
     a,

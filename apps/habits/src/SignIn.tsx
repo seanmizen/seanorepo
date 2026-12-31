@@ -5,6 +5,9 @@ import { PrivacyLink } from './PrivacyPage';
 const message = (e: unknown) =>
   e instanceof ApiError ? e.message : 'No connection. Try again.';
 
+/** The address that has a code. It stays when the user reads the privacy policy. */
+let waiting = '';
+
 /**
  * Sign in with an emailed code, and no password (REQ-HABITS-006). The
  * home-screen app on an iPhone does not share cookies with Safari, so the
@@ -18,9 +21,11 @@ export const SignIn = ({
   oldLink: boolean;
   onSignedIn: (me: Me) => void;
 }) => {
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(waiting);
   const [code, setCode] = useState('');
-  const [step, setStep] = useState<'email' | 'code'>('email');
+  const [step, setStep] = useState<'email' | 'code'>(
+    waiting ? 'code' : 'email',
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(
     oldLink
@@ -37,6 +42,7 @@ export const SignIn = ({
       const r = await askCode(email);
       setDevCode(r.devCode ?? '');
       setStep('code');
+      waiting = email;
     } catch (err) {
       setError(message(err));
     } finally {
@@ -50,6 +56,7 @@ export const SignIn = ({
     setError('');
     try {
       onSignedIn((await verifyCode(email, code)).user);
+      waiting = '';
     } catch (err) {
       setError(message(err));
       setBusy(false);
@@ -122,6 +129,7 @@ export const SignIn = ({
             className="link center-link"
             onClick={() => {
               setStep('email');
+              waiting = '';
               setCode('');
               setError('');
             }}

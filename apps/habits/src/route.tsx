@@ -108,10 +108,87 @@ const changed = () => window.dispatchEvent(new PopStateEvent('popstate'));
  * The name of a new habit and the search are there: the habit can become a
  * private one.
  */
-export const go = (path: string, state: unknown = null) => {
-  window.history.pushState(state, '', path);
-  window.scrollTo(0, 0);
-  changed();
+export const go = (path: string, state: unknown = null) =>
+  ask(() => {
+    // The extra step of block() goes away with the page.
+    if (hasStep()) window.history.replaceState(state, '', path);
+    else window.history.pushState(state, '', path);
+    held = '';
+    window.scrollTo(0, 0);
+    changed();
+  });
+
+/**
+ * Pages with unsaved changes (REQ-HABITS-038). A page cannot stop the Back
+ * button, so block() adds one step with the same address. Back then takes
+ * only that step, and the page stays and asks.
+ */
+type Blocker = { ask: (leave: () => void) => void; fallback: string };
+const blockers: Blocker[] = [];
+const hasStep = () =>
+  Boolean((window.history.state as { step?: true } | null)?.step);
+/** The page is on the extra step, at this address. */
+let held = '';
+
+const addStep = () => {
+  if (!hasStep()) {
+    const state = window.history.state as object | null;
+    window.history.pushState({ ...state, step: true }, '');
+  }
+  held = window.location.href;
+};
+
+const remove = (b: Blocker) => {
+  const i = blockers.indexOf(b);
+  if (i >= 0) blockers.splice(i, 1);
+};
+
+/** Asks each page that holds the user, the last one first, then leaves. */
+const ask = (leave: () => void) => {
+  const top = blockers.at(-1);
+  if (!top) return leave();
+  top.ask(() => {
+    remove(top);
+    ask(leave);
+  });
+};
+
+const onBack = () => {
+  const was = held;
+  held = hasStep() ? window.location.href : '';
+  if (held || was !== window.location.href) return;
+  // Back took the extra step. With no changes now, go on to the real one.
+  const top = blockers.at(-1);
+  if (!top) return window.history.back();
+  addStep();
+  const here = window.location.href;
+  ask(() => {
+    held = '';
+    window.history.go(-2);
+    // The app opened on this page, so there is no page before it.
+    setTimeout(() => {
+      if (window.location.href === here) go(top.fallback);
+    }, 300);
+  });
+};
+
+/** A reload, or a closed tab. The browser shows its own question. */
+const onUnload = (e: BeforeUnloadEvent) => {
+  if (blockers.length > 0) e.preventDefault();
+};
+
+if (typeof window !== 'undefined') {
+  held = hasStep() ? window.location.href : '';
+  window.addEventListener('popstate', onBack);
+  window.addEventListener('beforeunload', onUnload);
+}
+
+/** Holds the user on this page. The result stops the hold. */
+export const block = (question: Blocker['ask'], fallback: string) => {
+  const b = { ask: question, fallback };
+  blockers.push(b);
+  addStep();
+  return () => remove(b);
 };
 
 /** Changes the URL with no new step for the Back button. */

@@ -603,3 +603,19 @@ read and change only their own log, and followers see only a part of it.
 - **Verification:** Inspection — `apps/habits/src/Settings.tsx`,
   `apps/habits/src/FindSetting.tsx`, `apps/habits/src/AskNotifs.tsx`
 - **Relations:** none
+
+## REQ-HABITS-038 — A form never loses changes with no question
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1578
+- **Type:** functional
+- **Priority:** P1
+- **Statement:** When the user leaves a page that has unsaved changes, the page
+  shall ask before it drops them.
+- **Rationale:** The Save button was below the bottom of the screen, and Back
+  dropped the changes. The habit form keeps Save on the screen and asks. A new
+  recovery code asks too, because it works only after "I've saved it". The log,
+  the order of the habits and the settings save each change at once.
+- **Verification:** Test — `apps/habits/e2e/unsaved.mjs`
+- **Relations:** none
