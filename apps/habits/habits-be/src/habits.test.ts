@@ -566,6 +566,131 @@ describe('acknowledged, dismiss and settings (REQ-HABITS-010, REQ-HABITS-011)', 
   });
 });
 
+describe('bother (REQ-HABITS-027)', () => {
+  const yesterday = shiftDate(londonDate(), -1);
+
+  /** Ann and Bob follow each other. Bob has a gym habit from before yesterday. */
+  const friends = async () => {
+    const s = setup();
+    const ann = await s.signIn('a@example.com', 'ann');
+    const bob = await s.signIn('b@example.com', 'bob');
+    await s.call(ann, 'PUT', '/users/bob/follow');
+    await s.call(bob, 'PUT', '/users/ann/follow');
+    await s.add(bob, 'Gym');
+    s.db.run('UPDATE user_habits SET added_on = NULL');
+    s.mailer.outbox.length = 0;
+    const press = async () =>
+      (await s.call(ann, 'POST', '/users/bob/bother')).json.result;
+    const tray = async () =>
+      (await s.call(bob, 'GET', '/notifications')).json.notifications.filter(
+        (n: { kind: string }) => n.kind === 'bother',
+      );
+    return { ...s, ann, bob, press, tray };
+  };
+
+  test('gives one item and one email for each day', async () => {
+    const { press, tray, mailer, call, bob, db } = await friends();
+    expect(await press()).toBe('sent');
+    expect(await press()).toBe('already');
+    const items = await tray();
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({
+      date: yesterday,
+      read: false,
+      actor: { username: 'ann', name: 'ANN' },
+    });
+    expect(mailer.outbox).toHaveLength(1);
+    expect(mailer.outbox[0]).toMatchObject({
+      to: 'b@example.com',
+      subject: 'ANN bothered you on Habits',
+    });
+    expect(mailer.outbox[0].text).toContain(
+      `https://habits.test/log/${yesterday}`,
+    );
+    expect(mailer.outbox[0].text).not.toContain('a@example.com');
+    // A dismissed bother does not open the way for a second one.
+    await call(bob, 'POST', `/notifications/${items[0].id}/dismiss`);
+    expect(await tray()).toHaveLength(0);
+    expect(await press()).toBe('already');
+    // The next day it works again.
+    db.query("UPDATE notifications SET date = ? WHERE kind = 'bother'").run(
+      shiftDate(yesterday, -1),
+    );
+    expect(await press()).toBe('sent');
+  });
+
+  test('a green day gets no bother, and a yellow day gets one', async () => {
+    const { press, tray, mailer, call, bob } = await friends();
+    await call(bob, 'PUT', `/log/${yesterday}/gym`, session());
+    expect(await press()).toBe('green');
+    expect(await tray()).toHaveLength(0);
+    expect(mailer.outbox).toHaveLength(0);
+    // Gym is not done now.
+    await call(bob, 'PUT', `/log/${yesterday}/gym`, {
+      rest: false,
+      values: {},
+    });
+    expect(await press()).toBe('sent');
+  });
+
+  test('the email setting is separate, and off keeps the item', async () => {
+    const { press, tray, mailer, call, bob } = await friends();
+    const off = await call(bob, 'PUT', '/settings', { botherEmails: false });
+    expect(off.json).toMatchObject({ botherEmails: false, sendEmails: true });
+    expect(
+      (await call(bob, 'PUT', '/settings', { botherEmails: 'no' })).status,
+    ).toBe(400);
+    expect(await press()).toBe('sent');
+    expect(await tray()).toHaveLength(1);
+    expect(mailer.outbox).toHaveLength(0);
+    await call(bob, 'PUT', '/settings', { sendEmails: false });
+    const on = await call(bob, 'PUT', '/settings', { botherEmails: true });
+    expect(on.json).toMatchObject({ botherEmails: true, sendEmails: false });
+  });
+
+  test('a private habit has no effect (REQ-HABITS-008)', async () => {
+    const { press, tray, call, add, bob, hide, db } = await friends();
+    await add(bob, 'Flossing');
+    db.run('UPDATE user_habits SET added_on = NULL');
+    hide('flossing');
+    await call(bob, 'PUT', `/log/${yesterday}/gym`, session());
+    // The private habit is not done, and the friend does not learn that.
+    expect(await press()).toBe('green');
+    hide('gym');
+    expect(await press()).toBe('no-habits');
+    expect(await tray()).toHaveLength(0);
+  });
+
+  test('only friends, never on a pause, never yourself', async () => {
+    const { press, tray, call, ann, bob, app } = await friends();
+    await call(bob, 'PUT', '/settings', { tracking: false });
+    expect(await press()).toBe('paused');
+    await call(bob, 'PUT', '/settings', { tracking: true });
+    await call(bob, 'DELETE', '/users/ann/follow');
+    expect(await press()).toBe('not-friends');
+    await call(bob, 'PUT', '/users/ann/follow');
+    await call(ann, 'DELETE', '/users/bob/follow');
+    expect(await press()).toBe('not-friends');
+    expect(await tray()).toHaveLength(0);
+    expect((await call(ann, 'POST', '/users/ann/bother')).status).toBe(400);
+    expect((await call(ann, 'POST', '/users/nobody/bother')).status).toBe(404);
+    const out = await app.inject({
+      method: 'POST',
+      url: '/api/habits/users/bob/bother',
+    });
+    expect(out.statusCode).toBe(401);
+  });
+
+  test('an email that does not send still gives the item', async () => {
+    const { press, tray, mailer } = await friends();
+    mailer.send = async () => {
+      throw new Error('no SMTP');
+    };
+    expect(await press()).toBe('sent');
+    expect(await tray()).toHaveLength(1);
+  });
+});
+
 describe('reviews (REQ-HABITS-012)', () => {
   test('the period of each review', () => {
     expect(periodOf('week', '2026-12-28')).toEqual({

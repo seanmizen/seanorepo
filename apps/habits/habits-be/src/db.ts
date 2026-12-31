@@ -76,6 +76,11 @@ const openDatabase = (path: string): Database => {
       'ALTER TABLE users ADD COLUMN send_emails INTEGER NOT NULL DEFAULT 1',
     );
   }
+  if (!hasCol('users', 'bother_emails')) {
+    db.run(
+      'ALTER TABLE users ADD COLUMN bother_emails INTEGER NOT NULL DEFAULT 1',
+    );
+  }
   // Review emails (REQ-HABITS-012). Month and year are on by default.
   for (const [col, on] of [
     ['review_week', 0],
@@ -93,6 +98,10 @@ const openDatabase = (path: string): Database => {
   }
   db.run(
     "CREATE UNIQUE INDEX IF NOT EXISTS reminder_once ON notifications (user_id, date) WHERE kind = 'reminder'",
+  );
+  // One bother from each friend for each day (REQ-HABITS-027).
+  db.run(
+    "CREATE UNIQUE INDEX IF NOT EXISTS bother_once ON notifications (user_id, actor_id, date) WHERE kind = 'bother'",
   );
   migrate(db, path);
   return db;

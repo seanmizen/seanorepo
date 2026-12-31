@@ -1,7 +1,8 @@
 import nodemailer, { type Transporter } from 'nodemailer';
 
 /**
- * Email for habits-be: the sign-in code, the noon reminder and the reviews.
+ * Email for habits-be: the sign-in code, the noon reminder, the
+ * bothers and the reviews.
  * The SMTP values come from /etc/seanorepo/habits.env.
  */
 

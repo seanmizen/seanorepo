@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   ApiError,
+  type BotherResult,
+  bother,
   getProfile,
   type Profile,
   type Settings,
@@ -11,9 +13,22 @@ import { addDays, dateKey, fromKey, inPause, todayKey } from './day';
 import { Link, replace, userPath } from './route';
 import { SettingsGroup } from './Settings';
 import { Avatar, Chips, dayLabel, InviteButton } from './social';
+import { toast } from './toast';
 
 /** The weeks of day squares on the page. */
 const WEEKS = 6;
+
+/** The pop-up after a press on "Bother" (REQ-HABITS-027). */
+const botherText = (result: BotherResult, name: string) =>
+  ({
+    sent: `You bothered ${name}.`,
+    green:
+      "Nice try - can't bother them! they have completed yesterday's daily habits.",
+    already: `You already bothered ${name} today.`,
+    paused: `Can't bother ${name}. They paused their habits.`,
+    'no-habits': `Can't bother ${name}. They had no habits you could see yesterday.`,
+    'not-friends': `Can't bother ${name}. They don't follow you.`,
+  })[result];
 
 /**
  * The page /users/<username> (REQ-HABITS-007). With ?add, a user who does
@@ -80,6 +95,17 @@ export const ProfilePage = ({
     }
   };
 
+  const pressBother = async () => {
+    setBusy(true);
+    try {
+      toast(botherText(await bother(username), name));
+    } catch {
+      toast(`Could not bother ${name}. Try again.`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const status = new Map(profile?.days.map((d) => [d.date, d.day.status]));
   const cells = Array.from({ length: WEEKS * 7 }, (_, i) => addDays(from, i));
   const recent = [...(profile?.days ?? [])].reverse().slice(0, 7);
@@ -126,6 +152,16 @@ export const ProfilePage = ({
             : profile.followsYou
               ? 'Follow back'
               : `Add ${name}`}
+        </button>
+      )}
+      {profile?.youFollow && (
+        <button
+          type="button"
+          className="btn"
+          disabled={busy}
+          onClick={pressBother}
+        >
+          Bother
         </button>
       )}
       {profile?.isYou && <InviteButton username={username} />}

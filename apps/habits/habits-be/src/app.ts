@@ -819,6 +819,66 @@ const buildApp = ({
   );
 
   /**
+   * Bothers a friend about yesterday (REQ-HABITS-027): an item in the notif
+   * tray, and an email when the friend wants it. `result` tells the page what
+   * happened. It depends only on what followers can see (REQ-HABITS-008).
+   */
+  app.post<{ Params: { username: string } }>(
+    '/api/habits/users/:username/bother',
+    { preHandler: hasUsername },
+    async (request, reply) => {
+      const viewer = request.user as User;
+      const user = accounts.byUsername(request.params.username);
+      if (!user)
+        return reply.code(404).send({ error: 'No user has that name.' });
+      if (user.id === viewer.id) {
+        return reply.code(400).send({ error: 'You cannot bother yourself.' });
+      }
+      if (
+        !accounts.isFollowing(viewer.id, user.id) ||
+        !accounts.isFollowing(user.id, viewer.id)
+      ) {
+        return { result: 'not-friends' };
+      }
+      const today = londonDate();
+      const date = shiftDate(today, -1);
+      const paused = accounts
+        .pauses(user.id)
+        .some((p) => p.start <= today && (p.end === null || p.end > date));
+      if (paused) return { result: 'paused' };
+      if (!store.hasShared(user.id, date)) return { result: 'no-habits' };
+      const [shared] = store.sharedDays(user.id, date, date);
+      if (shared?.day.status === 'full') return { result: 'green' };
+      if (!accounts.bother(user.id, viewer.id, date)) {
+        return { result: 'already' };
+      }
+      if (accounts.settings(user.id, today).botherEmails) {
+        const { name } = publicUser(viewer);
+        try {
+          await mailer.send({
+            to: user.email,
+            subject: `${name} bothered you on Habits`,
+            text: [
+              `${name} saw that ${longDate(date)} wasn't all green.`,
+              '',
+              `Fill it in: ${siteUrl}/log/${date}`,
+              '',
+              `Turn these emails off: ${siteUrl}/users/${user.username}`,
+            ].join('\n'),
+          });
+        } catch (err) {
+          // The friend still has the item in the notif tray.
+          request.log.error(
+            { err },
+            `the bother email to user ${user.id} did not send`,
+          );
+        }
+      }
+      return { result: 'sent' };
+    },
+  );
+
+  /**
    * The days of the people that the user follows, for the last FEED_DAYS
    * days. Only the shared part of each day (REQ-HABITS-008).
    */
@@ -905,7 +965,8 @@ const buildApp = ({
   );
 
   /**
-   * sendEmails: the noon email on or off. tracking: false stops tracking
+   * sendEmails: the noon email on or off. botherEmails: the email of a
+   * bother on or off (REQ-HABITS-027). tracking: false stops tracking
    * from today, true starts it again. resumeOn: with tracking false, the
    * day that tracking starts again by itself, or null. One setting never
    * changes another.
@@ -913,6 +974,7 @@ const buildApp = ({
   app.put<{
     Body: {
       sendEmails?: unknown;
+      botherEmails?: unknown;
       tracking?: unknown;
       resumeOn?: unknown;
       reviews?: unknown;
@@ -922,7 +984,8 @@ const buildApp = ({
     { preHandler: signedIn },
     async (request, reply) => {
       const userId = (request.user as User).id;
-      const { sendEmails, tracking, resumeOn, reviews } = request.body ?? {};
+      const { sendEmails, botherEmails, tracking, resumeOn, reviews } =
+        request.body ?? {};
       const reviewsOk =
         reviews === undefined ||
         (typeof reviews === 'object' &&
@@ -942,6 +1005,11 @@ const buildApp = ({
           .code(400)
           .send({ error: 'sendEmails must be true or false.' });
       }
+      if (botherEmails !== undefined && typeof botherEmails !== 'boolean') {
+        return reply
+          .code(400)
+          .send({ error: 'botherEmails must be true or false.' });
+      }
       if (tracking !== undefined && typeof tracking !== 'boolean') {
         return reply
           .code(400)
@@ -958,6 +1026,8 @@ const buildApp = ({
       }
       if (typeof sendEmails === 'boolean')
         accounts.setSendEmails(userId, sendEmails);
+      if (typeof botherEmails === 'boolean')
+        accounts.setBotherEmails(userId, botherEmails);
       for (const [k, v] of Object.entries(
         (reviews ?? {}) as Record<string, boolean>,
       )) {

@@ -6,8 +6,8 @@ import { getTheme, saveTheme, THEMES } from './theme';
 
 /**
  * Send emails, and stop tracking (holiday mode), on the user's own page
- * (REQ-HABITS-011). The two settings are separate: a change to one never
- * changes the other.
+ * (REQ-HABITS-011, REQ-HABITS-027). The settings are separate: a change to
+ * one never changes another.
  */
 export const SettingsGroup = ({
   onChange,
@@ -52,6 +52,19 @@ export const SettingsGroup = ({
             on={s.sendEmails}
             label="Send me reminder emails"
             onChange={(v) => save({ sendEmails: v })}
+          />
+        </div>
+        <div className="row static setting">
+          <span className="grow">
+            Email me when someone bothers me
+            <span className="muted small sub">
+              Off: it still goes to your notif tray.
+            </span>
+          </span>
+          <Switch
+            on={s.botherEmails}
+            label="Email me when someone bothers me"
+            onChange={(v) => save({ botherEmails: v })}
           />
         </div>
         <div className="row static setting">

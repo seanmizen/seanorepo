@@ -31,6 +31,7 @@
 | [`REQ-HABITS-024`](habits.md#req-habits-024--a-passkey-or-a-recovery-code-opens-the-private-habits) | A passkey or a recovery code opens the private habits | active | functional | P1 | claude |
 | [`REQ-HABITS-025`](habits.md#req-habits-025--the-user-picks-light-dark-or-auto-colours) | The user picks light, dark or auto colours | active | functional | P3 | sean |
 | [`REQ-HABITS-026`](habits.md#req-habits-026--the-page-warns-a-user-who-has-only-a-passkey) | The page warns a user who has only a passkey | active | functional | P1 | sean |
+| [`REQ-HABITS-027`](habits.md#req-habits-027--a-user-can-bother-a-friend-about-yesterday) | A user can bother a friend about yesterday | active | functional | P2 | sean |
 
 ## Dependency graph
 

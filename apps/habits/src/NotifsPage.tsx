@@ -29,7 +29,7 @@ const longDate = (date: string) =>
     month: 'short',
   });
 
-/** The noon reminders and the new followers (REQ-HABITS-009). */
+/** The noon reminders, the bothers and the new followers (REQ-HABITS-009, REQ-HABITS-027). */
 export const NotifsPage = ({ onRead }: { onRead: () => void }) => {
   const [items, setItems] = useState<Notification[] | null>(null);
   const [error, setError] = useState(false);
@@ -56,7 +56,7 @@ export const NotifsPage = ({ onRead }: { onRead: () => void }) => {
     );
   };
 
-  /** Takes a reminder out of the tray. The day stays "not done". */
+  /** Takes a reminder or a bother out of the tray. The day stays "not done". */
   const drop = async (id: number) => {
     setItems((list) => (list ?? []).filter((n) => n.id !== id));
     await dismiss(id).catch(() => undefined);
@@ -79,6 +79,40 @@ export const NotifsPage = ({ onRead }: { onRead: () => void }) => {
         </span>
         <span className="grow feed-body">
           <b>Nothing logged for {longDate(n.date)}</b>
+          <span className="muted small">{when(n.createdAt)}</span>
+          <span className="actions">
+            <Link className="pill" href={logPath(n.date)}>
+              Go to →
+            </Link>
+            <button
+              type="button"
+              className="pill quiet"
+              onClick={() => drop(n.id)}
+            >
+              Dismiss
+            </button>
+          </span>
+        </span>
+      </div>
+    ) : n.kind === 'bother' && n.actor && n.date ? (
+      <div className="row-wrap feed-item" key={n.id}>
+        <Link
+          className="plain"
+          href={userPath(n.actor.username)}
+          aria-label={n.actor.name}
+        >
+          <Avatar user={n.actor} />
+        </Link>
+        <span className="grow feed-body">
+          <span>
+            <Link href={userPath(n.actor.username)}>
+              <b>{n.actor.name}</b>
+            </Link>{' '}
+            bothered you
+          </span>
+          <span className="small">
+            They saw that {longDate(n.date)} wasn't all green.
+          </span>
           <span className="muted small">{when(n.createdAt)}</span>
           <span className="actions">
             <Link className="pill" href={logPath(n.date)}>
@@ -141,7 +175,7 @@ export const NotifsPage = ({ onRead }: { onRead: () => void }) => {
       {error && <p className="error hint">Could not load the notif tray.</p>}
       {items && items.length === 0 && (
         <p className="muted hint">
-          Nothing here yet. Reminders and new followers show here.
+          Nothing here yet. Reminders, bothers and new followers show here.
         </p>
       )}
       {fresh.length > 0 && (

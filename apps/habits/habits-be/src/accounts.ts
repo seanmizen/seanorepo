@@ -51,10 +51,10 @@ type FollowRow = PublicUser & { since: number };
 
 type Notification = {
   id: number;
-  kind: 'reminder' | 'follow';
-  /** For a follow: who followed. */
+  kind: 'reminder' | 'follow' | 'bother';
+  /** For a follow or a bother: who did it. */
   actor: (PublicUser & { followedBack: boolean }) | null;
-  /** For a reminder: the day with no entry. */
+  /** For a reminder: the day with no entry. For a bother: the day that was not green. */
   date: string | null;
   createdAt: number;
   read: boolean;
@@ -255,7 +255,7 @@ const createAccounts = (db: Database) => {
         .query<
           {
             id: number;
-            kind: 'reminder' | 'follow';
+            kind: 'reminder' | 'follow' | 'bother';
             date: string | null;
             created_at: number;
             read_at: number | null;
@@ -276,7 +276,7 @@ const createAccounts = (db: Database) => {
           id: r.id,
           kind: r.kind,
           actor:
-            r.kind === 'follow'
+            r.kind !== 'reminder'
               ? { ...publicUser(r), followedBack: r.back === 1 }
               : null,
           date: r.date,
@@ -366,13 +366,14 @@ const createAccounts = (db: Database) => {
         .query<
           {
             send_emails: number;
+            bother_emails: number;
             review_week: number;
             review_month: number;
             review_year: number;
           },
           [number]
         >(
-          'SELECT send_emails, review_week, review_month, review_year FROM users WHERE id = ?',
+          'SELECT send_emails, bother_emails, review_week, review_month, review_year FROM users WHERE id = ?',
         )
         .get(userId);
       const active = db
@@ -383,6 +384,7 @@ const createAccounts = (db: Database) => {
         .get(userId, today, today);
       return {
         sendEmails: u?.send_emails !== 0,
+        botherEmails: u?.bother_emails !== 0,
         reviews: {
           week: u?.review_week === 1,
           month: u?.review_month !== 0,
@@ -417,6 +419,27 @@ const createAccounts = (db: Database) => {
         userId,
       );
     },
+
+    setBotherEmails: (userId: number, on: boolean) => {
+      db.query('UPDATE users SET bother_emails = ? WHERE id = ?').run(
+        on ? 1 : 0,
+        userId,
+      );
+    },
+
+    /** Puts a bother in the notif tray (REQ-HABITS-027). False when it is there for `date` already. */
+    bother: (
+      userId: number,
+      actorId: number,
+      date: string,
+      now = Date.now(),
+    ): boolean =>
+      db
+        .query(
+          `INSERT OR IGNORE INTO notifications (user_id, kind, actor_id, date, created_at)
+           VALUES (?, 'bother', ?, ?, ?)`,
+        )
+        .run(userId, actorId, date, now).changes > 0,
 
     /**
      * Stop tracking from `today`. `resumeOn`: the day tracking starts again
