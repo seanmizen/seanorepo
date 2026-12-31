@@ -288,14 +288,14 @@ const ROLE_TEXT: { role: Role; name: string; text: string }[] = [
   {
     role: 'needed',
     name: 'Needed',
-    text: 'A green day needs this one. A rest day is fine.',
+    text: 'To get a green day, do this or log a rest day.',
   },
   {
     role: 'either',
     name: 'One of a set',
     text: 'A green day needs one or more of the habits in the set.',
   },
-  { role: 'bonus', name: 'Bonus', text: 'Nice to do. Green does not need it.' },
+  { role: 'bonus', name: 'Bonus', text: 'You can get a green day without it.' },
 ];
 
 /**
@@ -380,7 +380,7 @@ const HabitForm = ({
       if (needsKey && state.status !== 'open')
         throw new Error(
           state.status === 'none'
-            ? 'Create your key first.'
+            ? 'Set up private habits first.'
             : 'Unlock your private habits first.',
         );
       const open = state.status === 'open' ? state : null;
@@ -472,7 +472,8 @@ const HabitForm = ({
         />
       </div>
       <p className="footnote">
-        This is how it looks in your log. Tap it. Nothing is saved here.
+        This is how it will look in your log. Try it out. Your taps here aren’t
+        saved.
       </p>
 
       <div className="section-label">DETAILS</div>
@@ -587,8 +588,8 @@ const HabitForm = ({
             <span>
               Let others use this habit
               <span className="muted small goal">
-                Puts its name and form on the public list, with your username.
-                Never your log.
+                Other people can add this habit. They’ll see your username, but
+                not your log.
               </span>
             </span>
             <Switch
