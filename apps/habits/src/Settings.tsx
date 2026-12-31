@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { NotifsSetting } from './AskNotifs';
 import { getSettings, putSettings, type Settings } from './api';
 import { addDays, todayKey } from './day';
 import { Switch } from './habits';
@@ -40,6 +41,7 @@ export const SettingsGroup = ({
     <>
       <div className="section-label">SETTINGS</div>
       <div className="group">
+        <NotifsSetting />
         <div className="row static setting">
           <span className="grow">
             Send me reminder emails

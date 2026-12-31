@@ -23,6 +23,7 @@ import { londonDate, shiftDate } from './dates';
 import { openDatabase } from './db';
 import type { Spec } from './habit';
 import { offMailer } from './mail';
+import { createPush } from './push';
 import { createStore } from './store';
 
 /** Encrypted habits on the server (REQ-HABITS-023). */
@@ -58,7 +59,8 @@ const start = async () => {
   const store = createStore(db, path, (text) => warnings.push(text));
   const accounts = createAccounts(db);
   const mailer = offMailer();
-  const app = buildApp({ store, accounts, mailer, logLevel: false });
+  const push = createPush(db, { siteUrl: 'https://habits.test' });
+  const app = buildApp({ store, accounts, mailer, push, logLevel: false });
   const signIn = async (email: string, username: string) => {
     const made = accounts.newCode(email) as { code: string };
     const user = accounts.useCode(email, made.code) as { id: number };

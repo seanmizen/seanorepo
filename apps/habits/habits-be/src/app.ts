@@ -18,6 +18,7 @@ import {
   type Role,
 } from './habit';
 import type { Mailer } from './mail';
+import { isSubscription, type Message, type Push } from './push';
 import {
   PERIODS,
   type Period,
@@ -33,6 +34,7 @@ type AppOptions = {
   store: Store;
   accounts: Accounts;
   mailer: Mailer;
+  push: Push;
   /** The start of each link in an email, with no / at the end. */
   siteUrl?: string;
   /** Local development only: POST /auth/code gives the code in the answer. */
@@ -167,6 +169,7 @@ const buildApp = ({
   store,
   accounts,
   mailer,
+  push,
   siteUrl = 'https://habits.seanmizen.com',
   devCodes = false,
   secureCookie = false,
@@ -201,6 +204,13 @@ const buildApp = ({
       return reply.code(409).send({ error: 'Pick a username first.' });
     }
   };
+
+  /**
+   * To each device of the user (REQ-HABITS-031). It says only what the notif
+   * tray says, and never a private habit. It does not throw.
+   */
+  const notify = (userId: number, message: Message) =>
+    push.notify(userId, message, accounts.unread(userId));
 
   const me = (u: User) => ({
     email: u.email,
@@ -811,7 +821,14 @@ const buildApp = ({
       if (user.id === viewer.id) {
         return reply.code(400).send({ error: 'You cannot follow yourself.' });
       }
-      accounts.follow(viewer.id, user.id);
+      if (accounts.follow(viewer.id, user.id)) {
+        const { name, username } = publicUser(viewer);
+        // The answer does not wait for the push service.
+        void notify(user.id, {
+          title: `${name} followed you`,
+          path: `/users/${username}`,
+        });
+      }
       return { following: true };
     },
   );
@@ -864,6 +881,11 @@ const buildApp = ({
       if (!accounts.bother(user.id, viewer.id, date)) {
         return { result: 'already' };
       }
+      void notify(user.id, {
+        title: `${publicUser(viewer).name} bothered you`,
+        body: `It’s about ${longDate(date)}. Tap to fill it in.`,
+        path: `/log/${date}`,
+      });
       if (accounts.settings(user.id, today).botherEmails) {
         const { name } = publicUser(viewer);
         try {
@@ -962,6 +984,39 @@ const buildApp = ({
       const dates = accounts.dismissReminders(userId);
       for (const d of dates) acknowledge(userId, d);
       return { dismissed: dates.length };
+    },
+  );
+
+  // --- Notifications (REQ-HABITS-031) ---
+
+  /** The key that a browser needs before it gives an address. */
+  app.get('/api/habits/push', { preHandler: signedIn }, async () => ({
+    key: push.publicKey,
+  }));
+
+  /** Turns notifications on for one device. The body is the PushSubscription. */
+  app.put('/api/habits/push', { preHandler: signedIn }, async (req, reply) => {
+    if (!isSubscription(req.body))
+      return reply
+        .code(400)
+        .send({ error: 'This browser gave an address that we cannot use.' });
+    push.add(
+      (req.user as User).id,
+      accounts.sessionId(readCookie(req) ?? ''),
+      req.body,
+    );
+    return { ok: true };
+  });
+
+  app.delete<{ Body: { endpoint?: unknown } }>(
+    '/api/habits/push',
+    { preHandler: signedIn },
+    async (request) => {
+      push.remove(
+        (request.user as User).id,
+        String(request.body?.endpoint ?? ''),
+      );
+      return { ok: true };
     },
   );
 
@@ -1080,6 +1135,11 @@ const buildApp = ({
       let failed = 0;
       for (const u of users) {
         accounts.addReminder(u.id, date);
+        await notify(u.id, {
+          title: `Nothing logged for ${longDate(date)}`,
+          body: 'Tap to fill it in.',
+          path: `/log/${date}`,
+        });
         if (!u.sendEmails) continue;
         try {
           await mailer.send({

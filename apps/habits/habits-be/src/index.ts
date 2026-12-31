@@ -3,6 +3,7 @@ import { buildApp } from './app';
 import { openDatabase } from './db';
 import { readEnv } from './env';
 import { offMailer, smtpMailer } from './mail';
+import { createPush } from './push';
 import { createStore } from './store';
 
 const env = readEnv();
@@ -15,6 +16,10 @@ const app = buildApp({
   store,
   accounts,
   mailer,
+  push: createPush(db, {
+    siteUrl: env.siteUrl,
+    warn: (text) => warn(text),
+  }),
   siteUrl: env.siteUrl,
   devCodes: env.devCodes,
   secureCookie: env.secureCookie,

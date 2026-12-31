@@ -21,8 +21,8 @@ export const PrivacyPage = ({ back }: { back: ReactNode }) => (
     <div className="policy">
       <p className="muted small">Last updated 31 December 2026</p>
       <p>
-        Sean Mizen runs Habits. We use your data to run the app, and to email
-        you sign-in codes and whatever is switched on in your settings. We don’t
+        Sean Mizen runs Habits. We use your data to run the app, and to send you
+        sign-in codes and whatever is switched on in your settings. We don’t
         sell it, show ads or use analytics.
       </p>
       <Part title="What we store">
@@ -31,6 +31,10 @@ export const PrivacyPage = ({ back }: { back: ReactNode }) => (
           <li>Your habits and what you log.</li>
           <li>Who you follow and who follows you.</li>
           <li>Your notif tray and your settings.</li>
+          <li>
+            If you turn on notifications, the address your browser gives us for
+            sending them.
+          </li>
         </ul>
       </Part>
       <Part title="Who can see it">
@@ -66,12 +70,17 @@ export const PrivacyPage = ({ back }: { back: ReactNode }) => (
           through Cloudflare. Our emails are sent with Gmail, so Google handles
           your email address and what the email says.
         </p>
+        <p>
+          Notifications go through the company behind your browser, such as
+          Apple, Google, Mozilla or Microsoft. We encrypt them, so that company
+          can’t read what they say.
+        </p>
       </Part>
       <Part title="On your device">
         <p>
           We use one cookie, which keeps you signed in. Your browser also saves
-          your light or dark setting and, while your private habits are
-          unlocked, what it needs to open them.
+          your light or dark setting, your answer about notifications and, while
+          your private habits are unlocked, what it needs to open them.
         </p>
       </Part>
       <Part title="How long we keep it">

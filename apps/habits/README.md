@@ -218,6 +218,28 @@ any habit of it, also back to nothing, or when they dismiss its reminder
 reminder. It does not change the colour: not done is the same as unset. A
 user with no habits gets no reminder.
 
+## Notifications
+
+A user can turn on notifications for one device (REQ-HABITS-031). The noon
+reminder, a new follower and a bother go to each such device, also when the
+emails are off. The message has the number of unread items, and the phone shows
+it on the app icon.
+
+- On an iPhone this works only in the app on the home screen, from iOS 16.4.
+- The message goes through the company of the browser. `src/push.ts` in
+  habits-be encrypts it, and sends only to the hosts in its list.
+- habits-be makes its VAPID key at the first start, and keeps it in the
+  database. There is no value to set. A new key ends each subscription, so
+  restore the database and not only the habits.
+- Sign-out, the switch, and an answer 404 or 410 of the push service delete the
+  address of the device.
+- `public/sw.js` shows the message. It keeps no files, so a release needs no
+  extra step.
+- A card asks at most two times, before the phone asks (REQ-HABITS-032).
+
+`yarn workspace habits test:notifs` runs this in Chrome with a false push
+service.
+
 ## API
 
 All routes start with `/api/habits`. "Session": the cookie from sign-in.
@@ -261,6 +283,9 @@ All routes start with `/api/habits`. "Session": the cookie from sign-in.
 | `GET /settings` | session | `{ sendEmails, reviews: { week, month, year }, tracking, resumeOn, pauses }`. |
 | `PUT /settings` | session | Any of `{ sendEmails, reviews, tracking, resumeOn }`. `tracking: false` starts a pause today. `resumeOn` is a later date, or null. |
 | `POST /internal/review` | the Docker network | `{ period, date }`. Emails the review of `period` (week, month, year) to each user with it on (REQ-HABITS-012). |
+| `GET /push` | session | The public key for a subscription (REQ-HABITS-031). |
+| `PUT /push` | session | A `PushSubscription`. Turns notifications on for this device. |
+| `DELETE /push` | session | `{ endpoint }`. Turns them off for this device. |
 | `POST /internal/remind` | the Docker network | `{ date }`. Reminds each user who missed the day. A request through the tunnel gets 404 (REQ-HABITS-005). |
 
 ## Run it

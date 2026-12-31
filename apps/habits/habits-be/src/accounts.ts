@@ -162,6 +162,9 @@ const createAccounts = (db: Database) => {
       return userQ.get(row.user_id);
     },
 
+    /** The name of a session in the database. */
+    sessionId: (token: string) => hash(token),
+
     endSession: (token: string) => {
       db.query('DELETE FROM sessions WHERE token_hash = ?').run(hash(token));
     },
@@ -178,7 +181,7 @@ const createAccounts = (db: Database) => {
       return true;
     },
 
-    /** Follows `followee`, and tells the followee once. False when it was a follow already. */
+    /** Follows `followee`. True when the followee gets an item in the notif tray: only the first time. */
     follow: (followerId: number, followeeId: number, now = Date.now()) => {
       const added = db
         .query(
@@ -186,12 +189,15 @@ const createAccounts = (db: Database) => {
         )
         .run(followerId, followeeId, now).changes;
       if (!added) return false;
-      db.query(
-        `INSERT INTO notifications (user_id, kind, actor_id, created_at)
-         SELECT ?, 'follow', ?, ? WHERE NOT EXISTS (
-           SELECT 1 FROM notifications WHERE user_id = ? AND kind = 'follow' AND actor_id = ?)`,
-      ).run(followeeId, followerId, now, followeeId, followerId);
-      return true;
+      return (
+        db
+          .query(
+            `INSERT INTO notifications (user_id, kind, actor_id, created_at)
+             SELECT ?, 'follow', ?, ? WHERE NOT EXISTS (
+               SELECT 1 FROM notifications WHERE user_id = ? AND kind = 'follow' AND actor_id = ?)`,
+          )
+          .run(followeeId, followerId, now, followeeId, followerId).changes > 0
+      );
     },
 
     unfollow: (followerId: number, followeeId: number) => {

@@ -103,6 +103,20 @@ const openDatabase = (path: string): Database => {
   db.run(
     "CREATE UNIQUE INDEX IF NOT EXISTS bother_once ON notifications (user_id, actor_id, date) WHERE kind = 'bother'",
   );
+  // Notifications (REQ-HABITS-031). A device goes with its session.
+  db.run(`CREATE TABLE IF NOT EXISTS push_key (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    public_key TEXT NOT NULL,
+    private_key TEXT NOT NULL
+  )`);
+  db.run(`CREATE TABLE IF NOT EXISTS push_subscriptions (
+    endpoint TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    session TEXT NOT NULL REFERENCES sessions(token_hash) ON DELETE CASCADE,
+    p256dh TEXT NOT NULL,
+    auth TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  )`);
   migrate(db, path);
   return db;
 };

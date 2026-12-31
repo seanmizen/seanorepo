@@ -322,3 +322,10 @@ export const putSettings = (change: {
   resumeOn?: string | null;
   reviews?: Partial<Reviews>;
 }) => call<Settings>('/settings', { method: 'PUT', body: change });
+
+/** Notifications on this device (REQ-HABITS-031). */
+export const getPushKey = () => call<{ key: string }>('/push');
+export const addDevice = (s: PushSubscriptionJSON) =>
+  call('/push', { method: 'PUT', body: s });
+export const removeDevice = (endpoint: string) =>
+  call('/push', { method: 'DELETE', body: { endpoint } });

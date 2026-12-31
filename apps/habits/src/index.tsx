@@ -15,6 +15,7 @@ import { PrivacyPage } from './PrivacyPage';
 import { CodePage, PrivatePage } from './PrivatePage';
 import { ProfilePage } from './ProfilePage';
 import { PausedContext } from './paused';
+import { forgetDevice, setBadge, syncDevice } from './push';
 import {
   go,
   Link,
@@ -351,8 +352,28 @@ const App = () => {
   // Signed out, also when the session ended by itself.
   const signedOut = me === null;
   useEffect(() => {
-    if (signedOut) forgetKeys();
+    if (signedOut) {
+      forgetKeys();
+      forgetDevice();
+    }
   }, [signedOut]);
+
+  // The notifications of this device (REQ-HABITS-031).
+  const username = me?.username;
+  useEffect(() => {
+    if (!username) return;
+    syncDevice();
+    const onMessage = (e: MessageEvent) => {
+      if (e.data?.habits === 'new') refresh();
+      if (e.data?.habits === 'open') go(String(e.data.path));
+    };
+    navigator.serviceWorker?.addEventListener('message', onMessage);
+    return () =>
+      navigator.serviceWorker?.removeEventListener('message', onMessage);
+  }, [username, refresh]);
+  useEffect(() => {
+    if (username) setBadge(unread);
+  }, [username, unread]);
 
   // Before the sign-in too, and when the server does not answer.
   if (isPolicy && (me === undefined ? failed : !me?.username))

@@ -5,6 +5,7 @@ import { isDate, londonDate, shiftDate } from './dates';
 import { openDatabase } from './db';
 import { type Entry, emptyEntry, type Spec } from './habit';
 import { offMailer } from './mail';
+import { createPush } from './push';
 import { periodOf, summarise } from './review';
 import { createStore, type UserHabit } from './store';
 
@@ -17,6 +18,7 @@ const setup = () => {
     store,
     accounts,
     mailer,
+    push: createPush(db, { siteUrl: 'https://habits.test' }),
     siteUrl: 'https://habits.test',
     logLevel: false,
   });
