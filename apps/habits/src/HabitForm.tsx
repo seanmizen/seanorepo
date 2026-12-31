@@ -11,7 +11,7 @@ import {
 import { changeHabit, createHabit, type Habit, type HabitInput } from './api';
 import { HabitRow } from './HabitRow';
 import { NumberInput, Segments, Switch } from './habits';
-import { VaultGate } from './PrivatePage';
+import { NewVaultNote, VaultGate } from './PrivatePage';
 import { go, Link, stateText } from './route';
 import {
   changePrivate,
@@ -599,6 +599,7 @@ const HabitForm = ({
       </div>
 
       {isPrivate && needsKey && <VaultGate />}
+      <NewVaultNote />
 
       {error && (
         <p className="error small hint" role="alert">

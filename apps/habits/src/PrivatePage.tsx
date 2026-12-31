@@ -1,10 +1,10 @@
-import { type FormEvent, type ReactNode, useState } from 'react';
+import { type FormEvent, useState } from 'react';
 import { deleteVault, type Habit } from './api';
 import { canUsePasskeys } from './passkey';
-import { Link } from './route';
+import { go, Link, stateText } from './route';
 import { makePrivate, saveOrder } from './sealed';
 import { useHabits } from './useHabits';
-import { hasPasskey, useVault } from './useVault';
+import { hasPasskey, hasRecovery, type OpenVault, useVault } from './useVault';
 
 /** Runs one step at a time, and shows its error. */
 const useStep = () => {
@@ -59,13 +59,11 @@ const CodeInput = ({
   button,
   disabled,
   onCode,
-  children,
 }: {
   label: string;
   button: string;
   disabled: boolean;
   onCode: (code: string) => void;
-  children?: ReactNode;
 }) => {
   const [code, setCode] = useState('');
   return (
@@ -87,7 +85,6 @@ const CodeInput = ({
           onChange={(e) => setCode(e.target.value)}
         />
       </div>
-      {children}
       <button
         type="submit"
         className="btn light"
@@ -104,9 +101,12 @@ type Prepared = { code: string; finish: () => Promise<unknown> };
 /** Shows a recovery code. The user must type a part of it to go on. */
 const SaveCode = ({
   prepared,
+  only = false,
   onDone,
 }: {
   prepared: Prepared;
+  /** There is no passkey. */
+  only?: boolean;
   onDone?: () => void;
 }) => {
   const { busy, run, alert } = useStep();
@@ -134,6 +134,14 @@ const SaveCode = ({
           {copied ? 'Copied' : 'Copy it'}
         </button>
       </p>
+      {only && (
+        <p className="hint">
+          <b>
+            This code is the only key. If you lose it, nobody can get your
+            private habits back.
+          </b>
+        </p>
+      )}
       {alert}
       <CodeInput
         label="Type the last 4 characters"
@@ -153,15 +161,74 @@ const SaveCode = ({
 };
 
 /**
- * Sets up or unlocks the private habits (REQ-HABITS-024). It shows nothing
- * when they are open. The form of a habit has it too.
+ * The user has only a passkey: says what can go wrong, and offers a recovery
+ * code (REQ-HABITS-026).
  */
-export const VaultGate = () => {
+const BackupOffer = ({
+  skip,
+  onSaved,
+}: {
+  skip: { label: string; onClick: () => void } | null;
+  onSaved: () => void;
+}) => {
+  const vault = useVault();
+  const { busy, run, alert } = useStep();
+  const [prepared, setPrepared] = useState<Prepared | null>(null);
+  if (prepared) return <SaveCode prepared={prepared} onDone={onSaved} />;
+  return (
+    <>
+      <div className="section-label">NO RECOVERY CODE</div>
+      <div className="group warning">
+        <b>If you lose your passkey, you lose your private habits for good.</b>
+        <p className="small">
+          {vault.backup && !vault.backup.synced
+            ? 'This passkey stays on this device. If you lose or reset the device, the passkey is gone. '
+            : 'Your phone can copy the passkey to your next phone, but usually not from iPhone to Android, or back. '}
+          We cannot get them back for you. A recovery code can.
+        </p>
+      </div>
+      {alert}
+      <button
+        type="button"
+        className="btn"
+        disabled={busy}
+        onClick={() => run(async () => setPrepared(await vault.prepareCode()))}
+      >
+        Save a recovery code
+      </button>
+      {skip && (
+        <button
+          type="button"
+          className="link center-link"
+          onClick={skip.onClick}
+        >
+          {skip.label}
+        </button>
+      )}
+    </>
+  );
+};
+
+/**
+ * Sets up or unlocks the private habits (REQ-HABITS-024). The form of a habit
+ * has it too. `onOpen` runs one time, after the user opened them here.
+ */
+export const VaultGate = ({
+  onOpen,
+}: {
+  onOpen?: (v: OpenVault) => Promise<unknown>;
+}) => {
   const vault = useVault();
   const { busy, run, alert, nextTap } = useStep();
   const [prepared, setPrepared] = useState<Prepared | null>(null);
   const { state } = vault;
   if (state.status === 'open') return null;
+  const canPasskey = canUsePasskeys();
+  const opened = (work: () => Promise<OpenVault>) =>
+    run(async () => {
+      const v = await work();
+      await onOpen?.(v);
+    });
   if (state.status === 'locked')
     return (
       <>
@@ -169,59 +236,89 @@ export const VaultGate = () => {
           Your private habits are locked on this device.
         </p>
         {alert}
-        {hasPasskey(state.vault) && canUsePasskeys() && (
+        {hasPasskey(state.vault) && canPasskey && (
           <button
             type="button"
             className="btn"
             disabled={busy}
-            onClick={() => run(vault.unlockWithPasskey)}
+            onClick={() => opened(vault.unlockWithPasskey)}
           >
             Unlock with your passkey
           </button>
         )}
-        <CodeInput
-          label="Recovery code"
-          button="Unlock with the code"
-          disabled={busy}
-          onCode={(code) => run(() => vault.unlockWithCode(code))}
-        />
+        {hasRecovery(state.vault) ? (
+          <CodeInput
+            label="Recovery code"
+            button="Unlock with the code"
+            disabled={busy}
+            onCode={(code) => opened(() => vault.unlockWithCode(code))}
+          />
+        ) : (
+          <p className="footnote">
+            Is the passkey not on this device? Open Private habits on a device
+            that shows them, and save a recovery code there. Then come back.
+          </p>
+        )}
       </>
     );
-  if (prepared) return <SaveCode prepared={prepared} />;
-  const start = (withPasskey: boolean) =>
-    run(async () => setPrepared(await vault.prepare(withPasskey, nextTap)));
+  if (prepared)
+    return (
+      <SaveCode
+        only
+        prepared={{
+          code: prepared.code,
+          finish: async () => {
+            await opened(() => prepared.finish() as Promise<OpenVault>);
+          },
+        }}
+      />
+    );
   return (
     <>
       <p className="muted hint">
         Private habits are encrypted on your phone before they are saved. The
         people who run the Habits app cannot read them in the database.
       </p>
-      <p className="hint">
-        <b>
-          If you lose your passkey and your recovery code, nobody can get your
-          private habits back.
-        </b>
-      </p>
       {alert}
-      {canUsePasskeys() && (
-        <button
-          type="button"
-          className="btn"
-          disabled={busy}
-          onClick={() => start(true)}
-        >
-          Set up with a passkey
-        </button>
+      {canPasskey && (
+        <>
+          <button
+            type="button"
+            className="btn"
+            disabled={busy}
+            onClick={() => opened(() => vault.setUpWithPasskey(nextTap))}
+          >
+            Lock them with a passkey
+          </button>
+          <p className="footnote">
+            Your phone keeps the passkey. You open it with your face, your
+            finger or the code of your phone.
+          </p>
+        </>
       )}
       <button
         type="button"
-        className="btn light"
+        className={canPasskey ? 'link center-link' : 'btn'}
         disabled={busy}
-        onClick={() => start(false)}
+        onClick={() =>
+          run(async () => setPrepared(await vault.setUpWithCode()))
+        }
       >
-        Use only a recovery code
+        {canPasskey ? 'Use a recovery code instead' : 'Use a recovery code'}
       </button>
     </>
+  );
+};
+
+/** In the form of a habit, just after the setup with a passkey. */
+export const NewVaultNote = () => {
+  const vault = useVault();
+  if (vault.state.status !== 'open' || !vault.backup) return null;
+  return (
+    <BackupOffer
+      skip={{ label: 'Not now', onClick: vault.dropBackup }}
+      onSaved={() => undefined}
+    />
   );
 };
 
@@ -271,21 +368,31 @@ export const PrivatePage = () => {
   const sealed = habits.filter((h) => h.sealed !== null);
   const plain = habits.filter((h) => h.private && h.sealed === null);
 
-  const encryptAll = () =>
+  /** Each private habit that is plain text, and the one of the lock (/log/edit). */
+  const encrypt = (v: OpenVault, asked: string) =>
     run(async () => {
-      if (state.status !== 'open') return;
+      const list = habits.filter(
+        (h) => h.sealed === null && (h.private || h.slug === asked),
+      );
+      if (list.length === 0) return;
       if (!(await flush()))
         throw new Error('A change is not saved yet. Try again soon.');
+      const done: string[] = [];
       try {
         let next = order;
-        for (const h of plain) {
-          const slug = await makePrivate(state, h, inputOf(h));
+        for (const h of list) {
+          const slug = await makePrivate(v, h, inputOf(h));
           next = next.map((x) => (x === h.slug ? slug : x));
-          await saveOrder(state, next).catch(() => undefined);
+          await saveOrder(v, next).catch(() => undefined);
+          done.push(h.name);
         }
       } finally {
         // Each habit is one step, so the ones before an error are done.
         await refresh();
+        if (done.length > 0)
+          setNote(
+            `${done.join(', ')} ${done.length === 1 ? 'is' : 'are'} private and encrypted. Followers cannot see ${done.length === 1 ? 'it' : 'them'}.`,
+          );
       }
     });
 
@@ -311,7 +418,13 @@ export const PrivatePage = () => {
       <header className="head">
         <h1>Private habits</h1>
       </header>
-      <VaultGate />
+      <VaultGate onOpen={(v) => encrypt(v, stateText('lock'))} />
+      {state.status === 'none' && plain.length > 0 && (
+        <p className="footnote">
+          This also encrypts the habits that are private now:{' '}
+          {plain.map((h) => h.name).join(', ')}.
+        </p>
+      )}
       {note && <output className="hint small">{note}</output>}
       {alert}
       {state.status === 'open' && !prepared && (
@@ -332,7 +445,7 @@ export const PrivatePage = () => {
                 type="button"
                 className="btn"
                 disabled={busy}
-                onClick={encryptAll}
+                onClick={() => encrypt(state, '')}
               >
                 {busy ? 'Encrypting…' : 'Encrypt them now'}
               </button>
@@ -342,22 +455,38 @@ export const PrivatePage = () => {
               </p>
             </>
           )}
+          {!hasRecovery(state.vault) && !busy && (
+            <BackupOffer
+              skip={
+                vault.backup && {
+                  label: 'Not now',
+                  onClick: () => {
+                    vault.dropBackup();
+                    go('/log/edit');
+                  },
+                }
+              }
+              onSaved={() => setNote('The recovery code is saved.')}
+            />
+          )}
           <Link className="link" href="/log/edit">
             Choose what is private
           </Link>
-          {hasPasskey(state.vault) && canUsePasskeys() && (
-            <button
-              type="button"
-              className="link"
-              disabled={busy}
-              onClick={() =>
-                run(async () => setPrepared(await vault.prepareCode()))
-              }
-            >
-              Make a new recovery code
-            </button>
-          )}
-          {canUsePasskeys() && (
+          {hasRecovery(state.vault) &&
+            hasPasskey(state.vault) &&
+            canUsePasskeys() && (
+              <button
+                type="button"
+                className="link"
+                disabled={busy}
+                onClick={() =>
+                  run(async () => setPrepared(await vault.prepareCode()))
+                }
+              >
+                Make a new recovery code
+              </button>
+            )}
+          {hasRecovery(state.vault) && canUsePasskeys() && (
             <>
               <div className="section-label">ADD A PASSKEY</div>
               <CodeInput
@@ -387,9 +516,11 @@ export const PrivatePage = () => {
       {state.status === 'locked' && (
         <>
           <p className="footnote">
-            No passkey and no code? Then nobody can open{' '}
-            {locked === 1 ? 'this habit' : 'these habits'}. You can only delete
-            them and start again.
+            {hasRecovery(state.vault)
+              ? 'No passkey and no code?'
+              : 'Is the passkey gone, and no device shows them?'}{' '}
+            Then nobody can open {locked === 1 ? 'this habit' : 'these habits'}.
+            You can only delete them and start again.
           </p>
           <button
             type="button"

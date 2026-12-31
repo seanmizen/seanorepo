@@ -121,8 +121,8 @@ server and the database have only ciphertext. The code is in `src/crypto.ts`
 - One random **data key** for each user encrypts the name, the form, the role
   and each entry, with AES-256-GCM. The slug and the date are in the
   authenticated data, so a row does not decrypt in a different place.
-- A **passkey** (its PRF secret) and a **recovery code** (160 random bits)
-  each encrypt the data key, through HKDF-SHA-256. The server keeps these
+- A **passkey** (its PRF secret) and a **recovery code** (160 random bits,
+  optional when there is a passkey) each encrypt the data key, through HKDF-SHA-256. The server keeps these
   copies, and cannot open them.
 - An unlocked device keeps the data key in IndexedDB until sign-out, as a key
   that no script can export.
@@ -160,8 +160,9 @@ server logs a warning, and tries again each minute and at each start.
 that code has the key. It also does not detect an admin who deletes a row, or
 puts back an older version of the same row.
 
-**A user who loses the passkey and the recovery code loses the private
-habits.** Nobody can restore them. A device can ask for one of them again
+**A user who loses the passkey, and has no recovery code, loses the private
+habits.** Nobody can restore them. The page says this after the setup with a
+passkey, and offers a recovery code then and on `/private`. A device can ask for one of them again
 before sign-out: Safari can delete the data of a site that nobody uses.
 
 A habit that was private before this version stays hidden and unencrypted,

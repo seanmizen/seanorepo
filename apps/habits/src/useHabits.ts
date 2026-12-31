@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
 } from 'react';
 import { getHabits, type Habit } from './api';
@@ -28,36 +29,45 @@ export const useLoadHabits = (vault: VaultState | null) => {
   const [failed, setFailed] = useState(false);
   const open = vault?.status === 'open' ? vault : null;
   const ready = vault !== null;
+  // A step that opens the vault calls the `refresh` from before it. That one
+  // must use the key too, and an old answer must not replace a newer one.
+  const now = useRef(open);
+  now.current = open;
+  const turn = useRef(0);
   const refresh = useCallback(async () => {
     if (!ready) return;
+    const mine = ++turn.current;
+    const { current } = now;
     try {
       const out: Loaded = { habits: [], order: [], locked: 0, unreadable: 0 };
       const got = await getHabits();
       out.order = await readOrder(
-        open,
+        current,
         got.order,
         got.habits.map((h) => h.slug),
       );
       for (const h of got.habits) {
         if (h.sealed === null) out.habits.push(h);
-        else if (!open) out.locked++;
+        else if (!current) out.locked++;
         else
-          await readHabit(open.key, h).then(
+          await readHabit(current.key, h).then(
             (x) => out.habits.push(x),
             () => out.unreadable++,
           );
       }
       const place = (h: Habit) => out.order.indexOf(h.slug);
       out.habits.sort((a, b) => place(a) - place(b));
+      if (turn.current !== mine) return;
       setLoaded(out);
       setFailed(false);
     } catch {
-      setFailed(true);
+      if (turn.current === mine) setFailed(true);
     }
-  }, [ready, open]);
+  }, [ready]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new key reads more habits.
   useEffect(() => {
     refresh();
-  }, [refresh]);
+  }, [refresh, open]);
   return { loaded, refresh, failed };
 };
 

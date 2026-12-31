@@ -177,6 +177,35 @@ const openHabit = async (s: Env, { key, body: { id: vaultId } }: Vault) => {
   return { slug, next, body };
 };
 
+describe('the keys of a new vault', () => {
+  test('a passkey alone is enough, and a code can come later', async () => {
+    const s = await start();
+    const { body } = await makeVault();
+    const [code] = body.keys;
+    const passkey = {
+      ...code,
+      id: 'c'.repeat(32),
+      kind: 'passkey',
+      credential: toBase64(randomBytes(16)),
+    };
+    const make = async (keys: object[]) =>
+      (await s.call(s.ann.cookie, 'POST', '/vault', { ...body, keys })).status;
+    expect(await make([])).toBe(400);
+    expect(await make([code, { ...code, id: 'd'.repeat(32) }])).toBe(400);
+    expect(await make([passkey])).toBe(200);
+    const kinds = async () =>
+      (await s.call(s.ann.cookie, 'GET', '/vault')).json.vault.keys.map(
+        (k: { kind: string }) => k.kind,
+      );
+    expect(await kinds()).toEqual(['passkey']);
+    await s.call(s.ann.cookie, 'POST', '/vault/keys', {
+      vault: body.id,
+      key: code,
+    });
+    expect((await kinds()).sort()).toEqual(['passkey', 'recovery']);
+  });
+});
+
 describe('a habit that becomes private', () => {
   test('its plain text leaves each file of the database', async () => {
     const s = await start();
