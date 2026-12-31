@@ -52,6 +52,31 @@ const ask = async (work: () => Promise<Credential | null>) => {
   return c;
 };
 
+/**
+ * Asks the browser to delete these passkeys (the WebAuthn Signal API). The
+ * password manager decides, and never says what it did. False: this browser
+ * cannot ask.
+ */
+export const forgetPasskeys = async (credentials: string[]) => {
+  const api = (canUsePasskeys() ? PublicKeyCredential : {}) as {
+    signalUnknownCredential?: (o: {
+      rpId: string;
+      credentialId: string;
+    }) => Promise<void>;
+  };
+  if (typeof api.signalUnknownCredential !== 'function') return false;
+  try {
+    for (const credentialId of credentials)
+      await api.signalUnknownCredential({
+        rpId: window.location.hostname,
+        credentialId,
+      });
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 /** The secret of one of these passkeys. The user picks which one. */
 export const readPasskey = async (
   keys: { credential: string; salt: string }[],

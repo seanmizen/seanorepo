@@ -393,7 +393,13 @@ try {
     'the day is green with both habits done',
     (await a.$$('.cal-cell .dot.full')).length === 1,
   );
-  await click(a, SECRET.changed);
+  check(
+    'the calendar has the private habit as one item, with no value',
+    /Private habit\s+Done/.test(await text(a)),
+    await text(a),
+  );
+  await shot(a, 'calendar');
+  await click(a, 'Private habit');
   await a.reload();
   await wait(a, 'SHOW ONLY');
   await sleep(300);
@@ -403,6 +409,27 @@ try {
       a.url().includes('habits=p-'),
     a.url(),
   );
+  // A screenshot of any page but the log has no private name.
+  for (const [path, ready] of [
+    ['/calendar', 'SHOW ONLY'],
+    ['/feed', 'Invite a friend'],
+    ['/users', 'FIND BY USERNAME'],
+    ['/users/ann', 'SETTINGS'],
+    ['/notifs', 'Notif tray'],
+    ['/private', 'encrypted'],
+  ]) {
+    await a.goto(`${SITE}${path}`);
+    await wait(a, ready);
+    await sleep(400);
+    const all = await a.evaluate(() => document.documentElement.outerHTML);
+    check(
+      `${path} has no private name`,
+      !all.includes(SECRET.changed) && !all.includes(SECRET.name),
+    );
+  }
+  await a.goto(`${SITE}/log`);
+  await wait(a, SECRET.changed);
+  check('the log still has the private name', true);
   // The search and the name from it stay in the browser.
   await a.goto(`${SITE}/log/add`);
   await wait(a, 'POPULAR');
@@ -942,7 +969,7 @@ try {
   await wait(h, 'Create a passkey');
   await shot(h, 'f2');
   await click(h, 'Create a passkey');
-  await wait(h, 'Minoxidil is private. Only you can read it.');
+  await wait(h, 'Your habit is private. Only you can read it.');
   await wait(h, 'gone for good');
   const saw = await hal();
   check(
@@ -1031,6 +1058,121 @@ try {
     'the late code opens a new phone',
     (await text(k)).includes('Your private habit is encrypted'),
   );
+  // Discard both: the habits open first, and no entry is lost.
+  await h.bringToFront();
+  const entriesOf = () =>
+    sql(
+      "SELECT e.date, e.data FROM entries e JOIN user_habits x ON x.id = e.habit_id JOIN users u ON u.id = x.user_id WHERE u.username = 'hal' ORDER BY e.date",
+    );
+  await h.goto(`${SITE}/log`);
+  await wait(h, 'LOGGED');
+  // Both habits. The first one is the private one.
+  for (const row of await h.$$('.row-wrap .row')) await row.click();
+  for (const chip of await h.$$('.row-body [role=switch], .row-body .chip'))
+    await chip.click();
+  await h.click('button[aria-label$=" more"]');
+  await sleep(1500);
+  await saved(h);
+  const values = async () => [
+    await row(h, 'Minoxidil'),
+    await row(h, 'Guitar'),
+  ];
+  const valuesBefore = await values();
+  // The second habit is private too.
+  await h.goto(`${SITE}/log/edit`);
+  await click(h, 'Guitar: private');
+  await wait(h, 'Guitar is private. Only you can read it.');
+  const sealedRows = await entriesOf();
+  await h.goto(`${SITE}/private`);
+  await wait(h, 'Discard my passkey and recovery code');
+  await h.evaluate(() => {
+    window.signals = [];
+    PublicKeyCredential.signalUnknownCredential = async (o) => {
+      window.signals.push(o);
+    };
+  });
+  const openDialog = async () => {
+    await click(h, 'Discard my passkey and recovery code');
+    await wait(h, 'be private any more.');
+  };
+  await openDialog();
+  await shot(h, 'd1');
+  await click(h, 'Cancel');
+  check(
+    'Cancel discards nothing',
+    (await hal()).filter((x) => x.sealed).length === 2 &&
+      (await h.evaluate(() => window.signals.length)) === 0,
+  );
+  // The second habit does not open: the keys and the habit must stay.
+  await h.evaluate(() => {
+    const real = window.fetch;
+    let n = 0;
+    window.fetch = (url, init) =>
+      String(url).endsWith('/unseal') && ++n === 2
+        ? Promise.reject(new TypeError('no network'))
+        : real(url, init);
+  });
+  await openDialog();
+  check(
+    'the dialog gives the number of habits, and no name',
+    (await text(h)).includes('2 private habits won’t be private any more.'),
+  );
+  await click(h, 'Discard and show my habits');
+  await wait(h, 'One habit is still private. Try again.');
+  await shot(h, 'd3');
+  check(
+    'an error in the middle keeps the passkey, the code and the other habit',
+    (await hal()).filter((x) => x.sealed).length === 1 &&
+      (await h.evaluate(() => window.signals.length)) === 0 &&
+      (
+        await sql(
+          "SELECT k.kind FROM vault_keys k JOIN users u ON u.id = k.user_id WHERE u.username = 'hal'",
+        )
+      ).length === 2,
+  );
+  await openDialog();
+  await click(h, 'Discard and show my habits');
+  await wait(h, 'Your passkey and recovery code are discarded');
+  await shot(h, 'd2');
+  const [halVault] = await sql(
+    "SELECT COUNT(*) AS n FROM vaults v JOIN users u ON u.id = v.user_id WHERE u.username = 'hal'",
+  );
+  const openRows = await entriesOf();
+  check(
+    'the discard opens each habit, and then deletes the keys',
+    (await hal()).every((x) => !x.sealed && x.name !== '') && halVault.n === 0,
+    JSON.stringify(await hal()),
+  );
+  check(
+    'no entry is lost, and each one is readable',
+    sealedRows.length > 0 &&
+      openRows.length === sealedRows.length &&
+      openRows.every((x) => JSON.parse(x.data).values),
+    JSON.stringify([sealedRows.length, openRows]),
+  );
+  const signals = await h.evaluate(() => window.signals);
+  check(
+    'the page asks the browser to delete the passkey',
+    signals.length === 1 &&
+      signals[0].rpId === 'localhost' &&
+      /^[\w-]{16,}$/.test(signals[0].credentialId),
+    JSON.stringify(signals),
+  );
+  await click(h, 'Done');
+  await wait(h, 'SETTINGS');
+  await h.goto(`${SITE}/log`);
+  await wait(h, 'LOGGED');
+  await sleep(500);
+  check(
+    'the log shows the same values as before',
+    valuesBefore.every((x) => x && x !== 'Not done') &&
+      JSON.stringify(await values()) === JSON.stringify(valuesBefore),
+    JSON.stringify([valuesBefore, await values()]),
+  );
+  await h.goto(`${SITE}/private`);
+  await wait(h, 'Create a passkey');
+  check('the page starts again from the setup', true);
+
   check(
     'no request had a code of the user',
     [code, code5].every(

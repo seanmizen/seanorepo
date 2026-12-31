@@ -516,6 +516,32 @@ describe('a page with the key of a vault that is gone', () => {
   });
 });
 
+describe('discard the passkey and the code (REQ-HABITS-028)', () => {
+  test('the vault stays while an encrypted habit is left', async () => {
+    const s = await start();
+    const v = await makeVault();
+    const { cookie } = s.ann;
+    const h = await openHabit(s, v);
+    await s.call(cookie, 'POST', '/vault', v.body);
+    const body = await h.body();
+    await s.call(cookie, 'POST', `/mine/${h.slug}/seal`, body);
+    const url = `/vault?vault=${v.body.id}&empty=1`;
+    const rows = () => s.db.query('SELECT * FROM entries').all();
+    const before = rows();
+    expect(before.length).toBeGreaterThan(0);
+    expect((await s.call(cookie, 'DELETE', url)).status).toBe(409);
+    expect(rows()).toEqual(before);
+    expect((await s.call(cookie, 'GET', '/vault')).json.vault).toEqual(v.body);
+    expect(s.store.habit(s.ann.id, body.slug)?.sealed).toBe(body.sealed);
+    // A removed habit counts too: it can come back.
+    await s.call(cookie, 'DELETE', `/mine/${body.slug}`);
+    expect((await s.call(cookie, 'DELETE', url)).status).toBe(409);
+    await s.call(cookie, 'DELETE', `/mine/${body.slug}?forever=1`);
+    expect((await s.call(cookie, 'DELETE', url)).status).toBe(200);
+    expect((await s.call(cookie, 'GET', '/vault')).json.vault).toBeNull();
+  });
+});
+
 describe('the server takes no plain text for a private habit', () => {
   test('old pages get an error, and nothing is saved', async () => {
     const s = await start();

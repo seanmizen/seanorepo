@@ -650,6 +650,10 @@ input.inline {
   color: var(--blue);
 }
 
+.btn.danger {
+  background: var(--red);
+}
+
 .btn:disabled {
   opacity: 0.5;
 }
@@ -740,6 +744,69 @@ input.inline {
 .week {
   display: flex;
   gap: 4px;
+}
+
+.feed-person {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 20px 16px 20px 0;
+}
+
+.feed-link {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.feed-person .avatar {
+  width: 44px;
+  height: 44px;
+  font-size: 20px;
+}
+
+.feed-person .feed-body {
+  gap: 14px;
+  font-size: 17px;
+  line-height: 24px;
+  overflow-wrap: anywhere;
+}
+
+.feed-person .feed-body .small {
+  font-size: 15px;
+}
+
+.feed-person .chips {
+  gap: 8px;
+}
+
+.feed-person .chip {
+  padding: 6px 14px;
+  border-radius: 18px;
+  font-size: 15px;
+  line-height: 20px;
+}
+
+.feed-person .week {
+  gap: 8px;
+}
+
+.bother {
+  flex: none;
+  min-height: 44px;
+  padding: 0 0 0 8px;
+  border: none;
+  background: transparent;
+  color: var(--blue);
+  font-size: 17px;
+}
+
+.bother:disabled {
+  opacity: 0.5;
 }
 
 .recent {
@@ -845,6 +912,21 @@ input.date {
 .dot.week-today {
   width: 22px;
   height: 22px;
+}
+
+.feed-person .dot.tiny {
+  width: 16px;
+  height: 16px;
+}
+
+.feed-person .dot.week-today {
+  width: 28px;
+  height: 28px;
+}
+
+.feed-person .week-wd {
+  font-size: 12px;
+  line-height: 16px;
 }
 
 .legend {
@@ -1245,6 +1327,10 @@ button.text-link {
   text-align: center;
   -webkit-user-select: all;
   user-select: all;
+}
+
+.discarded {
+  margin-top: 40px;
 }
 
 .danger-link {

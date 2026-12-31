@@ -432,13 +432,46 @@ read and change only their own log, and followers see only a part of it.
   green yesterday, and not a rest day, the habits backend shall give the friend
   one item in the notif tray, and one email when the friend has that setting on.
 - **Rationale:** Sean wants friends to push each other. The button is always
-  active, and a pop-up tells the user when the friend was green. Only two
+  active, on the page of the friend and on the feed, and a pop-up tells the user
+  when the friend was green. Only two
   users who follow each other can bother each other, one time for each day,
   so a stranger cannot send emails. The answer uses only what followers can
   see (REQ-HABITS-008). A user who stopped tracking gets no bother. The email
   setting is separate from the reminder emails.
 - **Verification:** Test — `apps/habits/habits-be/src/habits.test.ts`
 - **Relations:** none
+
+## REQ-HABITS-028 — A user can discard the passkey and the recovery code
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1555
+- **Type:** functional
+- **Priority:** P2
+- **Statement:** The page shall discard the passkeys and the recovery code of the
+  user together, only after a dialog that says how many habits followers
+  will see, and only after each private habit is decrypted.
+- **Rationale:** Sean wants to stop using both in one step. Without the keys
+  nobody can read an encrypted habit, so the server refuses the discard while
+  one is left. The page asks the browser to delete the passkey, but the
+  password manager decides, and the page says that it cannot check this.
+- **Verification:** Test — `apps/habits/habits-be/src/private.test.ts`,
+  `apps/habits/e2e/private.mjs`
+- **Relations:** none
+
+## REQ-HABITS-029 — The name of a private habit shows only on the log
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1558
+- **Type:** constraint
+- **Priority:** P1
+- **Statement:** The page shall show the name and the values of a private habit
+  only on the log and on the pages that edit the log.
+- **Rationale:** Sean takes screenshots of the app. The calendar shows the
+  private habits as one item with a number. The page of the private habits
+  and its dialogs give only a number.
+- **Verification:** Test — `apps/habits/e2e/private.mjs`
 
 ## REQ-HABITS-030 — A privacy policy that opens with no sign-in
 

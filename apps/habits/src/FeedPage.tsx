@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { type Feed, getFeed } from './api';
 import { addDays, fromKey, inPause, todayKey } from './day';
 import { Link, userPath } from './route';
-import { Avatar, Chips, dayLabel, InviteButton } from './social';
+import { Avatar, BotherButton, Chips, dayLabel, InviteButton } from './social';
 
 /**
  * The people that the user follows, with their last 7 days and their latest
@@ -62,47 +62,46 @@ export const FeedPage = ({ username }: { username: string }) => {
           {people.map((p) => {
             const byDate = new Map(p.days.map((d) => [d.date, d.day.status]));
             return (
-              <Link
-                className="row-wrap feed-item"
-                key={p.user.username}
-                href={userPath(p.user.username)}
-              >
-                <Avatar user={p.user} />
-                <span className="grow feed-body">
-                  <span>
-                    <b>{p.isYou ? 'You' : p.user.name}</b>
-                    <span className="muted small">
-                      {' '}
-                      ·{' '}
-                      {p.latest
-                        ? dayLabel(p.latest.date, today, yesterday)
-                        : 'No entries in 2 weeks'}
+              <div className="row-wrap feed-person" key={p.user.username}>
+                <Link className="feed-link" href={userPath(p.user.username)}>
+                  <Avatar user={p.user} />
+                  <span className="grow feed-body">
+                    <span>
+                      <b>{p.isYou ? 'You' : p.user.name}</b>
+                      <span className="muted small">
+                        {' '}
+                        ·{' '}
+                        {p.latest
+                          ? dayLabel(p.latest.date, today, yesterday)
+                          : 'No entries in 2 weeks'}
+                      </span>
+                    </span>
+                    {p.latest && <Chips day={p.latest.day} />}
+                    <span
+                      className="week"
+                      role="img"
+                      aria-label="The last 7 days. Today is the big one."
+                    >
+                      {week.map((d) => {
+                        const st =
+                          byDate.get(d) ??
+                          (inPause(p.pauses, d) ? 'paused' : 'empty');
+                        return (
+                          <span key={d} className="week-day">
+                            <span className="week-wd">
+                              {'SMTWTFS'[fromKey(d).getDay()]}
+                            </span>
+                            <span
+                              className={`dot ${d === today ? 'week-today' : 'tiny'} ${st}`}
+                            />
+                          </span>
+                        );
+                      })}
                     </span>
                   </span>
-                  {p.latest && <Chips day={p.latest.day} />}
-                  <span
-                    className="week"
-                    role="img"
-                    aria-label="The last 7 days. Today is the big one."
-                  >
-                    {week.map((d) => {
-                      const st =
-                        byDate.get(d) ??
-                        (inPause(p.pauses, d) ? 'paused' : 'empty');
-                      return (
-                        <span key={d} className="week-day">
-                          <span className="week-wd">
-                            {'SMTWTFS'[fromKey(d).getDay()]}
-                          </span>
-                          <span
-                            className={`dot ${d === today ? 'week-today' : 'tiny'} ${st}`}
-                          />
-                        </span>
-                      );
-                    })}
-                  </span>
-                </span>
-              </Link>
+                </Link>
+                {!p.isYou && <BotherButton user={p.user} className="bother" />}
+              </div>
             );
           })}
         </div>
