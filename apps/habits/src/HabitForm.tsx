@@ -12,6 +12,7 @@ import {
 import { changeHabit, createHabit, type Habit, type HabitInput } from './api';
 import { HabitRow } from './HabitRow';
 import { NumberInput, Segments, Switch } from './habits';
+import { SaveBox } from './loaders';
 import { useFind } from './me';
 import { NewVaultNote, VaultGate } from './PrivatePage';
 import { go, Link, stateText } from './route';
@@ -58,6 +59,9 @@ const choice = (): Field => ({
   options: [],
   extra: false,
 });
+
+/** How long the tick on the button shows. */
+const TICK_MS = 600;
 
 type Kind = 'tick' | 'twice' | 'time' | 'amount' | 'list';
 
@@ -341,6 +345,14 @@ const HabitForm = ({
   const [entry, setEntry] = useState(emptyEntry);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
   // After the user changes the fields, the name does not change them.
   const touched = useRef(Boolean(habit));
 
@@ -431,9 +443,13 @@ const HabitForm = ({
             : [...order, next],
         ).catch(() => undefined);
       }
-      await refresh();
+      // The user sees the tick, then the page goes on.
       release();
-      then();
+      setSaved(true);
+      await new Promise((r) => setTimeout(r, TICK_MS));
+      const stayed = here.current;
+      await refresh();
+      if (stayed) then();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Not saved. Try again.');
       setBusy(false);
@@ -712,11 +728,21 @@ const HabitForm = ({
         )}
         <button
           type="button"
-          className="btn"
+          className={busy ? 'btn working' : 'btn'}
           disabled={busy || (Boolean(habit) && !dirty)}
           onClick={() => press(() => go(habit ? '/log/edit' : '/log'))}
         >
-          {habit ? 'Save' : 'Add to my log'}
+          {busy ? (
+            <SaveBox
+              done={saved}
+              busyText={habit ? 'Saving…' : 'Adding…'}
+              doneText={habit ? 'Saved' : 'Added'}
+            />
+          ) : habit ? (
+            'Save'
+          ) : (
+            'Add to my log'
+          )}
         </button>
       </div>
       {leave && (

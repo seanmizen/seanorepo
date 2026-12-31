@@ -1618,3 +1618,22 @@ a.add-friend.btn {
 .sub-row.week-goal {
   padding: 0 16px;
 }
+
+.page > .load-line {
+  margin: 0 16px -11px;
+}
+
+.load-page {
+  min-height: calc(100dvh - 83px);
+  align-items: center;
+  justify-content: center;
+}
+
+.week-card.loading {
+  min-height: 82px;
+}
+
+.week-card > .load-line {
+  margin-top: -4px;
+  margin-bottom: 1px;
+}

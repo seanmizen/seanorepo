@@ -654,3 +654,20 @@ read and change only their own log, and followers see only a part of it.
 - **Verification:** Test — `apps/habits/habits-be/src/habits.test.ts`,
   `apps/habits/src/week.test.ts`, `apps/habits/e2e/week.mjs`
 - **Relations:** none
+
+## REQ-HABITS-041 — The app has its own loaders
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1582
+- **Type:** functional
+- **Priority:** P2
+- **Statement:** The page shall show the icon loader when it has nothing to show
+  yet, the line loader on the top border of a part that loads, and a box that
+  gets a tick on the button that saves a habit.
+- **Rationale:** Sean wants the loaders to look like the app: check boxes that
+  appear and get their ticks in sequence, as in the icon. The line has seven
+  boxes, as a week. A loader waits before it shows, so a short load has no
+  flash, and it goes when a load fails.
+- **Verification:** Test — `apps/habits/e2e/loaders.mjs`
+- **Relations:** none

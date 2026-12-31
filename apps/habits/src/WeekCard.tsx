@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import type { Profile } from './api';
 import { addDays, inPause, STATUS_WORDS } from './day';
 import { Chevron } from './habits';
+import { LoadLine } from './loaders';
 import { Link, userPath } from './route';
 import {
   habitDots,
@@ -121,7 +122,10 @@ export const WeekCard = ({
         </span>
       </div>
       {loading ? (
-        <p className="muted hint">Loading…</p>
+        <div className="group week-card loading">
+          <LoadLine />
+          <Head />
+        </div>
       ) : rows.length === 0 ? (
         <p className="muted hint">No habits to show for this week.</p>
       ) : (

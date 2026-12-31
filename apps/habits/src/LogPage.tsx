@@ -14,6 +14,7 @@ import {
 import { FindNote } from './FindSetting';
 import { HabitRow } from './HabitRow';
 import { Chevron } from './habits';
+import { LoadLine } from './loaders';
 import { LockedNote } from './PrivatePage';
 import { PausedContext } from './paused';
 import { Link, logPath } from './route';
@@ -58,6 +59,8 @@ type Props = {
   load: (from: string, to: string, dates: string[]) => void;
   update: (date: string, slug: string, change: (e: Entry) => Entry) => void;
   saveState: SaveState;
+  /** The log did not load. The app says so. */
+  failed: boolean;
 };
 
 /** One day: each habit is a row that opens (REQ-HABITS-003). */
@@ -68,6 +71,7 @@ export const LogPage = ({
   load,
   update,
   saveState,
+  failed,
 }: Props) => {
   const today = todayKey();
   const paused = useContext(PausedContext);
@@ -201,6 +205,7 @@ export const LogPage = ({
             </span>
           </div>
           <div className="group">
+            {!day && !failed && <LoadLine />}
             {rows.map((h) => (
               <HabitRow
                 // A new day starts with closed rows.
