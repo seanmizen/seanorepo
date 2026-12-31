@@ -25,13 +25,13 @@ export const Toast = () => {
     () => shown,
   );
   return (
-    <div className="toast-place" role="status">
+    <output className="toast-place">
       {now && (
         <span className="toast" key={now.id}>
           {now.text}
         </span>
       )}
-    </div>
+    </output>
   );
 };
 
