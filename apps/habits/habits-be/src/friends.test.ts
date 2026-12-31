@@ -170,3 +170,44 @@ test('a user cannot search without end', async () => {
   expect((await ann.call('GET', '/find?q=sam')).status).toBe(429);
   expect((await user('bob').call('GET', '/find?q=sam')).status).toBe(200);
 });
+
+test('the page of a user has the state of each habit, and no private one (REQ-HABITS-039)', async () => {
+  const { user, db } = await setup();
+  const ann = user('ann');
+  const bob = user('bob');
+  const add = async (name: string) => {
+    await ann.call('POST', '/mine', {
+      name,
+      spec: {
+        fields: [{ id: 'a', label: 'Done', kind: 'check', extra: false }],
+        need: 'all',
+        rest: true,
+      },
+      role: 'needed',
+      private: false,
+      share: false,
+    });
+    return (await ann.call('GET', '/mine')).json.habits.find(
+      (h: { name: string }) => h.name === name,
+    ).slug;
+  };
+  const gym = await add('Gym');
+  const secret = await add('Secret');
+  const today = new Date().toISOString().slice(0, 10);
+  for (const slug of [gym, secret]) {
+    const saved = await ann.call('PUT', `/log/${today}/${slug}`, {
+      rest: false,
+      values: { a: true },
+    });
+    expect(saved.status).toBe(200);
+  }
+  db.query('UPDATE user_habits SET private = 1 WHERE slug = ?').run(secret);
+  const page = (await bob.call('GET', `/users/ann?from=${today}&to=${today}`))
+    .json;
+  expect(page.habits).toHaveLength(1);
+  expect(page.habits[0]).toMatchObject({
+    name: 'Gym',
+    states: { [today]: 'done' },
+  });
+  expect(JSON.stringify(page)).not.toContain('Secret');
+});

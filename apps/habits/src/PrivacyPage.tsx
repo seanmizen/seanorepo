@@ -55,9 +55,9 @@ export const PrivacyPage = ({ back }: { back: ReactNode }) => (
         </ul>
         <p>
           People who can open your page see your name, how many people you
-          follow and are followed by, when you paused tracking, and what you log
-          for habits that aren’t private. They can follow you without asking.
-          You can remove a follower.
+          follow and are followed by, when you paused tracking, your habits that
+          aren’t private, and what you log for them. They can follow you without
+          asking. You can remove a follower.
         </p>
         <p>
           The people you follow can always see your name and username. Unless

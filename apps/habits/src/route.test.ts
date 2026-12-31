@@ -50,8 +50,13 @@ describe('the URL of each view (REQ-HABITS-013)', () => {
       view: 'user',
       username: 'ann',
       add: true,
+      week: null,
     });
-    expect(at('/users/Ann')).toMatchObject({ username: 'ann', add: false });
+    expect(at('/users/Ann')).toMatchObject({
+      username: 'ann',
+      add: false,
+      week: null,
+    });
   });
 
   test('the edit mode has a URL for each view (REQ-HABITS-018)', () => {

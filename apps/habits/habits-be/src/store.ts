@@ -5,6 +5,7 @@ import {
   dayStatus,
   type Entry,
   entryParts,
+  type HabitState,
   habitState,
   isActive,
   isEmptyEntry,
@@ -767,6 +768,28 @@ const createStore = (
       habits(userId).some((h) => !h.private && isActive(h, date)),
 
     /**
+     * Each habit that followers can see, with its state on each day that has
+     * an entry (REQ-HABITS-039). No private habit, and no value.
+     */
+    sharedHabits: (userId: number, from: string, to: string): WeekHabit[] => {
+      const rows = days(userId, from, to);
+      return habits(userId)
+        .filter((h) => !h.private)
+        .map((h) => ({
+          name: h.name,
+          role: h.role,
+          addedOn: h.addedOn,
+          removedOn: h.removedOn,
+          states: Object.fromEntries(
+            rows.flatMap((d) => {
+              const state = habitState(h.spec, d.entries[h.slug]);
+              return state === 'none' ? [] : [[d.date, state]];
+            }),
+          ),
+        }));
+    },
+
+    /**
      * What followers see (REQ-HABITS-008). The private habits go out before
      * the colour, so the colour does not show that one was logged.
      */
@@ -800,6 +823,10 @@ const createStore = (
         .filter((d) => d.day.status !== 'empty');
     },
   };
+};
+
+type WeekHabit = Pick<UserHabit, 'name' | 'role' | 'addedOn' | 'removedOn'> & {
+  states: Record<string, Exclude<HabitState, 'none'>>;
 };
 
 type Store = ReturnType<typeof createStore>;

@@ -56,12 +56,12 @@ Each view has a URL (REQ-HABITS-013). `src/route.tsx` reads it:
 | `/feed`, `/notifs` | Feed, Notif tray. The old address `/inbox` goes to `/notifs`. |
 | `/privacy` | The privacy policy, with no sign-in too (REQ-HABITS-030). |
 | `/users`, `/users?q=sam` | Friends: who you follow and who follows you (REQ-HABITS-014), or a search by name and username (REQ-HABITS-036). "Add friend" opens `/users?q=`. |
-| `/users/<username>` | The page of a user. A private profile, a deleted one and an unknown username give the same text (REQ-HABITS-034). `?find` on the user's own page goes to the setting. |
+| `/users/<username>` | The page of a user. A private profile, a deleted one and an unknown username give the same text (REQ-HABITS-034). `?find` on the user's own page goes to the setting. `?week=YYYY-MM-DD` shows the week of that day (REQ-HABITS-039). |
 
 Another path shows "Not found", with a link to today.
 
-`/users/<username>` is the page of a user: the colour of each day for 6
-weeks, the recent shared days, Follow, and Bother (REQ-HABITS-027). `/users/<username>?add` also asks
+`/users/<username>` is the page of a user: one week, habit by
+habit, the colours of the weeks before, the recent shared days, Follow, and Bother (REQ-HABITS-027). `/users/<username>?add` also asks
 "Add X as a friend?" (REQ-HABITS-007). A follow goes one way. In a chat app
 this link has the card "Add X on Habits".
 
@@ -273,7 +273,7 @@ All routes start with `/api/habits`. "Session": the cookie from sign-in.
 | `PUT /log/:date/:slug` | session | Saves one entry, and acknowledges the day. |
 | `GET /users` | username | `{ following, followers }`, each `{ username, name, mutual }`. Never a person with no connection to the user. |
 | `GET /find?q=` | username | `{ people }`: at most 10 people by name or username, that the user can find (REQ-HABITS-036). |
-| `GET /users/:username?from=&to=` | username | The page of a user: counts, follow state, shared days. |
+| `GET /users/:username?from=&to=` | username | The page of a user: counts, follow state, shared days, and `habits` with the state of each day. |
 | `PUT`, `DELETE /users/:username/follow` | username | Follow, stop. |
 | `POST /users/:username/bother` | username | Bothers a friend about yesterday. `{ result }`: `sent`, `green`, `rest`, `already`, `paused`, `no-habits` or `not-friends` (REQ-HABITS-027). |
 | `GET /feed?to=` | username | The shared days of each followed user, for 14 days. |
