@@ -89,6 +89,35 @@ await run({ name: 'loaders', port: 4196 }, async ({ person, check, shot }) => {
   );
   fail = false;
 
+  // The button that saves: the box stays in place when the text changes.
+  await open('/log/new');
+  await p.type('[aria-label="Name of the habit"]', 'Stretch');
+  hold = '/mine';
+  await tap('Add to my log');
+  await sleep(300);
+  const box = () =>
+    p.evaluate(() => {
+      const r = document.querySelector('.save-box svg').getBoundingClientRect();
+      const words = document.querySelector('.save-text [aria-hidden="false"]');
+      return { at: `${r.x},${r.y}`, words: words.innerText };
+    });
+  const busy = await box();
+  await shot(p, 'saving');
+  hold = '';
+  for (const r of held.splice(0)) await r.continue();
+  await p.waitForSelector('.save-box.done');
+  await sleep(250);
+  const done = await box();
+  await shot(p, 'saved');
+  check(
+    'the button says what it does',
+    busy.words === 'Adding…' && done.words === 'Added',
+    JSON.stringify([busy, done]),
+  );
+  check('the box does not move', busy.at === done.at, busy.at + done.at);
+  await p.waitForFunction(() => window.location.pathname === '/log');
+  check('then the page goes on', (await text()).includes('Stretch'));
+
   await p.emulateMediaFeatures([
     { name: 'prefers-reduced-motion', value: 'reduce' },
   ]);

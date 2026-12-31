@@ -142,12 +142,84 @@
   }
 }
 
+/* One box in a button: its edge runs round, then it gets a tick. */
+.save-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.save-box svg {
+  flex: none;
+}
+
+.save-box rect,
+.save-box path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linejoin: round;
+}
+
+.save-box .edge {
+  opacity: 0.35;
+}
+
+.save-box .run {
+  stroke-dasharray: 0.35 0.65;
+  animation: load-run 1s linear infinite;
+}
+
+.save-box path {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+}
+
+.save-box.done .run {
+  stroke-dasharray: none;
+  animation: none;
+}
+
+.save-box.done path {
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset 0.2s;
+}
+
+/* Both texts are in one cell, as wide as the longer one. */
+.save-text {
+  display: inline-grid;
+  text-align: left;
+}
+
+.save-text span {
+  grid-area: 1 / 1;
+}
+
+.save-text [aria-hidden="true"] {
+  visibility: hidden;
+}
+
+.btn.working:disabled {
+  opacity: 1;
+}
+
+@keyframes load-run {
+  to {
+    stroke-dashoffset: -1;
+  }
+}
+
 /* No movement: the last state of each loader. */
 @media (prefers-reduced-motion: reduce) {
   .load-line i::after,
   .load-ticks g,
   .load-ticks .full,
-  .load-ticks path {
+  .load-ticks path,
+  .save-box .run {
     animation: none;
+  }
+
+  .save-box.done path {
+    transition: none;
   }
 }
