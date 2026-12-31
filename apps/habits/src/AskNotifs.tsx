@@ -105,7 +105,7 @@ export const NotifsSetting = () => {
             ? 'These work once Habits is on your home screen. Open the share menu of your browser, then tap Add to Home Screen.'
             : blocked
               ? `Blocked on this ${deviceName()}. Allow notifications for Habits in its settings first.`
-              : `For reminders, bothers and new followers, on this ${deviceName()} only.`}
+              : `When this is on, this ${deviceName()} shows a notification for each reminder, bother and new follower. When it’s off, they still go to your notif tray. Your other devices keep their own setting.`}
         </span>
       </span>
       {!add && !blocked && <Switch on={on} label={LABEL} onChange={change} />}

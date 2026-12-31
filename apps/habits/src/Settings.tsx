@@ -5,6 +5,7 @@ import { addDays, todayKey } from './day';
 import { FindSetting } from './FindSetting';
 import { Switch } from './habits';
 import { getTheme, saveTheme, THEMES } from './theme';
+import { deviceName } from './toast';
 
 /**
  * Send emails, and stop tracking (holiday mode), on the user's own page
@@ -47,8 +48,9 @@ export const SettingsGroup = ({
           <span className="grow">
             Send me reminder emails
             <span className="muted small sub">
-              At noon, if you logged nothing the day before. Off: the reminder
-              still goes to your notif tray.
+              When this is on, we email you at noon if you logged nothing the
+              day before. When it’s off, the reminder still goes to your notif
+              tray. Reminders stop if you log nothing for 30 days.
             </span>
           </span>
           <Switch
@@ -61,7 +63,9 @@ export const SettingsGroup = ({
           <span className="grow">
             Email me when someone bothers me
             <span className="muted small sub">
-              Off: it still goes to your notif tray.
+              Only friends who follow you, and who you follow back, can bother
+              you: once each, for each day. When this is off, it still goes to
+              your notif tray.
             </span>
           </span>
           <Switch
@@ -76,6 +80,11 @@ export const SettingsGroup = ({
             <span className="muted small sub">
               (this also works as holiday mode)
             </span>
+            <span className="muted small sub">
+              When this is on, you get no reminders and friends can’t bother
+              you. Days with nothing logged show as paused on your calendar and
+              to people who can open your page. You can still log.
+            </span>
           </span>
           <Switch
             on={!s.tracking}
@@ -85,7 +94,12 @@ export const SettingsGroup = ({
         </div>
         {!s.tracking && (
           <label className="row static setting">
-            <span className="grow">Re-activate your habits on this date:</span>
+            <span className="grow">
+              Re-activate your habits on this date:
+              <span className="muted small sub">
+                With no date, tracking stays off until you switch it back.
+              </span>
+            </span>
             <input
               type="date"
               className="inline date"
@@ -103,7 +117,7 @@ export const SettingsGroup = ({
           <span className="grow">
             Colours
             <span className="muted small sub">
-              Auto follows your phone. This is for this device only.
+              {`Auto follows your ${deviceName()}. This changes only this ${deviceName()}.`}
             </span>
           </span>
           <fieldset className="segments" aria-label="Colours">
@@ -127,12 +141,16 @@ export const SettingsGroup = ({
       <div className="group">
         {(
           [
-            ['week', 'Week in review', 'Each Monday.'],
-            ['month', 'Month in review', 'On the 1st of each month.'],
+            ['week', 'Week in review', 'Each Monday, about the 7 days before.'],
+            [
+              'month',
+              'Month in review',
+              'On the 1st of each month, about the month before.',
+            ],
             [
               'year',
               'Year in review',
-              'On the Spotify Wrapped day, early December.',
+              'On the Spotify Wrapped day, early December, about the 12 months before.',
             ],
           ] as const
         ).map(([k, name, when]) => (
@@ -149,6 +167,11 @@ export const SettingsGroup = ({
           </div>
         ))}
       </div>
+      <p className="muted small hint">
+        Each one counts your green, yellow and rest days, and adds up what you
+        logged. Private habits aren’t in them. We don’t send one if you saved
+        nothing in that time.
+      </p>
       {error && <p className="error small hint">{error}</p>}
     </>
   );
