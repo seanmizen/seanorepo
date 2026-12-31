@@ -377,6 +377,15 @@ describe('follows and the feed (REQ-HABITS-007, REQ-HABITS-008)', () => {
     );
   });
 
+  test('the card of an invite gives only the name (REQ-HABITS-022)', async () => {
+    const { app, signIn } = setup();
+    await signIn('a@example.com', 'ann');
+    const get = (name: string) =>
+      app.inject({ url: `/api/habits/card/${name}` });
+    expect((await get('ann')).json() as unknown).toEqual({ name: 'ANN' });
+    expect((await get('nobody')).statusCode).toBe(404);
+  });
+
   test('the social routes need a username', async () => {
     const { app, signIn } = setup();
     await signIn('a@example.com', 'ann');
@@ -725,6 +734,13 @@ describe('own habits (REQ-HABITS-017, REQ-HABITS-018)', () => {
       removedOn: null,
       shared: null,
     });
+    const emoji = await call(a, 'POST', '/mine', {
+      name: '👩‍👩‍👧 \u202e time',
+      spec: pages,
+    });
+    expect(emoji.json.habit.name).toBe('👩‍👩‍👧 time');
+    await call(a, 'DELETE', `/mine/${emoji.json.habit.slug}`);
+    await call(a, 'DELETE', `/mine/${emoji.json.habit.slug}?forever=1`);
     const again = await call(a, 'POST', '/mine', {
       name: 'Read a book',
       spec: pages,

@@ -8,6 +8,7 @@ in Safari, then Share → Add to Home Screen. Requirements:
 | Part | What it is |
 |---|---|
 | `habits-be/` | Bun + Fastify API on port 4141. SQLite on a named volume (REQ-HABITS-001). |
+| `server.mjs` | Serves the page in production, and writes the preview card of an invite link (REQ-HABITS-022). |
 | `src/`, `public/` | The page on port 4140 (RSBuild, React, no UI library). It looks like a native iOS grouped list, light and dark (REQ-HABITS-003). |
 
 The page has four tabs:
@@ -52,7 +53,8 @@ Another path shows "Not found", with a link to today.
 
 `/users/<username>` is the page of a user: the colour of each day for 6
 weeks, the recent shared days, and Follow. `/users/<username>?add` also asks
-"Add X as a friend?" (REQ-HABITS-007). A follow goes one way.
+"Add X as a friend?" (REQ-HABITS-007). A follow goes one way. In a chat app
+this link has the card "Add X on Habits".
 
 ## Habits
 
@@ -150,6 +152,7 @@ All routes start with `/api/habits`. "Session": the cookie from sign-in.
 | Route | Who | What |
 |---|---|---|
 | `GET /health` | anyone | `{ ok: true }` |
+| `GET /card/:username` | anyone | `{ name }`, for the preview card of an invite. |
 | `POST /auth/code` | anyone | `{ email }`. Emails a code. One code each minute for an address. |
 | `POST /auth/verify` | anyone | `{ email, code }`. Sets the session cookie. |
 | `POST /auth/sign-out` | anyone | Ends the session. |

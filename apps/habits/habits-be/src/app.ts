@@ -151,6 +151,20 @@ const buildApp = ({
 
   app.get('/api/habits/health', async () => ({ ok: true }));
 
+  /**
+   * For the preview card of an invite link (server.mjs, REQ-HABITS-022). It
+   * needs no session, so it gives the display name and no more.
+   */
+  app.get<{ Params: { username: string } }>(
+    '/api/habits/card/:username',
+    async (request, reply) => {
+      const user = accounts.byUsername(request.params.username);
+      if (!user)
+        return reply.code(404).send({ error: 'No user has that name.' });
+      return { name: publicUser(user).name };
+    },
+  );
+
   // --- Sign-in (REQ-HABITS-006) ---
 
   /**

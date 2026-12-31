@@ -332,3 +332,20 @@ read and change only their own log, and followers see only a part of it.
 - **Rationale:** Sean has live data in the old table.
 - **Verification:** Test — `apps/habits/habits-be/src/migrate.test.ts`
 - **Relations:** none
+
+## REQ-HABITS-022 — An invite link has a preview card with the name
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1538
+- **Type:** functional
+- **Priority:** P2
+- **Statement:** The page server shall put the title "Add <name> on Habits" and
+  a subtext in the HTML of `/users/<username>?add`, with at most 20
+  characters of the name and no link in it.
+- **Rationale:** A chat app does not run JavaScript, so the text must be in
+  the HTML. A tap makes the reader follow the user, so "wants to add you" is
+  not correct. A user can type any name, and the card is on our domain. The
+  card shows the display name to a person with no account, and nothing else.
+- **Verification:** Test — `apps/habits/server.test.mjs`
+- **Relations:** none
