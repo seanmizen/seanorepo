@@ -878,6 +878,10 @@ try {
     (await text(h)).includes('from iPhone to Android') &&
       !(await text(h)).includes('stays on this device'),
   );
+  await wait(
+    h,
+    'A recovery code will always allow you to recover your activities. Save it!',
+  );
   await shot(h, 'f3');
   await click(h, 'Not now');
   await wait(h, 'Edit habits');

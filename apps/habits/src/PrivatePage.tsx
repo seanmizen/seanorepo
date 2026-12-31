@@ -184,7 +184,8 @@ const BackupOffer = ({
           {vault.backup && !vault.backup.synced
             ? 'This passkey stays on this device. If you lose or reset the device, the passkey is gone. '
             : 'Your phone can copy the passkey to your next phone, but usually not from iPhone to Android, or back. '}
-          We cannot get them back for you. A recovery code can.
+          We cannot get them back for you. A recovery code will always allow you
+          to recover your activities. Save it!
         </p>
       </div>
       {alert}
