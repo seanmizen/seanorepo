@@ -70,7 +70,8 @@ export const EditPage = () => {
   /** The lock: to and from encrypted (REQ-HABITS-023). */
   const setPrivate = async (h: Habit, on: boolean) => {
     if (busy.current) return;
-    if (!open) return go('/private');
+    // That page encrypts this habit after the setup.
+    if (!open) return go('/private', { lock: h.slug });
     if (!on && !confirmOpen(h.name)) return;
     busy.current = true;
     setNote({ text: on ? 'Encrypting…' : 'Saving…' });

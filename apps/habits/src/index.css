@@ -1253,3 +1253,12 @@ button.text-link {
   border: 2px dotted var(--red);
   color: var(--red);
 }
+
+.group.warning {
+  padding: 14px 16px;
+  border: 1px solid var(--orange);
+}
+
+.warning p {
+  margin: 6px 0 0;
+}

@@ -377,11 +377,10 @@ read and change only their own log, and followers see only a part of it.
 - **Type:** functional
 - **Priority:** P1
 - **Statement:** The page shall open the private habits on a new device with a
-  passkey or with the recovery code, and save nothing in the vault before the
-  user types a part of that code.
+  passkey or with a recovery code, and save a recovery code only after the user
+  types a part of it.
 - **Rationale:** Sign-in is an emailed code, and the server knows it, so it
-  cannot make a key. A user who loses the passkey and the code loses the
-  private habits. The last step makes sure that the user has the code.
+  cannot make a key. The typed part makes sure that the user has the code.
 - **Verification:** Test — `apps/habits/e2e/private.mjs`
 - **Relations:** none
 
@@ -399,4 +398,20 @@ read and change only their own log, and followers see only a part of it.
   the right colours with no answer from the server.
 - **Verification:** Inspection — `apps/habits/public/index.html`,
   `apps/habits/src/theme.ts`
+- **Relations:** none
+
+## REQ-HABITS-026 — The page warns a user who has only a passkey
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1547
+- **Type:** functional
+- **Priority:** P1
+- **Statement:** While a user has no recovery code, the page of the private
+  habits shall say that the loss of the passkey loses them for good, and offer
+  a recovery code.
+- **Rationale:** Sean wants one simple step, and a passkey is enough for most
+  people, because the phone syncs it. It usually does not go from iPhone to
+  Android, so the user must know the risk just after the setup.
+- **Verification:** Test — `apps/habits/e2e/private.mjs`
 - **Relations:** none

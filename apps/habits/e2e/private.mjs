@@ -174,6 +174,25 @@ const device = async () => {
 };
 // A page in the background has no animation frames, so look by time.
 const POLL = { polling: 50 };
+/** A phone that can make passkeys. synced: they go to the next phone. */
+const withPasskeys = async (p, synced) => {
+  const cdp = await p.createCDPSession();
+  await cdp.send('WebAuthn.enable');
+  await cdp.send('WebAuthn.addVirtualAuthenticator', {
+    options: {
+      protocol: 'ctap2',
+      ctap2Version: 'ctap2_1',
+      transport: 'internal',
+      hasResidentKey: true,
+      hasUserVerification: true,
+      hasPrf: true,
+      isUserVerified: true,
+      automaticPresenceSimulation: true,
+      defaultBackupEligibility: synced,
+      defaultBackupState: synced,
+    },
+  });
+};
 const text = (p) => p.evaluate(() => document.body.innerText);
 const wait = (p, t) =>
   p
@@ -254,20 +273,7 @@ try {
     await sleep(100);
   }
   const a = await device();
-  const cdp = await a.createCDPSession();
-  await cdp.send('WebAuthn.enable');
-  await cdp.send('WebAuthn.addVirtualAuthenticator', {
-    options: {
-      protocol: 'ctap2',
-      ctap2Version: 'ctap2_1',
-      transport: 'internal',
-      hasResidentKey: true,
-      hasUserVerification: true,
-      hasPrf: true,
-      isUserVerified: true,
-      automaticPresenceSimulation: true,
-    },
-  });
+  await withPasskeys(a, false);
   await signIn(a);
   await wait(a, 'Welcome');
   const username = await a.$('input.inline');
@@ -296,14 +302,23 @@ try {
   await type(a, 'Name of the number', SECRET.label);
   await click(a, 'Any is done');
   await click(a, 'Private');
-  await wait(a, 'nobody can get your private habits back');
+  await wait(a, 'cannot read them in the database');
   await shot(a, 'setup');
-  await click(a, 'Set up with a passkey');
+  await click(a, 'Lock them with a passkey');
+  await wait(a, 'you lose your private habits for good');
+  await wait(a, 'This passkey stays on this device');
+  await shot(a, 'warning');
+  await click(a, 'Save a recovery code');
   await wait(a, 'YOUR RECOVERY CODE');
   const code = await a.$eval('.recovery', (e) => e.textContent);
+  const kinds = async () =>
+    (await sql('SELECT kind FROM vault_keys ORDER BY kind'))
+      .map((k) => k.kind)
+      .join();
   check(
-    'nothing is saved before the user has the code',
-    (await sql('SELECT * FROM vaults')).length === 0,
+    'no code is saved before the user has it',
+    (await kinds()) === 'passkey',
+    await kinds(),
   );
   await shot(a, 'code');
   await type(a, 'Type the last 4 characters', 'ZZZZ');
@@ -312,6 +327,8 @@ try {
   await type(a, 'Type the last 4 characters', code.slice(-4));
   await click(a, 'I have saved it');
   await gone(a, 'YOUR RECOVERY CODE');
+  check('then the code works too', (await kinds()) === 'passkey,recovery');
+  check('the warning goes away', !(await text(a)).includes('NO RECOVERY CODE'));
   check(
     'the form keeps its values during the setup',
     (await a.$eval('input[aria-label="Name of the habit"]', (e) => e.value)) ===
@@ -652,7 +669,7 @@ try {
   await wait(c, '1 private habit is locked');
   await click(c, 'Unlock');
   await click(c, 'Delete them and start again');
-  await wait(c, 'Set up with a passkey');
+  await wait(c, 'Lock them with a passkey');
   await c.goto(`${SITE}/log`);
   await wait(c, OPEN);
   check(
@@ -662,8 +679,8 @@ try {
   );
   // The phone sets up a new vault. The other page still has the old key.
   await c.goto(`${SITE}/private`);
-  await click(c, 'Use only a recovery code');
-  await wait(c, 'YOUR RECOVERY CODE');
+  await click(c, 'Use a recovery code instead');
+  await wait(c, 'This code is the only key');
   const code3 = await c.$eval('.recovery', (e) => e.textContent);
   await type(c, 'Type the last 4 characters', code3.slice(-4));
   await click(c, 'I have saved it');
@@ -768,7 +785,7 @@ try {
   );
 
   await e.goto(`${SITE}/private`);
-  await click(e, 'Use only a recovery code');
+  await click(e, 'Use a recovery code instead');
   await wait(e, 'YOUR RECOVERY CODE');
   const code4 = await e.$eval('.recovery', (x) => x.textContent);
   slow = { path: '/api/habits/vault', ms: 2000 };
@@ -816,6 +833,131 @@ try {
       .$eval('input[aria-label="Name of the habit"]', (x) => x.value)
       .catch(() => '')) === 'Alpha two',
     await text(f),
+  );
+
+  // One tap on the lock, then the passkey. No code, and no second tap.
+  const h = await device();
+  await h.bringToFront();
+  await withPasskeys(h, true);
+  await signIn(h, 'hal@example.com');
+  await wait(h, 'Welcome');
+  await h.$eval('input.inline', (x) => x.select());
+  await h.type('input.inline', 'hal');
+  await h.click('button[type=submit]');
+  await wait(h, 'Add your first habit');
+  for (const n of ['Minoxidil', 'Guitar']) {
+    await h.goto(`${SITE}/log/new`);
+    await wait(h, 'WHAT DO YOU LOG?');
+    await type(h, 'Name of the habit', n);
+    await click(h, 'Add to my log');
+    await wait(h, 'LOGGED');
+  }
+  const hal = () =>
+    sql(
+      "SELECT h.name, h.sealed IS NOT NULL AS sealed FROM user_habits h JOIN users u ON u.id = h.user_id WHERE u.username = 'hal' ORDER BY h.name",
+    );
+  await h.goto(`${SITE}/log/edit`);
+  await wait(h, 'Minoxidil');
+  await shot(h, 'f1');
+  await click(h, 'Minoxidil: private');
+  await wait(h, 'Lock them with a passkey');
+  await shot(h, 'f2');
+  await click(h, 'Lock them with a passkey');
+  await wait(h, 'Minoxidil is private and encrypted');
+  await wait(h, 'you lose your private habits for good');
+  const saw = await hal();
+  check(
+    'the passkey encrypts the habit of the lock, and no other one',
+    saw.length === 2 &&
+      saw.some((x) => x.sealed && x.name === '') &&
+      saw.some((x) => !x.sealed && x.name === 'Guitar'),
+    JSON.stringify(saw),
+  );
+  check(
+    'a synced passkey has the text about iPhone and Android',
+    (await text(h)).includes('from iPhone to Android') &&
+      !(await text(h)).includes('stays on this device'),
+  );
+  await wait(
+    h,
+    'A recovery code will always allow you to recover your activities. Save it!',
+  );
+  await shot(h, 'f3');
+  await click(h, 'Not now');
+  await wait(h, 'Edit habits');
+  await sleep(500);
+  check(
+    'the new private habit is open on this phone, in its place',
+    (await names(h)) === 'Minoxidil,Guitar' &&
+      !(await text(h)).includes('locked'),
+    await text(h),
+  );
+  await shot(h, 'f4');
+  await h.goto(`${SITE}/private`);
+  await wait(h, 'you lose your private habits for good');
+  check('the warning stays on the page Private habits', true);
+  check(
+    'it offers no way that needs a code',
+    !(await text(h)).includes('ADD A PASSKEY') &&
+      !(await text(h)).includes('Make a new recovery code'),
+  );
+  await click(h, 'Choose what is private');
+  await h.goBack();
+  await wait(h, 'you lose your private habits for good');
+  await sleep(300);
+  check(
+    'Back does not encrypt something else',
+    (await hal()).filter((x) => x.sealed).length === 1,
+  );
+
+  // Only the passkey opens it after a sign-out.
+  await h.goto(`${SITE}/users/hal`);
+  await click(h, 'Sign out');
+  await h.waitForSelector('#email');
+  await signIn(h, 'hal@example.com');
+  await wait(h, 'is locked');
+  await click(h, 'Unlock');
+  await wait(h, 'Unlock with your passkey');
+  check(
+    'a locked device with no code says where to get one',
+    (await text(h)).includes('save a recovery code there') &&
+      (await h.$('input[aria-label="Recovery code"]')) === null,
+  );
+  await shot(h, 'f5');
+  await click(h, 'Unlock with your passkey');
+  await wait(h, '1 private habit is encrypted');
+
+  // A code much later: the passkey makes it. It opens a phone with no passkey.
+  await click(h, 'Save a recovery code');
+  await wait(h, 'YOUR RECOVERY CODE');
+  const code5 = await h.$eval('.recovery', (x) => x.textContent);
+  await shot(h, 'f6');
+  await type(h, 'Type the last 4 characters', code5.slice(-4));
+  await click(h, 'I have saved it');
+  await wait(h, 'The recovery code is saved');
+  check(
+    'the warning goes after a late code',
+    !(await text(h)).includes('NO RECOVERY CODE'),
+  );
+  const k = await device();
+  await k.bringToFront();
+  await signIn(k, 'hal@example.com');
+  await wait(k, 'is locked');
+  await click(k, 'Unlock');
+  await type(k, 'Recovery code', code5);
+  await click(k, 'Unlock with the code');
+  await wait(k, '1 private habit is encrypted');
+  check(
+    'the late code opens a new phone',
+    (await text(k)).includes('1 private habit is encrypted'),
+  );
+  check(
+    'no request had a code of the user',
+    [code, code5].every(
+      (x) =>
+        find(x, got).length === 0 &&
+        find(x.replace(/-/g, ''), got).length === 0,
+    ),
   );
 } catch (e) {
   failed++;

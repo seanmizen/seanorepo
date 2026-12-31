@@ -8,12 +8,22 @@ import { fromBase64, randomBytes, toBase64 } from './crypto';
 
 export class NoPasskey extends Error {}
 
-const CANCELLED = 'No passkey was used. Try again, or use the recovery code.';
+const CANCELLED = 'No passkey was used. Try again, or use a recovery code.';
 const UNSUPPORTED =
-  'This passkey cannot encrypt. Use the recovery code, or a passkey from your phone.';
+  'This passkey cannot encrypt. Use a recovery code, or a passkey from your phone.';
 
 export const canUsePasskeys = () =>
   typeof PublicKeyCredential !== 'undefined' && !!navigator.credentials;
+
+/** The passkey goes to the other devices of the user (the flag "BE"). */
+const isSynced = (c: PublicKeyCredential) => {
+  const { response } = c;
+  if (!('getAuthenticatorData' in response)) return false;
+  const data = (
+    response as AuthenticatorAttestationResponse
+  ).getAuthenticatorData();
+  return (new Uint8Array(data)[32] & 0x08) !== 0;
+};
 
 type Prf = { enabled?: boolean; results?: { first?: BufferSource } };
 
@@ -114,5 +124,5 @@ export const makePasskey = async (
     await nextTap();
     secret = (await readPasskey([{ credential, salt: toBase64(salt) }])).secret;
   }
-  return { credential, salt: toBase64(salt), secret };
+  return { credential, salt: toBase64(salt), secret, synced: isSynced(c) };
 };

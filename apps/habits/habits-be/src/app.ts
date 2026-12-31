@@ -474,8 +474,10 @@ const buildApp = ({
       if (
         !isId(id) ||
         good.length !== parsed.length ||
+        // A passkey, a recovery code or both. With none, nobody opens it.
+        good.length < 1 ||
         good.length > 2 ||
-        good.filter((k) => k.kind === 'recovery').length !== 1
+        good.filter((k) => k.kind === 'recovery').length > 1
       )
         return reply.code(400).send(BAD_SEALED);
       if (!store.createVault((request.user as User).id, id, good))

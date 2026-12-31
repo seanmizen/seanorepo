@@ -83,7 +83,10 @@ const passkeyKey = async (
   nextTap: () => Promise<void>,
 ) => {
   const p = await makePasskey(username, existing, nextTap);
-  return makeKey(raw, vaultId, 'passkey', p.secret, p.salt, p.credential);
+  return {
+    synced: p.synced,
+    key: await makeKey(raw, vaultId, 'passkey', p.secret, p.salt, p.credential),
+  };
 };
 
 const passkeysOf = (v: Vault) =>
@@ -91,31 +94,8 @@ const passkeysOf = (v: Vault) =>
     (k) => k.kind === 'passkey' && k.credential !== null,
   ) as (VaultKey & { credential: string })[];
 
-/**
- * A new vault, and its recovery code. Nothing goes to the server: finish()
- * sends it, after the user has the code.
- */
-const prepareVault = async (
-  username: string,
-  withPasskey: boolean,
-  nextTap: () => Promise<void>,
-  open: (vault: Vault, raw: RawKey) => Promise<void>,
-) => {
-  const id = newId();
-  const raw = randomBytes(32);
-  const keys: VaultKey[] = [];
-  if (withPasskey) keys.push(await passkeyKey(raw, id, username, [], nextTap));
-  const { code, key } = await recoveryKey(raw, id);
-  keys.push(key);
-  const vault: Vault = { id, keys };
-  return {
-    code,
-    finish: async () => {
-      await createVault(vault);
-      await open(vault, raw);
-    },
-  };
-};
+/** A recovery code that nobody saved yet. The page has it, and not the server. */
+type Backup = { vaultId: string; code: string; key: VaultKey; synced: boolean };
 
 const withPasskey = async (vault: Vault): Promise<RawKey> => {
   const keys = passkeysOf(vault);
@@ -153,10 +133,14 @@ const withCode = async (vault: Vault, text: string): Promise<RawKey> => {
 
 export const hasPasskey = (v: Vault) => passkeysOf(v).length > 0;
 
+export const hasRecovery = (v: Vault) =>
+  v.keys.some((k) => k.kind === 'recovery');
+
 /** The state of the vault, and each way to open it. */
 export const useLoadVault = (username: string) => {
   const [state, setState] = useState<VaultState | null>(null);
   const [failed, setFailed] = useState(false);
+  const [backup, setBackup] = useState<Backup | null>(null);
 
   const now = useRef<VaultState | null>(null);
   /** A slow old answer must not replace a newer state. */
@@ -195,18 +179,29 @@ export const useLoadVault = (username: string) => {
   }, [refresh]);
 
   const open = useCallback(
-    async (vault: Vault, raw: RawKey) => {
+    async (vault: Vault, raw: RawKey): Promise<OpenVault> => {
       const key = await importDataKey(raw);
       raw.fill(0);
       turn.current++;
       kept.current = await saveKey(vault.id, key);
       turn.current++;
-      show({ status: 'open', vault, key });
+      const next: OpenVault = { status: 'open', vault, key };
+      show(next);
+      return next;
     },
     [show],
   );
 
   const vault = state && state.status !== 'none' ? state.vault : null;
+  const create = (v: Vault, raw: RawKey) =>
+    createVault(v).then(
+      () => open(v, raw),
+      async (e) => {
+        // Another device was first. These keys open nothing, so drop them.
+        if (e instanceof ApiError && e.status === 409) await refresh();
+        throw e;
+      },
+    );
   const need = () => {
     if (!vault) throw new Error('Set up private habits first.');
     return vault;
@@ -216,18 +211,26 @@ export const useLoadVault = (username: string) => {
     failed,
     username,
     refresh,
-    open,
-    prepare: async (withKey: boolean, nextTap: () => Promise<void>) => {
-      const p = await prepareVault(username, withKey, nextTap, open);
-      return {
-        code: p.code,
-        finish: () =>
-          p.finish().catch(async (e) => {
-            // Another device was first. This code opens nothing, so drop it.
-            if (e instanceof ApiError && e.status === 409) await refresh();
-            throw e;
-          }),
-      };
+    /** The new code of a vault that has only a passkey, just after the setup. */
+    backup: backup?.vaultId === vault?.id ? backup : null,
+    dropBackup: () => setBackup(null),
+    /** A passkey is enough. The recovery code is a backup for later. */
+    setUpWithPasskey: async (nextTap: () => Promise<void>) => {
+      const id = newId();
+      const raw = randomBytes(32);
+      const p = await passkeyKey(raw, id, username, [], nextTap);
+      // Now, while the data key is here. Later it needs the passkey again.
+      const { code, key } = await recoveryKey(raw, id);
+      const next = await create({ id, keys: [p.key] }, raw);
+      setBackup({ vaultId: id, code, key, synced: p.synced });
+      return next;
+    },
+    /** No passkey, so nothing goes to the server before the user has the code. */
+    setUpWithCode: async () => {
+      const id = newId();
+      const raw = randomBytes(32);
+      const { code, key } = await recoveryKey(raw, id);
+      return { code, finish: () => create({ id, keys: [key] }, raw) };
     },
     unlockWithPasskey: async () => open(need(), await withPasskey(need())),
     unlockWithCode: async (code: string) =>
@@ -237,20 +240,22 @@ export const useLoadVault = (username: string) => {
       const v = need();
       const raw = await withCode(v, code);
       const existing = passkeysOf(v).map((k) => k.credential);
-      await addVaultKey(
-        v.id,
-        await passkeyKey(raw, v.id, username, existing, nextTap),
-      );
+      const { key } = await passkeyKey(raw, v.id, username, existing, nextTap);
+      await addVaultKey(v.id, key);
       await refresh();
     },
     /** The old code works until finish(). */
     prepareCode: async () => {
       const v = need();
-      const { code, key } = await recoveryKey(await withPasskey(v), v.id);
+      const { code, key } =
+        backup?.vaultId === v.id
+          ? backup
+          : await recoveryKey(await withPasskey(v), v.id);
       return {
         code,
         finish: async () => {
           await addVaultKey(v.id, key);
+          setBackup(null);
           await refresh();
         },
       };
