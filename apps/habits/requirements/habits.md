@@ -588,3 +588,18 @@ read and change only their own log, and followers see only a part of it.
 - **Verification:** Test — `apps/habits/habits-be/src/friends.test.ts`,
   `apps/habits/e2e/friends.mjs`
 - **Relations:** none
+
+## REQ-HABITS-037 — Each setting says exactly what it does
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1572
+- **Type:** constraint
+- **Priority:** P2
+- **Statement:** The text of each setting shall say what the app does with the
+  setting on, and what stays the same with it off.
+- **Rationale:** Sean wants users to trust the settings, so nothing is a
+  surprise. A change to the behaviour changes the text in the same PR.
+- **Verification:** Inspection — `apps/habits/src/Settings.tsx`,
+  `apps/habits/src/FindSetting.tsx`, `apps/habits/src/AskNotifs.tsx`
+- **Relations:** none
