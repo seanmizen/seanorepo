@@ -1,8 +1,9 @@
 import { type FormEvent, useState } from 'react';
+import { isSealedSlug } from '../habits-be/src/habit';
 import { deleteVault, type Habit } from './api';
 import { canUsePasskeys } from './passkey';
 import { go, Link, stateText, userPath } from './route';
-import { lockError, makePrivate, saveOrder } from './sealed';
+import { lockError, makeOpen, makePrivate, saveOrder } from './sealed';
 import { deviceName, toast } from './toast';
 import { useHabits } from './useHabits';
 import { hasPasskey, hasRecovery, type OpenVault, useVault } from './useVault';
@@ -568,13 +569,127 @@ export const CodePage = () => {
   );
 };
 
-const inputOf = (h: Habit) => ({
+const inputOf = (h: Habit, isPrivate = true) => ({
   name: h.name,
   spec: h.spec,
   role: h.role,
-  private: true,
+  private: isPrivate,
   share: false,
 });
+
+/** What the user discarded, for the text after it. */
+type Discarded = { passkey: boolean; code: boolean; asked: boolean };
+
+const keysText = (passkey: boolean, code: boolean) =>
+  passkey && code
+    ? 'passkey and recovery code'
+    : passkey
+      ? 'passkey'
+      : 'recovery code';
+
+/**
+ * Discards the passkey and the recovery code together (REQ-HABITS-028). First
+ * each private habit opens, because nobody can read it after that.
+ */
+const DiscardKeys = ({ onDone }: { onDone: (d: Discarded) => void }) => {
+  const vault = useVault();
+  const { habits, order, refresh, flush } = useHabits();
+  const { busy, run, alert } = useStep();
+  const [asking, setAsking] = useState(false);
+  const { state } = vault;
+  if (state.status !== 'open') return null;
+  const sealed = habits.filter((h) => h.sealed !== null);
+  const passkey = hasPasskey(state.vault);
+  const code = hasRecovery(state.vault);
+  const words = keysText(passkey, code);
+
+  const discard = () =>
+    run(async () => {
+      const shown: Habit[] = [];
+      try {
+        if (order.filter(isSealedSlug).length > sealed.length)
+          throw new Error(
+            `Nothing was discarded. One of your private habits can’t be read, and it needs your ${words}.`,
+          );
+        if (!(await flush()))
+          throw new Error('Your last change isn’t saved yet. Try again.');
+        let next = order;
+        for (const h of sealed) {
+          const slug = await makeOpen(state, h, inputOf(h, false)).catch(
+            (e) => {
+              throw lockError(h.name, false, e);
+            },
+          );
+          shown.push(h);
+          next = next.map((x) => (x === h.slug ? slug : x));
+          await saveOrder(state, next).catch(() => undefined);
+        }
+        const asked = await vault.discard();
+        onDone({ passkey, code, asked });
+      } finally {
+        // Each habit is one step, so the ones before an error are open.
+        await refresh();
+        setAsking(false);
+        if (shown.length > 0) toast(`Your followers can see ${listOf(shown)}.`);
+      }
+    });
+
+  return (
+    <>
+      {alert}
+      <button
+        type="button"
+        className="link center-link danger-link"
+        onClick={() => setAsking(true)}
+      >
+        Discard my {words}
+      </button>
+      {asking && (
+        <div className="dim">
+          <div
+            className="sheet"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="discard-title"
+          >
+            <h2 id="discard-title">Discard your {words}?</h2>
+            {sealed.length > 0 && (
+              <p>
+                {listOf(sealed)} won’t be private any more. Your followers will
+                see {sealed.length === 1 ? 'it' : 'them'}, including old
+                entries.
+              </p>
+            )}
+            <p className="muted small">
+              To make a habit private again, you’ll need to create a new passkey
+              or recovery code.
+            </p>
+            <button
+              type="button"
+              className="btn danger"
+              disabled={busy}
+              onClick={discard}
+            >
+              {busy
+                ? 'Discarding…'
+                : sealed.length > 0
+                  ? 'Discard and show my habits'
+                  : 'Discard'}
+            </button>
+            <button
+              type="button"
+              className="link center-link"
+              disabled={busy}
+              onClick={() => setAsking(false)}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+};
 
 /** /private */
 export const PrivatePage = () => {
@@ -582,6 +697,7 @@ export const PrivatePage = () => {
   const { habits, order, refresh, flush } = useHabits();
   const { busy, run, alert } = useStep();
   const { state } = vault;
+  const [discarded, setDiscarded] = useState<Discarded | null>(null);
   const sealed = habits.filter((h) => h.sealed !== null);
   const plain = habits.filter((h) => h.private && h.sealed === null);
 
@@ -627,6 +743,29 @@ export const PrivatePage = () => {
       await refresh();
     });
   };
+
+  if (discarded && state.status === 'none')
+    return (
+      <main className="page">
+        <header className="head">
+          <h1>Private habits</h1>
+        </header>
+        <h2 className="center discarded">
+          Your {keysText(discarded.passkey, discarded.code)}{' '}
+          {discarded.passkey && discarded.code ? 'are' : 'is'} discarded
+        </h2>
+        {discarded.passkey && (
+          <p className="hint center">
+            {discarded.asked
+              ? `We asked your ${deviceName()} to delete the passkey, but we can’t check that it did. If it’s still in your password manager, delete it there.`
+              : `Your passkey is still in your ${deviceName()}’s password manager. It doesn’t unlock anything now, so you can delete it there.`}
+          </p>
+        )}
+        <Link className="link center-link" href={userPath(vault.username)}>
+          Done
+        </Link>
+      </main>
+    );
 
   return (
     <main className="page">
@@ -724,6 +863,10 @@ export const PrivatePage = () => {
             )}
           </>
         ))}
+      {state.status === 'open' &&
+        plain.length === 0 &&
+        !vault.backup &&
+        !vault.offerPasskey && <DiscardKeys onDone={setDiscarded} />}
       {state.status === 'locked' && (
         <>
           <p className="footnote center lost">

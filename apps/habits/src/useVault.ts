@@ -10,6 +10,7 @@ import {
   ApiError,
   addVaultKey,
   createVault,
+  discardVault,
   getVault,
   type Vault,
   type VaultKey,
@@ -26,7 +27,12 @@ import {
   wrapKey,
 } from './crypto';
 import { keepOnly, savedKey, saveKey } from './keyStore';
-import { canUsePasskeys, makePasskey, readPasskey } from './passkey';
+import {
+  canUsePasskeys,
+  forgetPasskeys,
+  makePasskey,
+  readPasskey,
+} from './passkey';
 
 /**
  * The vault of the user: the keys for the private habits (REQ-HABITS-023,
@@ -262,6 +268,19 @@ export const useLoadVault = (username: string) => {
       await addVaultKey(v.id, key);
       setUsed(null);
       await refresh();
+    },
+    /**
+     * Discards each passkey and the recovery code (REQ-HABITS-028). Each habit
+     * must be open first. True: the browser was asked to delete the passkeys.
+     */
+    discard: async () => {
+      const v = need();
+      await discardVault(v.id);
+      const asked = await forgetPasskeys(
+        passkeysOf(v).map((k) => k.credential),
+      );
+      await refresh();
+      return asked;
     },
     /** The old code works until finish(). */
     prepareCode: async () => {
