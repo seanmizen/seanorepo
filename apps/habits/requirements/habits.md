@@ -439,3 +439,21 @@ read and change only their own log, and followers see only a part of it.
   setting is separate from the reminder emails.
 - **Verification:** Test — `apps/habits/habits-be/src/habits.test.ts`
 - **Relations:** none
+
+## REQ-HABITS-028 — A user can discard the passkey and the recovery code
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1555
+- **Type:** functional
+- **Priority:** P2
+- **Statement:** The page shall discard the passkeys and the recovery code of the
+  user together, only after a dialog that names the habits that followers
+  will see, and only after each private habit is decrypted.
+- **Rationale:** Sean wants to stop using both in one step. Without the keys
+  nobody can read an encrypted habit, so the server refuses the discard while
+  one is left. The page asks the browser to delete the passkey, but the
+  password manager decides, and the page says that it cannot check this.
+- **Verification:** Test — `apps/habits/habits-be/src/private.test.ts`,
+  `apps/habits/e2e/private.mjs`
+- **Relations:** none

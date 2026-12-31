@@ -163,6 +163,10 @@ server logs a warning, and tries again each minute and at each start.
 that code has the key. It also does not detect an admin who deletes a row, or
 puts back an older version of the same row.
 
+The page `/private` can discard the passkey and the recovery code together
+(REQ-HABITS-028). First it makes each private habit open. Then it asks the browser
+to delete the passkey. The password manager decides, and the page cannot check it.
+
 **A user who loses the passkey, and has no recovery code, loses the private
 habits.** Nobody can restore them. The page says this after the setup with a
 passkey, and offers a recovery code then and on `/private`. The page gives the
@@ -236,7 +240,7 @@ All routes start with `/api/habits`. "Session": the cookie from sign-in.
 | `GET /vault` | session | `{ vault: { id, keys } }`, or null. Each key is ciphertext. |
 | `POST /vault`, `POST /vault/keys` | session | Makes the vault, or adds a passkey, or replaces the recovery code. |
 | `PUT /vault/order` | session | `{ vault, sealed }`. The order of all the habits, as ciphertext. |
-| `DELETE /vault?vault=` | session | Deletes the vault and each encrypted habit. |
+| `DELETE /vault?vault=` | session | Deletes the vault and each encrypted habit. With `&empty=1`: 409 while an encrypted habit is left (REQ-HABITS-028). |
 | `POST /sealed`, `PUT /sealed/:slug` | session | `{ vault, slug, sealed }`. Makes or changes an encrypted habit. |
 | `GET /mine/:slug/entries` | session | Each entry of one habit. |
 | `POST /mine/:slug/seal`, `/unseal` | session | Changes a habit to or from encrypted, with each entry, in one step. |

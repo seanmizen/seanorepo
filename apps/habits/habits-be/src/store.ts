@@ -466,6 +466,21 @@ const createStore = (
       );
     },
 
+    /**
+     * For a user who made each habit open: deletes the vault. False: an
+     * encrypted habit is left, and without the vault nobody can read it.
+     */
+    discardVault: db.transaction((userId: number) => {
+      const left = db
+        .query(
+          'SELECT 1 FROM user_habits WHERE user_id = ? AND sealed IS NOT NULL',
+        )
+        .get(userId);
+      if (left) return false;
+      db.query('DELETE FROM vaults WHERE user_id = ?').run(userId);
+      return true;
+    }),
+
     /** For a user who lost each key: deletes the vault and what is in it. */
     destroyVault: db.transaction((userId: number) => {
       db.query(

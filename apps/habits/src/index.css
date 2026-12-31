@@ -650,6 +650,10 @@ input.inline {
   color: var(--blue);
 }
 
+.btn.danger {
+  background: var(--red);
+}
+
 .btn:disabled {
   opacity: 0.5;
 }
@@ -1245,6 +1249,10 @@ button.text-link {
   text-align: center;
   -webkit-user-select: all;
   user-select: all;
+}
+
+.discarded {
+  margin-top: 40px;
 }
 
 .danger-link {
