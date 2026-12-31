@@ -472,6 +472,7 @@ read and change only their own log, and followers see only a part of it.
   private habits as one item with a number. The page of the private habits
   and its dialogs give only a number.
 - **Verification:** Test — `apps/habits/e2e/private.mjs`
+- **Relations:** none
 
 ## REQ-HABITS-030 — A privacy policy that opens with no sign-in
 
