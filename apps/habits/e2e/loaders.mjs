@@ -31,6 +31,13 @@ await run({ name: 'loaders', port: 4196 }, async ({ person, check, shot }) => {
       return e && Number(getComputedStyle(e).opacity);
     }, what);
 
+  /** Where the middle of the icon loader is, in pixels. */
+  const middle = () =>
+    p.$eval('.load-ticks', (e) => {
+      const r = e.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    });
+
   await open('/log');
   hold = '/mine';
   await p.reload({ waitUntil: 'domcontentloaded' });
@@ -39,6 +46,7 @@ await run({ name: 'loaders', port: 4196 }, async ({ person, check, shot }) => {
   await sleep(1900);
   check('an empty page shows the ticks', (await seen('.load-ticks')) === 1);
   await shot(p, 'ticks');
+  const start = await middle();
   await release();
   check('they go after the load', (await seen('.load-ticks')) === null);
 
@@ -50,15 +58,33 @@ await run({ name: 'loaders', port: 4196 }, async ({ person, check, shot }) => {
     hold = path;
     await tap(tab, '.tabs');
     await sleep(900);
-    check(`${tab} shows the line`, (await seen('.load-line')) === 1);
-    if (tab === 'Feed') await shot(p, 'line');
+    check(`${tab} shows the ticks`, (await seen('.load-ticks')) === 1);
+    check(`${tab} has no line`, (await seen('.load-line')) === null);
+    const at = await middle();
+    check(
+      `${tab} has them where the app opens with them`,
+      Math.abs(at.x - start.x) < 1 && Math.abs(at.y - start.y) < 1,
+      JSON.stringify([start, at]),
+    );
+    await sleep(900);
+    await shot(p, `ticks-${tab.split(' ')[0].toLowerCase()}`);
     const width = await p.evaluate(
       () => document.documentElement.scrollWidth - window.innerWidth,
     );
     check(`${tab} fits`, width <= 0);
     await release();
-    check(`${tab} loses the line`, (await seen('.load-line')) === null);
+    check(`${tab} loses the ticks`, (await seen('.load-ticks')) === null);
   }
+
+  hold = '/users';
+  await open('/users');
+  await sleep(1900);
+  check('Friends shows the ticks', (await seen('.load-ticks')) === 1);
+  await shot(p, 'ticks-friends');
+  await release();
+  check('Friends loses the ticks', (await seen('.load-ticks')) === null);
+  await tap('Profile', '.tabs');
+  await sleep(400);
 
   // An old week: the page stays, and only the card loads.
   for (let i = 0; i < 5; i++) await tap('Previous week');
@@ -84,7 +110,7 @@ await run({ name: 'loaders', port: 4196 }, async ({ person, check, shot }) => {
   await release();
   check(
     'a failed load shows the error, not a loader',
-    (await seen('.load-line')) === null &&
+    (await seen('.load-ticks')) === null &&
       (await text()).includes('Could not load the feed.'),
   );
   fail = false;

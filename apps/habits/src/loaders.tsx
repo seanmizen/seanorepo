@@ -23,7 +23,7 @@ const BOXES = [
   [16.8, 16.8],
 ];
 
-/** The icon loader (REQ-HABITS-041), for a page with nothing on it yet. */
+/** The icon loader (REQ-HABITS-041), for a screen with nothing to show yet. */
 export const LoadTicks = ({ size = 64 }: { size?: number }) => (
   <output className="load-ticks" aria-label="Loading">
     <svg width={size} height={size} viewBox="0 0 29.8 29.8" aria-hidden="true">
@@ -49,6 +49,13 @@ export const LoadTicks = ({ size = 64 }: { size?: number }) => (
       ))}
     </svg>
   </output>
+);
+
+/** The icon loader on a page that has only its heading yet. */
+export const LoadBody = () => (
+  <div className="load-body">
+    <LoadTicks />
+  </div>
 );
 
 export const LoadPage = () => (

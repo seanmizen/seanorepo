@@ -142,6 +142,16 @@
   }
 }
 
+/* In the middle of the space above the tabs, as when the app opens. */
+.load-body {
+  position: fixed;
+  inset: 0 0 83px;
+  display: grid;
+  place-items: center;
+  padding-top: env(safe-area-inset-top);
+  pointer-events: none;
+}
+
 /* One box in a button: its edge runs round, then it gets a tick. */
 .save-box {
   display: inline-flex;

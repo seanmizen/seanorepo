@@ -15,7 +15,7 @@ import {
   type PublicUser,
   removeFollower,
 } from './api';
-import { LoadLine } from './loaders';
+import { LoadBody, LoadLine } from './loaders';
 import { useFind } from './me';
 import { Link, replace, userPath } from './route';
 import { Avatar, FollowPill, InviteButton } from './social';
@@ -262,7 +262,7 @@ export const PeoplePage = ({
       ) : (
         <>
           {error && <p className="error hint">Could not load your friends.</p>}
-          {!people && !error && <LoadLine />}
+          {!people && !error && <LoadBody />}
           {people && (
             <>
               <div className="section-label">
@@ -315,7 +315,7 @@ export const PeoplePage = ({
               )}
             </>
           )}
-          <InviteButton username={username} />
+          {(people || error) && <InviteButton username={username} />}
         </>
       )}
       {removing && (
