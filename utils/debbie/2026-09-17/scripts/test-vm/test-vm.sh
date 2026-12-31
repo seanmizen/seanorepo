@@ -704,6 +704,7 @@ HW_EOF
     composes=("${composes[@]#"$root"/}")
     COPYFILE_DISABLE=1 tar -C "$root" -cf - "$gen/services/deploy.sh" "$gen/services/release-poll.sh" \
         scripts/log.sh scripts/prod-docker-all.sh scripts/prod-docker-all.test.sh \
+        scripts/select-apps.mjs scripts/select-apps.test.mjs \
         apps/crm/scripts/prod-docker.sh "${composes[@]}" infra/edge/docker-compose.yml \
         | ssh "${ssh_opts[@]}" "$target" "mkdir -p /tmp/under-test && tar -C /tmp/under-test -xf -" \
             > /dev/null 2>&1 || true

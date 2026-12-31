@@ -21,8 +21,14 @@ The flow:
 3. On every machine, `custom-release-poll.timer` checks `origin/release`
    every two minutes. When it moves, the checkout moves and
    `custom-deploy.service` runs `utils/debbie/2026-09-17/services/deploy.sh`.
-   That script runs `yarn prod:docker`, and restarts cloudflared only if
-   `apps/cloudflared/config.yml` changed.
+   That script runs `yarn prod:docker --since <last deployed commit>`, which
+   builds only the apps that changed (REQ-DEPLOY-008). It restarts cloudflared
+   only if `apps/cloudflared/config.yml` changed.
+
+`scripts/select-apps.mjs` finds the inputs of each app in its compose file and
+dockerfiles. A new app needs no list. Each other app starts with the image that
+it has, and gets a changed secret file. It gets no new base image: run
+`deploy.sh --force` for that.
 
 Before you ask Sean to release, run `yarn prod:docker` locally, then
 `scripts/test-deployment.sh`. If ports or hostnames changed,

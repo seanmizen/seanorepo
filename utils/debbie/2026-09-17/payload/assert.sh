@@ -733,7 +733,7 @@ scratch_release() {
 # This check uses the real Docker. The shims replace yarn, systemctl and sudo.
 # `yarn prod:docker` becomes `docker compose up` for each app of the scratch
 # checkout. The docker shim sends each command to Docker, but it records the
-# edge, the edge network and the image prune and does not run them. deploy.sh
+# edge, the edge network and the two prunes and does not run them. deploy.sh
 # removes only the containers whose compose files were in its own checkout,
 # and here that is the scratch checkout. So the check cannot remove a container
 # of this host. It removes its containers, networks and image when it ends.
@@ -747,7 +747,7 @@ deploy_renamed_app() {
     port=$((40000 + RANDOM % 20000))
     "$real" image inspect "$img" > /dev/null 2>&1 || had_image=no
 
-    printf '#!/bin/sh\ncase "$*" in\n  *infra/edge/*|"image prune"*|"network "*) echo "docker $*" >> "%s/calls"; exit 0 ;;\nesac\nexec "%s" "$@"\n' \
+    printf '#!/bin/sh\ncase "$*" in\n  *infra/edge/*|"image prune"*|"builder prune"*|"network "*) echo "docker $*" >> "%s/calls"; exit 0 ;;\nesac\nexec "%s" "$@"\n' \
         "$t" "$real" > "$t/bin/docker"
     printf '#!/bin/sh\necho "yarn $*" >> "%s/calls"\n[ "$1" = prod:docker ] || exit 0\nrc=0\nfor f in "$REPO_DIR"/apps/*/docker-compose.yml; do docker compose -f "$f" up --detach --quiet-pull || rc=1; done\nexit $rc\n' \
         "$t" > "$t/bin/yarn"
@@ -801,6 +801,66 @@ deploy_failed_app() {
     [ "$(grep -c "^yarn prod:docker" "$t/calls")" = 2 ] || rc=1
     grep -q "trying again" "$t/out2" || rc=1
     grep -q "not restarting custom-cloudflared.service" "$t/out2" || rc=1
+    rm -rf "$t"
+    return "$rc"
+}
+
+# REQ-DEPLOY-008: the deploy gives the last deployed commit to
+# `yarn prod:docker` only when every app runs the code of that commit. The
+# shims only record. Each case sets the marker and then reads the arguments of
+# `yarn prod:docker`. "all" is the command with no argument.
+# REQ-DEPLOY-009: each deploy trims the build cache. The docker shim fails that
+# command, and the deploy must still exit 0.
+# Returns 0 when every part of the check passed.
+deploy_only_changed() {
+    local t="$1" rc=0 new old boot
+    new="$(scratch_release "$t")"
+    git -C "$t/machine" pull -q
+    old="$(git -C "$t/machine" rev-parse HEAD~1)"
+    boot="$(cat /proc/sys/kernel/random/boot_id)"
+    mkdir -p "$t/roles"
+    printf '#!/bin/sh\necho "docker $*" >> "%s/calls"\ncase "$*" in\n  "builder prune"*) exit 1 ;;\n  "ps -a"*) cat "%s/ps" 2> /dev/null ;;\nesac\nexit 0\n' \
+        "$t" "$t" > "$t/bin/docker"
+    # The marker during `yarn prod:docker` is what a deploy leaves behind when
+    # something stops it there.
+    printf '#!/bin/sh\necho "yarn $*" >> "%s/calls"\n[ "$1" != prod:docker ] || cp "%s/marker" "%s/during" 2> /dev/null || true\n' \
+        "$t" "$t" "$t" > "$t/bin/yarn"
+    chmod +x "$t/bin/docker" "$t/bin/yarn"
+
+    # expect <all|since> <case> [deploy.sh argument]
+    expect() {
+        local want="yarn prod:docker" got
+        [ "$1" = all ] || want="yarn prod:docker --since $old"
+        : > "$t/calls"
+        PATH="$t/bin:$PATH" REPO_DIR="$t/machine" DEPLOY_LOCK_FILE="$t/lock" ROLES_DIR="$t/roles" \
+            DEPLOY_MARKER="$t/marker" XDG_STATE_HOME="$t/state" "$DEPLOY_UNDER_TEST" "${@:3}" > "$t/out" 2>&1 \
+            || { echo "$2: the deploy failed"; rc=1; }
+        got="$(grep '^yarn prod:docker' "$t/calls")"
+        [ "$got" = "$want" ] || { echo "$2: '$got', not '$want'"; rc=1; }
+        grep -q '^docker builder prune --force --max-used-space 20GB$' "$t/calls" \
+            || { echo "$2: the build cache was not trimmed"; rc=1; }
+        [ "$(cat "$t/marker")" = "$(printf '%s\n' "$new" "$boot" ok)" ] \
+            || { echo "$2: the marker is wrong"; rc=1; }
+    }
+
+    expect all "no marker"
+    printf '%s\n' "$old" "$boot" ok > "$t/marker"
+    expect since "the checkout moved"
+    [ "$(cat "$t/during")" = "$(printf '%s\n' "$old" "$boot" failed)" ] \
+        || { echo "a deploy that stops early does not leave a failed marker"; rc=1; }
+    cp "$t/during" "$t/marker"
+    expect all "the last deploy failed or did not finish"
+    printf '%s\n' "$old" "$boot" ok > "$t/marker"
+    expect all "--force" --force
+    printf '%s\n' "$old" a-previous-boot ok > "$t/marker"
+    expect all "a reboot"
+    printf '%s\n' 0123456789012345678901234567890123456789 "$boot" ok > "$t/marker"
+    expect all "an old commit that is not in the repository"
+    mkdir -p "$t/machine/apps/x"
+    touch "$t/machine/apps/x/docker-compose.yml"
+    echo "x|created|x|$t/machine/apps/x/docker-compose.yml" > "$t/ps"
+    printf '%s\n' "$old" "$boot" ok > "$t/marker"
+    expect all "the deploy removed a container that never started"
     rm -rf "$t"
     return "$rc"
 }
@@ -1100,6 +1160,11 @@ if [ "$PHASE" = provisioned ]; then
             'deploy_renamed_app "$(mktemp -d)"'
         check "a failed app does not stop the tunnel step, and the deploy exits non-zero" \
             'deploy_failed_app "$(mktemp -d)"'
+        # REQ-DEPLOY-008 and REQ-DEPLOY-009: see deploy_only_changed above.
+        check "the deploy builds only the changed apps, or every app when it cannot be sure" \
+            'deploy_only_changed "$(mktemp -d)"'
+        check "the selection of the changed apps is correct" \
+            'node --test "$(dirname "$DEPLOY_UNDER_TEST")/../../../../scripts/select-apps.test.mjs"'
         # REQ-SERVER-022: see deploy_missing_secret above.
         check "a webserver with a missing secret file stops before yarn prod:docker" \
             'deploy_missing_secret "$(mktemp -d)"'
@@ -1119,6 +1184,8 @@ if [ "$PHASE" = provisioned ]; then
         sk "the deploy runs once per checkout and again after a reboot" "$behaviour_skip_reason"
         sk "the deploy removes the old container of a renamed app and starts the new one" "$behaviour_skip_reason"
         sk "a failed app does not stop the tunnel step, and the deploy exits non-zero" "$behaviour_skip_reason"
+        sk "the deploy builds only the changed apps, or every app when it cannot be sure" "$behaviour_skip_reason"
+        sk "the selection of the changed apps is correct" "$behaviour_skip_reason"
         sk "a webserver with a missing secret file stops before yarn prod:docker" "$behaviour_skip_reason"
         sk "each deploy line has a level, tool output is at debug, and a failure shows its output at error" "$behaviour_skip_reason"
         sk "the deploy path runs build tools only in run_quiet" "$behaviour_skip_reason"
@@ -1158,6 +1225,8 @@ else
     sk "the deploy runs once per checkout and again after a reboot" "setup-developer-environment.sh clones the checkout"
     sk "the deploy removes the old container of a renamed app and starts the new one" "setup-developer-environment.sh clones the checkout"
     sk "a failed app does not stop the tunnel step, and the deploy exits non-zero" "setup-developer-environment.sh clones the checkout"
+    sk "the deploy builds only the changed apps, or every app when it cannot be sure" "setup-developer-environment.sh clones the checkout"
+    sk "the selection of the changed apps is correct" "setup-developer-environment.sh clones the checkout"
     sk "a webserver with a missing secret file stops before yarn prod:docker" "setup-developer-environment.sh clones the checkout"
 fi
 
