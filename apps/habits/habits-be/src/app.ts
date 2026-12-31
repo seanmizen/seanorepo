@@ -504,14 +504,25 @@ const buildApp = ({
     },
   );
 
-  /** Deletes each encrypted habit too: nobody can read them without a key. */
-  app.delete<{ Querystring: { vault?: string } }>(
+  /**
+   * Deletes each encrypted habit too: nobody can read them without a key.
+   * With `empty=1`, it deletes nothing while an encrypted habit is left
+   * (REQ-HABITS-028).
+   */
+  app.delete<{ Querystring: { vault?: string; empty?: string } }>(
     '/api/habits/vault',
     { preHandler: signedIn },
     async (request, reply) => {
       const userId = (request.user as User).id;
       if (!store.isVault(userId, String(request.query.vault)))
         return reply.code(409).send(OLD_VAULT);
+      if (request.query.empty === '1') {
+        if (!store.discardVault(userId))
+          return reply.code(409).send({
+            error: 'You added a private habit on another device. Try again.',
+          });
+        return { ok: true };
+      }
       store.destroyVault(userId);
       return { ok: true };
     },

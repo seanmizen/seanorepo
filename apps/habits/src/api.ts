@@ -197,8 +197,13 @@ export const addVaultKey = (vault: string, key: VaultKey) =>
 export const putSealedOrder = (vault: string, sealed: string) =>
   call('/vault/order', { method: 'PUT', body: { vault, sealed } });
 
+/** Deletes each encrypted habit too. */
 export const deleteVault = (vault: string) =>
   call(`/vault?vault=${vault}`, { method: 'DELETE' });
+
+/** The server refuses this while an encrypted habit is left. */
+export const discardVault = (vault: string) =>
+  call(`/vault?vault=${vault}&empty=1`, { method: 'DELETE' });
 
 export const createSealed = (vault: string, slug: string, sealed: string) =>
   call('/sealed', { method: 'POST', body: { vault, slug, sealed } });

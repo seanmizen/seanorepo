@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   ApiError,
-  type BotherResult,
-  bother,
   getProfile,
   type Profile,
   type Settings,
@@ -10,26 +8,13 @@ import {
   signOut,
 } from './api';
 import { addDays, dateKey, fromKey, inPause, todayKey } from './day';
+import { PrivacyLink } from './PrivacyPage';
 import { Link, replace, userPath } from './route';
 import { SettingsGroup } from './Settings';
-import { Avatar, Chips, dayLabel, InviteButton } from './social';
-import { toast } from './toast';
+import { Avatar, BotherButton, Chips, dayLabel, InviteButton } from './social';
 
 /** The weeks of day squares on the page. */
 const WEEKS = 6;
-
-/** The pop-up after a press on "Bother" (REQ-HABITS-027). */
-const botherText = (result: BotherResult, name: string) =>
-  ({
-    sent: `You bothered ${name}.`,
-    green:
-      "Nice try - can't bother them! they have completed yesterday's daily habits.",
-    rest: `Can't bother ${name}. Yesterday was a rest day.`,
-    already: `You already bothered ${name} today.`,
-    paused: `Can't bother ${name}. They paused their habits.`,
-    'no-habits': `Can't bother ${name}. ${name} had no public habits yesterday.`,
-    'not-friends': `Can't bother ${name}. They don't follow you.`,
-  })[result];
 
 /**
  * The page /users/<username> (REQ-HABITS-007). With ?add, a user who does
@@ -96,17 +81,6 @@ export const ProfilePage = ({
     }
   };
 
-  const pressBother = async () => {
-    setBusy(true);
-    try {
-      toast(botherText(await bother(username), name));
-    } catch {
-      toast(`Could not bother ${name}. Try again.`);
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const status = new Map(profile?.days.map((d) => [d.date, d.day.status]));
   const cells = Array.from({ length: WEEKS * 7 }, (_, i) => addDays(from, i));
   const recent = [...(profile?.days ?? [])].reverse().slice(0, 7);
@@ -156,14 +130,7 @@ export const ProfilePage = ({
         </button>
       )}
       {profile?.youFollow && (
-        <button
-          type="button"
-          className="btn"
-          disabled={busy}
-          onClick={pressBother}
-        >
-          Bother
-        </button>
+        <BotherButton user={profile.user} className="btn" />
       )}
       {profile?.isYou && <InviteButton username={username} />}
       {note && <output className="muted small center">{note}</output>}
@@ -231,6 +198,7 @@ export const ProfilePage = ({
               Private habits
             </Link>
           )}
+          {profile.isYou && <PrivacyLink />}
           {profile.isYou && (
             <button
               type="button"

@@ -12,6 +12,7 @@
     "build": "yarn rsbuild build",
     "test": "yarn workspace habits-be test && bun test ./src ./server.test.mjs",
     "test:private": "yarn rsbuild build && node e2e/private.mjs",
+    "test:feed": "yarn rsbuild build && node e2e/feed.mjs",
     "test:types": "tsc --noEmit && yarn workspace habits-be tsc --noEmit",
     "start:docker": "PUBLISH_ADDR=0.0.0.0 docker compose --profile dev up --build",
     "prod:docker": "docker network create edge >/dev/null 2>&1; BUILD_TARGET=prod docker compose --profile prod up --build --detach",

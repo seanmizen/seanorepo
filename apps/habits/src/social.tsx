@@ -1,6 +1,12 @@
 import { useState } from 'react';
-import type { SharedDay } from './api';
+import {
+  type BotherResult,
+  bother,
+  type PublicUser,
+  type SharedDay,
+} from './api';
 import { userPath } from './route';
+import { toast } from './toast';
 
 /** A round badge with the first letter of the name. The colour comes from the username. */
 export const Avatar = ({
@@ -73,5 +79,50 @@ export const InviteButton = ({ username }: { username: string }) => {
       </button>
       {note && <output className="muted small center">{note}</output>}
     </>
+  );
+};
+
+/** The pop-up after a press on "Bother" (REQ-HABITS-027). */
+const botherText = (result: BotherResult, name: string) =>
+  ({
+    sent: `You bothered ${name}.`,
+    green:
+      "Nice try - can't bother them! they have completed yesterday's daily habits.",
+    rest: `Can't bother ${name}. Yesterday was a rest day.`,
+    already: `You already bothered ${name} today.`,
+    paused: `Can't bother ${name}. They paused their habits.`,
+    'no-habits': `Can't bother ${name}. ${name} had no public habits yesterday.`,
+    'not-friends': `Can't bother ${name}. They don't follow you.`,
+  })[result];
+
+/** Bothers a friend about yesterday. A pop-up says what happened. */
+export const BotherButton = ({
+  user: { username, name },
+  className,
+}: {
+  user: PublicUser;
+  className: string;
+}) => {
+  const [busy, setBusy] = useState(false);
+  const press = async () => {
+    setBusy(true);
+    try {
+      toast(botherText(await bother(username), name));
+    } catch {
+      toast(`Could not bother ${name}. Try again.`);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <button
+      type="button"
+      className={className}
+      aria-label={`Bother ${name}`}
+      disabled={busy}
+      onClick={press}
+    >
+      Bother
+    </button>
   );
 };
