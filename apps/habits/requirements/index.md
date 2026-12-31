@@ -35,6 +35,8 @@
 | [`REQ-HABITS-028`](habits.md#req-habits-028--a-user-can-discard-the-passkey-and-the-recovery-code) | A user can discard the passkey and the recovery code | active | functional | P2 | sean |
 | [`REQ-HABITS-029`](habits.md#req-habits-029--the-name-of-a-private-habit-shows-only-on-the-log) | The name of a private habit shows only on the log | active | constraint | P1 | sean |
 | [`REQ-HABITS-030`](habits.md#req-habits-030--a-privacy-policy-that-opens-with-no-sign-in) | A privacy policy that opens with no sign-in | active | functional | P1 | sean |
+| [`REQ-HABITS-031`](habits.md#req-habits-031--notifications-on-a-phone-with-a-number-on-the-icon) | Notifications on a phone, with a number on the icon | active | functional | P1 | sean |
+| [`REQ-HABITS-032`](habits.md#req-habits-032--the-page-asks-before-the-phone-asks-at-most-two-times) | The page asks before the phone asks, at most two times | active | constraint | P2 | sean |
 
 ## Dependency graph
 

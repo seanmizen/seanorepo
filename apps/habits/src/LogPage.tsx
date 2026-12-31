@@ -1,6 +1,7 @@
 import { useContext, useEffect } from 'react';
 import { type Entry, habitState } from '../habits-be/src/habit';
 import { AddHabits } from './AddPage';
+import { AskNotifs } from './AskNotifs';
 import {
   addDays,
   type Entries,
@@ -185,6 +186,7 @@ export const LogPage = ({ date, days, load, update, saveState }: Props) => {
               />
             ))}
           </div>
+          {logged > 0 && <AskNotifs place="log" />}
           <p className="footnote">
             Green means done, yellow means partly done, and purple means a rest
             day. Tap a row to log it.

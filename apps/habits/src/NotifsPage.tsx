@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { AskNotifs } from './AskNotifs';
 import {
   dismiss,
   dismissAll,
@@ -177,6 +178,7 @@ export const NotifsPage = ({ onRead }: { onRead: () => void }) => {
       )}
       {fresh.length > 0 && (
         <>
+          <AskNotifs place="tray" />
           <div className="section-label">NEW</div>
           <div className="group">{fresh.map(row)}</div>
         </>

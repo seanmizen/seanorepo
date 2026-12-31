@@ -1450,3 +1450,18 @@ button.text-link {
 .policy ul {
   padding-left: 20px;
 }
+
+.group.ask {
+  margin-top: 24px;
+  padding: 16px 0 12px;
+  text-align: center;
+}
+
+.group.ask b {
+  display: block;
+  margin: 0 16px;
+}
+
+.group.ask p {
+  margin: 4px 16px 0;
+}

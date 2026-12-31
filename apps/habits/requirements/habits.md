@@ -489,3 +489,39 @@ read and change only their own log, and followers see only a part of it.
   what habits stores or sends changes this page too.
 - **Verification:** Test — `apps/habits/src/route.test.ts`
 - **Relations:** none
+
+## REQ-HABITS-031 — Notifications on a phone, with a number on the icon
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1565
+- **Type:** functional
+- **Priority:** P1
+- **Statement:** The backend shall send each new item of the notif tray, with
+  the number of unread items, to the devices where the user turned
+  notifications on.
+- **Rationale:** The user of a home-screen app expects a notification and a red
+  number. The switch is for one device, separate from the emails. A device goes
+  with its session, so sign-out ends its notifications. The text says only what
+  the notif tray says, and never a private habit. The address comes from the
+  user, so the backend sends only to the hosts of the known push services. The
+  VAPID key is in the database, because a new key ends each subscription.
+- **Verification:** Test — `apps/habits/habits-be/src/push.test.ts`,
+  `apps/habits/e2e/notifs.mjs`
+- **Relations:** none
+
+## REQ-HABITS-032 — The page asks before the phone asks, at most two times
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1565
+- **Type:** constraint
+- **Priority:** P2
+- **Statement:** The page shall offer notifications only with a card, one time on
+  the log after an entry and one time in the notif tray with a new item, until
+  the user taps "Not now" there.
+- **Rationale:** Sean wants people to use notifications, and does not want to
+  annoy them. A phone asks one time, and "Don't Allow" is hard to take back, so
+  only a tap on "Turn on notifications" opens the question of the phone.
+- **Verification:** Test — `apps/habits/e2e/notifs.mjs`
+- **Relations:** none
