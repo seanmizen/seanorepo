@@ -64,6 +64,11 @@ describe('the URL of each view (REQ-HABITS-013)', () => {
     expect(at('/private')).toEqual({ view: 'private' });
   });
 
+  test('the privacy policy has a URL (REQ-HABITS-030)', () => {
+    expect(parseRoute('/privacy', '')).toEqual({ view: 'privacy' });
+    expect(parseRoute('/privacy/x', '')).toEqual({ view: 'missing' });
+  });
+
   test('an unknown path, a bad date and a future date are missing', () => {
     for (const url of [
       '/nope',

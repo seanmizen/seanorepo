@@ -11,6 +11,7 @@ import { forgetKeys } from './keyStore';
 import { LogPage } from './LogPage';
 import { NotifsPage } from './NotifsPage';
 import { PeoplePage } from './PeoplePage';
+import { PrivacyPage } from './PrivacyPage';
 import { CodePage, PrivatePage } from './PrivatePage';
 import { ProfilePage } from './ProfilePage';
 import { PausedContext } from './paused';
@@ -88,6 +89,7 @@ const TITLES: Record<Route['view'], string> = {
   feed: 'Feed',
   notifs: 'Notif tray',
   people: 'People',
+  privacy: 'Privacy policy',
   user: 'People',
   missing: 'Not found',
 };
@@ -231,6 +233,14 @@ const Main = ({
               <FeedPage username={me.username} />
             ) : route.view === 'notifs' ? (
               <NotifsPage onRead={onRead} />
+            ) : route.view === 'privacy' ? (
+              <PrivacyPage
+                back={
+                  <Link className="link back" href={userPath(me.username)}>
+                    ‹ Profile
+                  </Link>
+                }
+              />
             ) : route.view === 'missing' ? (
               <MissingPage />
             ) : loaded === null ? null : route.view === 'private' ? (
@@ -268,7 +278,8 @@ const Main = ({
                 const on =
                   route.view === t.view ||
                   (t.view === 'profile' &&
-                    (isMe || ['private', 'code'].includes(route.view))) ||
+                    (isMe ||
+                      ['private', 'code', 'privacy'].includes(route.view))) ||
                   (t.view === 'log' &&
                     ['edit', 'habit', 'add', 'new'].includes(route.view));
                 return (
@@ -306,6 +317,10 @@ const App = () => {
   const [unread, setUnread] = useState(0);
   const [failed, setFailed] = useState(false);
   const [oldLink, setOldLink] = useState(false);
+  const isPolicy = useUrl().split('?')[0] === '/privacy';
+  useEffect(() => {
+    if (isPolicy) document.title = 'Privacy policy · Habits';
+  }, [isPolicy]);
 
   const refresh = useCallback(() => {
     getMe()
@@ -339,6 +354,17 @@ const App = () => {
     if (signedOut) forgetKeys();
   }, [signedOut]);
 
+  // Before the sign-in too, and when the server does not answer.
+  if (isPolicy && (me === undefined ? failed : !me?.username))
+    return (
+      <PrivacyPage
+        back={
+          <Link className="link back" href="/">
+            ‹ Habits
+          </Link>
+        }
+      />
+    );
   if (me === undefined) {
     return failed ? (
       <div className="banner" role="alert">

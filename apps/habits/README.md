@@ -54,6 +54,7 @@ Each view has a URL (REQ-HABITS-013). `src/route.tsx` reads it:
 | `/private/code` | Get a new recovery code (REQ-HABITS-024). |
 | `/calendar`, `/calendar/YYYY-MM` | Calendar: this month, or that month. `?habits=gym,creatine` colours the days for only those habits: green when each one is done, yellow for some, purple for a rest day (REQ-HABITS-015). |
 | `/feed`, `/notifs` | Feed, Notif tray. The old address `/inbox` goes to `/notifs`. |
+| `/privacy` | The privacy policy, with no sign-in too (REQ-HABITS-030). |
 | `/users` | People: who you follow, who follows you, and a search by username (REQ-HABITS-014). |
 | `/users/<username>` | The page of a user. |
 

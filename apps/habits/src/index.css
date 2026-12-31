@@ -1430,3 +1430,23 @@ button.text-link {
     animation: none;
   }
 }
+
+.policy {
+  padding: 0 16px;
+  font-size: 16px;
+  line-height: 23px;
+}
+
+.policy h2 {
+  margin: 24px 0 4px;
+  font-size: 18px;
+}
+
+.policy p,
+.policy ul {
+  margin: 8px 0;
+}
+
+.policy ul {
+  padding-left: 20px;
+}
