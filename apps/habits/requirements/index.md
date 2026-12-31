@@ -42,6 +42,7 @@
 | [`REQ-HABITS-035`](habits.md#req-habits-035--the-invite-of-a-private-user-says-who-can-use-the-link) | The invite of a private user says who can use the link | active | functional | P2 | sean |
 | [`REQ-HABITS-036`](habits.md#req-habits-036--a-search-for-friends-by-name-and-username) | A search for friends by name and username | active | functional | P1 | sean |
 | [`REQ-HABITS-037`](habits.md#req-habits-037--each-setting-says-exactly-what-it-does) | Each setting says exactly what it does | active | constraint | P2 | sean |
+| [`REQ-HABITS-038`](habits.md#req-habits-038--a-form-never-loses-changes-with-no-question) | A form never loses changes with no question | active | functional | P1 | sean |
 
 ## Dependency graph
 

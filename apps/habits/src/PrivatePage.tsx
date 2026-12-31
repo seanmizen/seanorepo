@@ -5,6 +5,7 @@ import { canUsePasskeys } from './passkey';
 import { go, Link, stateText, userPath } from './route';
 import { lockError, makeOpen, makePrivate, saveOrder } from './sealed';
 import { deviceName, toast } from './toast';
+import { LeaveSheet, useUnsaved } from './unsaved';
 import { useHabits } from './useHabits';
 import { hasPasskey, hasRecovery, type OpenVault, useVault } from './useVault';
 
@@ -111,6 +112,8 @@ const SaveCode = ({
 }) => {
   const { busy, run, alert } = useStep();
   const { code } = prepared;
+  // The code works only after finish().
+  const { leave, stay, release } = useUnsaved(true, '/private');
   const copy = () =>
     navigator.clipboard.writeText(code).then(
       () => toast('Copied to clipboard'),
@@ -124,6 +127,7 @@ const SaveCode = ({
   const finish = () =>
     run(async () => {
       await prepared.finish();
+      release();
       onDone?.();
     });
   return (
@@ -168,6 +172,15 @@ const SaveCode = ({
         >
           I’ve saved it
         </button>
+      )}
+      {leave && (
+        <LeaveSheet
+          title="This code doesn’t work yet"
+          text="It starts to work when you tap “I’ve saved it”. If you leave now, don’t keep this code."
+          leaveText="Leave without this code"
+          onLeave={leave}
+          onStay={stay}
+        />
       )}
     </>
   );

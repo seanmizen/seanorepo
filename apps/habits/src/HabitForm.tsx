@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   emptyEntry,
   type Field,
@@ -22,6 +22,7 @@ import {
   makePrivate,
   saveOrder,
 } from './sealed';
+import { LeaveSheet, useUnsaved } from './unsaved';
 import { useHabits } from './useHabits';
 import { useVault } from './useVault';
 
@@ -137,11 +138,19 @@ const EACH: Record<Field['kind'], string> = {
 const Options = ({
   options,
   onChange,
+  onTyping,
 }: {
   options: string[];
   onChange: (o: string[]) => void;
+  /** The box has a text that is not an option yet. */
+  onTyping: (typing: boolean) => void;
 }) => {
   const [text, setText] = useState('');
+  const typing = text.trim() !== '';
+  useEffect(() => {
+    onTyping(typing);
+    return () => onTyping(false);
+  }, [typing, onTyping]);
   const add = () => {
     // "Legs, Push, Pull" adds three.
     const more = text
@@ -197,11 +206,13 @@ const FieldCard = ({
   alone,
   onChange,
   onRemove,
+  onTyping,
 }: {
   field: Field;
   alone: boolean;
   onChange: (f: Field) => void;
   onRemove: () => void;
+  onTyping: (typing: boolean) => void;
 }) => (
   <div className="group form thing">
     <label className="sub-row">
@@ -260,6 +271,7 @@ const FieldCard = ({
       <Options
         options={f.options}
         onChange={(options) => onChange({ ...f, options })}
+        onTyping={onTyping}
       />
     )}
     {!alone && (
@@ -364,7 +376,15 @@ const HabitForm = ({
     (isPrivate && !(habit?.private && habit.sealed === null)) ||
     Boolean(habit?.sealed);
 
-  const save = async () => {
+  // Any change since the page opened, and a half-typed option.
+  const [typing, setTyping] = useState(false);
+  const now = JSON.stringify([name.trim(), spec, role, isPrivate, share]);
+  const [first] = useState(now);
+  const dirty = typing || now !== first;
+  const back = habit ? '/log/edit' : '/log/add';
+  const { leave, stay, release } = useUnsaved(dirty, back);
+
+  const save = async (then: () => void) => {
     if (problem || typeof checked === 'string') {
       setError(problem);
       return;
@@ -407,16 +427,25 @@ const HabitForm = ({
         ).catch(() => undefined);
       }
       await refresh();
-      go(habit ? '/log/edit' : '/log');
+      release();
+      then();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Not saved. Try again.');
       setBusy(false);
     }
   };
+  const latest = useRef(save);
+  latest.current = save;
+  /** First the keyboard closes, and that adds a half-typed option. */
+  const press = (then: () => void) => {
+    if (document.activeElement instanceof HTMLElement)
+      document.activeElement.blur();
+    setTimeout(() => latest.current(then));
+  };
 
   return (
     <main className="page">
-      <Link className="link back" href={habit ? '/log/edit' : '/log/add'}>
+      <Link className="link back" href={back}>
         ‹ {habit ? 'Edit habits' : 'Add a habit'}
       </Link>
       <header className="head">
@@ -488,6 +517,7 @@ const HabitForm = ({
             setFields(fields.map((x) => (x.id === f.id ? next : x)))
           }
           onRemove={() => setFields(fields.filter((x) => x.id !== f.id))}
+          onTyping={setTyping}
         />
       ))}
       {fields.length < LIMITS.fields && (
@@ -608,14 +638,41 @@ const HabitForm = ({
       {isPrivate && needsKey && <VaultGate />}
       <NewVaultNote />
 
-      {error && (
-        <p className="error small hint" role="alert">
-          {error}
-        </p>
+      <div className="save-bar">
+        {error && (
+          <p className="error small hint" role="alert">
+            {error}
+          </p>
+        )}
+        <button
+          type="button"
+          className="btn"
+          disabled={busy || (Boolean(habit) && !dirty)}
+          onClick={() => press(() => go(habit ? '/log/edit' : '/log'))}
+        >
+          {habit ? 'Save' : 'Add to my log'}
+        </button>
+      </div>
+      {leave && (
+        <LeaveSheet
+          title={habit ? 'Save your changes?' : 'Add this habit?'}
+          text={
+            habit
+              ? `You changed ${habit.name}, but didn’t save it.`
+              : 'You started a new habit, but didn’t add it to your log.'
+          }
+          save={{
+            text: habit ? 'Save' : 'Add to my log',
+            onSave: () => {
+              stay();
+              press(leave);
+            },
+          }}
+          leaveText={habit ? 'Discard changes' : 'Discard habit'}
+          onLeave={leave}
+          onStay={stay}
+        />
       )}
-      <button type="button" className="btn" disabled={busy} onClick={save}>
-        {habit ? 'Save' : 'Add to my log'}
-      </button>
     </main>
   );
 };

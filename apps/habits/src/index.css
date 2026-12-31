@@ -1498,3 +1498,24 @@ a.add-friend {
 a.add-friend.btn {
   display: flex;
 }
+
+/* Always on the screen, above the tabs (REQ-HABITS-038). */
+.save-bar {
+  position: sticky;
+  bottom: max(56px, calc(49px + env(safe-area-inset-bottom)));
+  z-index: 5;
+  margin-top: 8px;
+  padding: 10px 0;
+  background: var(--bar);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+  border-top: 0.5px solid var(--sep);
+}
+
+.save-bar .btn {
+  margin-top: 0;
+}
+
+.save-bar .error {
+  margin: 0 32px 8px;
+}
