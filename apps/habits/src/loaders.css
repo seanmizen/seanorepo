@@ -152,22 +152,26 @@
   pointer-events: none;
 }
 
-/* Pull down to refresh (REQ-HABITS-042). The boxes are above the page, so
-   they come down with it. --pull goes from 0 to 1: first the boxes appear,
-   then they get their ticks. */
+/* Pull down to refresh (REQ-HABITS-042). The boxes stay at the top of the
+   screen, and the page goes down from them. --pull goes from 0 to 1: first
+   the boxes appear, then they get their ticks. */
 .pull {
-  --lap: 1.2s;
-  position: relative;
+  --lap: 0.9s;
   transition: padding-top 0.3s ease-out;
 }
 
 .pull[data-held] {
-  padding-top: 52px;
+  padding-top: 40px;
+}
+
+/* Away first, then the page closes up. */
+.pull[data-pull="close"] {
+  transition-delay: 0.1s;
 }
 
 .pull-ticks {
-  position: absolute;
-  top: calc(env(safe-area-inset-top) - 24px);
+  position: fixed;
+  top: calc(env(safe-area-inset-top) + 14px);
   left: 0;
   right: 0;
   display: grid;
@@ -175,23 +179,29 @@
   line-height: 0;
   visibility: hidden;
   pointer-events: none;
-  transition: transform 0.3s ease-out;
+  /* Its own layer, so iOS draws it in the open part too. */
+  will-change: transform, opacity;
 }
 
 .pull[data-pull] .pull-ticks {
   visibility: visible;
 }
 
-/* They stay in the open part when the page is held. */
-.pull[data-held] .pull-ticks {
-  transform: translateY(48px);
+.pull[data-pull="busy"] .pull-ticks,
+.pull[data-pull="done"] .pull-ticks,
+.pull[data-pull="close"] .pull-ticks {
+  transition:
+    transform 0.15s ease-in,
+    opacity 0.15s;
+}
+
+.pull[data-pull="close"] .pull-ticks,
+.pull[data-away] .pull-ticks {
+  opacity: 0;
 }
 
 .pull[data-pull="close"] .pull-ticks {
-  opacity: 0;
-  transition:
-    transform 0.3s ease-out,
-    opacity 0.2s;
+  transform: scale(0.6);
 }
 
 .pull-ticks svg {
@@ -241,8 +251,10 @@
   animation: pull-lap var(--lap) calc(var(--i) * 0.1s) infinite;
 }
 
-.pull[data-pull="done"] .pull-ticks g {
-  animation: pull-done 0.3s ease-out;
+/* A pop when it starts, and a pop when it ends. */
+.pull[data-pull="busy"] .pull-ticks svg,
+.pull[data-pull="done"] .pull-ticks svg {
+  animation: pull-pop 0.3s ease-out;
 }
 
 @keyframes pull-lap {
@@ -265,9 +277,9 @@
   }
 }
 
-@keyframes pull-done {
+@keyframes pull-pop {
   40% {
-    transform: scale(1.15);
+    transform: scale(1.25);
   }
 }
 

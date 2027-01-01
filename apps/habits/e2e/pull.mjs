@@ -18,7 +18,10 @@ const actAsPhone = () => {
   });
   window.band = (px) => {
     y = px;
-    document.querySelector('.app').style.translate = px ? `0 ${px}px` : 'none';
+    // As on iOS, a fixed part of the page does not move with the band.
+    const app = document.querySelector('.app');
+    app.style.position = 'relative';
+    app.style.top = `${px}px`;
     window.dispatchEvent(new Event('scroll'));
   };
   window.finger = (type) => {
@@ -59,6 +62,8 @@ await run(
           ticked: [...e.querySelectorAll('.pull-ticks .full')].filter(
             (f) => Number(getComputedStyle(f).opacity) === 1,
           ).length,
+          top: Math.round(b.top + b.height / 2),
+          // All of it is on the screen, and not on the heading.
           clear: b.top >= 0 && b.bottom <= h.top,
           head: h.top,
         };
@@ -79,11 +84,13 @@ await run(
     check('at rest there is nothing', !rest.seen && rest.state === 'rest');
     loads = 0;
 
-    await pull(60);
+    await pull(20);
+    check('a touch of a pull shows nothing', !(await now()).seen);
+    await pull(70);
     const part = await now();
     check(
       'a part of a pull gives a part of the ticks',
-      part.seen && part.ticked > 0 && part.ticked < 4,
+      part.seen && part.ticked > 0 && part.ticked < 4 && part.clear,
       JSON.stringify(part),
     );
     await shot(p, 'part');
@@ -97,27 +104,30 @@ await run(
 
     // Bob changes, so the refresh has something to show.
     await bob.api('PUT', '/me', { username: 'bob', name: 'Bobby' });
-    const t = Date.now();
     await pull(100);
     const busy = await now();
     check(
       'a full pull starts the refresh, with the finger still down',
-      busy.state === 'busy' && loads === 1,
+      busy.state === 'busy' && loads === 1 && busy.clear,
       JSON.stringify([busy, loads]),
     );
     await shot(p, 'full');
+    // The finger stays down for more than a lap: it goes on.
+    await sleep(1200);
+    check('it waits for the finger', (await now()).state === 'busy');
+    const t = Date.now();
     await letGo();
     await sleep(500);
     const held = await now();
     check(
       'the page stays open for the loader',
-      held.held && held.state === 'busy' && held.clear,
+      held.held && held.state === 'busy' && held.clear && held.top === part.top,
       JSON.stringify(held),
     );
     await shot(p, 'busy');
     check('the feed is new', (await text()).includes('Bobby'));
     await p.waitForSelector('.pull[data-pull="done"]');
-    check('it runs for one lap or more', Date.now() - t >= 1200);
+    check('it runs for a lap with the finger up', Date.now() - t >= 900);
     const done = await now();
     check('it ends with four ticks', done.ticked === 4, JSON.stringify(done));
     await shot(p, 'done');
@@ -133,6 +143,21 @@ await run(
     // A flick that hits the top is not a pull.
     for (const y of [40, 90, 40, 0]) await band(y);
     check('a bounce with no finger does nothing', loads === 1, loads);
+
+    // A scroll down during the refresh: the boxes do not cover the page.
+    await pull(100);
+    await letGo();
+    await p.evaluate(() => {
+      document.body.style.minHeight = '2000px';
+      window.scrollTo(0, 120);
+    });
+    await sleep(400);
+    check(
+      'a scroll down hides the loader',
+      await p.$eval('.pull-ticks', (e) => getComputedStyle(e).opacity === '0'),
+    );
+    await p.evaluate(() => window.scrollTo(0, 0));
+    await p.waitForSelector('.pull:not([data-pull])');
 
     fail = true;
     await pull(100);

@@ -681,10 +681,12 @@ read and change only their own log, and followers see only a part of it.
 - **Priority:** P2
 - **Statement:** When a user pulls the feed down by the full distance in the app
   on an iPhone home screen, the page shall load the feed again and show the
-  icon loader for one full lap or more.
+  icon loader, whole and at one fixed place, for one full lap or more after the
+  finger goes up.
 - **Rationale:** Sean wants the refresh of each feed app. The user must see that
   it did a job, also when the answer is instant. The pull draws the four boxes
-  and their ticks, so the user sees when it starts. The rubber band is the one
+  and their ticks, so the user sees when it starts. iOS draws nothing above
+  the top edge of the page, so the loader is fixed to the screen. The rubber band is the one
   of iOS: a page can read it, but cannot tune it. A browser has its own pull to
   refresh, so the page adds none there.
 - **Verification:** Test — `apps/habits/e2e/pull.mjs`. The test sets `scrollY`
