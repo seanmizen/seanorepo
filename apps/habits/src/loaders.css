@@ -152,6 +152,125 @@
   pointer-events: none;
 }
 
+/* Pull down to refresh (REQ-HABITS-042). The boxes are above the page, so
+   they come down with it. --pull goes from 0 to 1: first the boxes appear,
+   then they get their ticks. */
+.pull {
+  --lap: 1.2s;
+  position: relative;
+  transition: padding-top 0.3s ease-out;
+}
+
+.pull[data-held] {
+  padding-top: 52px;
+}
+
+.pull-ticks {
+  position: absolute;
+  top: calc(env(safe-area-inset-top) - 24px);
+  left: 0;
+  right: 0;
+  display: grid;
+  justify-items: center;
+  line-height: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: transform 0.3s ease-out;
+}
+
+.pull[data-pull] .pull-ticks {
+  visibility: visible;
+}
+
+/* They stay in the open part when the page is held. */
+.pull[data-held] .pull-ticks {
+  transform: translateY(48px);
+}
+
+.pull[data-pull="close"] .pull-ticks {
+  opacity: 0;
+  transition:
+    transform 0.3s ease-out,
+    opacity 0.2s;
+}
+
+.pull-ticks svg {
+  overflow: visible;
+}
+
+.pull-ticks g {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.pull-ticks .edge {
+  fill: none;
+  stroke: var(--outline);
+}
+
+.pull-ticks .full {
+  fill: var(--green);
+}
+
+.pull-ticks path {
+  fill: none;
+  stroke: #fff;
+  stroke-dasharray: 1;
+}
+
+.pull[data-pull="pull"] .pull-ticks g {
+  --in: clamp(0, var(--pull) * 8 - var(--i), 1);
+  --on: clamp(0, var(--pull) * 8 - 4 - var(--i), 1);
+  opacity: var(--in);
+  transform: scale(calc(0.6 + 0.4 * var(--in)));
+}
+
+.pull[data-pull="pull"] .pull-ticks .full,
+.pull[data-pull="pull"] .pull-ticks path {
+  opacity: var(--on);
+}
+
+.pull[data-pull="pull"] .pull-ticks path {
+  stroke-dashoffset: calc(1 - var(--on));
+}
+
+/* The ticks go and come back, box by box. Each lap starts and ends with all
+   four, so it can stop there with no jump. */
+.pull[data-pull="busy"] .pull-ticks .full,
+.pull[data-pull="busy"] .pull-ticks path {
+  animation: pull-lap var(--lap) calc(var(--i) * 0.1s) infinite;
+}
+
+.pull[data-pull="done"] .pull-ticks g {
+  animation: pull-done 0.3s ease-out;
+}
+
+@keyframes pull-lap {
+  0% {
+    opacity: 1;
+    stroke-dashoffset: 0;
+  }
+  15%,
+  40% {
+    opacity: 0;
+    stroke-dashoffset: 1;
+  }
+  40.1% {
+    opacity: 1;
+  }
+  58%,
+  100% {
+    opacity: 1;
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes pull-done {
+  40% {
+    transform: scale(1.15);
+  }
+}
+
 /* One box in a button: its edge runs round, then it gets a tick. */
 .save-box {
   display: inline-flex;
@@ -225,11 +344,14 @@
   .load-ticks g,
   .load-ticks .full,
   .load-ticks path,
+  .pull .pull-ticks *,
   .save-box .run {
     animation: none;
   }
 
-  .save-box.done path {
+  .save-box.done path,
+  .pull,
+  .pull .pull-ticks {
     transition: none;
   }
 }

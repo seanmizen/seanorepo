@@ -23,31 +23,36 @@ const BOXES = [
   [16.8, 16.8],
 ];
 
+/** The four boxes with their ticks. The CSS of the parent moves them. */
+export const Boxes = ({ size }: { size: number }) => (
+  <svg width={size} height={size} viewBox="0 0 29.8 29.8" aria-hidden="true">
+    {BOXES.map(([x, y], i) => (
+      <g key={`${x} ${y}`} style={nth(i)}>
+        <rect
+          className="edge"
+          x={x + 1}
+          y={y + 1}
+          width="11"
+          height="11"
+          rx="2.6"
+          strokeWidth="1.6"
+        />
+        <rect className="full" x={x} y={y} width="13" height="13" rx="3.3" />
+        <path
+          d={`M${x + 3.1} ${y + 6.8}l2.4 2.3 4.5-4.9`}
+          pathLength="1"
+          strokeWidth="1.9"
+          strokeLinejoin="round"
+        />
+      </g>
+    ))}
+  </svg>
+);
+
 /** The icon loader (REQ-HABITS-041), for a screen with nothing to show yet. */
 export const LoadTicks = ({ size = 64 }: { size?: number }) => (
   <output className="load-ticks" aria-label="Loading">
-    <svg width={size} height={size} viewBox="0 0 29.8 29.8" aria-hidden="true">
-      {BOXES.map(([x, y], i) => (
-        <g key={`${x} ${y}`} style={nth(i)}>
-          <rect
-            className="edge"
-            x={x + 1}
-            y={y + 1}
-            width="11"
-            height="11"
-            rx="2.6"
-            strokeWidth="1.6"
-          />
-          <rect className="full" x={x} y={y} width="13" height="13" rx="3.3" />
-          <path
-            d={`M${x + 3.1} ${y + 6.8}l2.4 2.3 4.5-4.9`}
-            pathLength="1"
-            strokeWidth="1.9"
-            strokeLinejoin="round"
-          />
-        </g>
-      ))}
-    </svg>
+    <Boxes size={size} />
   </output>
 );
 
