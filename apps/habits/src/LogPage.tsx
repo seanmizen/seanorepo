@@ -14,6 +14,7 @@ import {
 import { FindNote } from './FindSetting';
 import { HabitRow } from './HabitRow';
 import { Chevron } from './habits';
+import { toggleHidden, useHidden } from './hidden';
 import { LoadLine } from './loaders';
 import { LockedNote } from './PrivatePage';
 import { PausedContext } from './paused';
@@ -76,6 +77,7 @@ export const LogPage = ({
   const today = todayKey();
   const paused = useContext(PausedContext);
   const { habits, locked, damaged } = useHabits();
+  const hidden = useHidden();
   // The strip shows 7 days. It ends 3 days after the open day, or today.
   const stripEnd = addDays(date, 3) > today ? today : addDays(date, 3);
   const stripStart = addDays(stripEnd, -6);
@@ -104,6 +106,11 @@ export const LogPage = ({
   const rows = habits.filter(
     (h) => h.removedOn === null || (date < h.removedOn && day?.[h.slug]),
   );
+  const hideKey = (h: Habit) => `${username}/${h.slug}`;
+  // The count and the colours must not tell if a hidden habit is done.
+  const isShown = (h: Habit) => !hidden.has(hideKey(h));
+  const shown = rows.filter(isShown);
+  const coloured = habits.filter(isShown);
   const dt = fromKey(date);
   const title =
     date === today
@@ -111,7 +118,7 @@ export const LogPage = ({
       : date === addDays(today, -1)
         ? 'Yesterday'
         : DAY_NAMES[dt.getDay()];
-  const logged = rows.filter(
+  const logged = shown.filter(
     (h) => habitState(h.spec, day?.[h.slug]) !== 'none',
   ).length;
 
@@ -157,7 +164,7 @@ export const LogPage = ({
         {strip.map((k) => {
           const st = isDamaged(damaged, k)
             ? 'unreadable'
-            : shownStatus(habits, days[k], k, paused(k));
+            : shownStatus(coloured, days[k], k, paused(k));
           const d = fromKey(k);
           return (
             <Link
@@ -187,7 +194,7 @@ export const LogPage = ({
         <>
           <div className="section-label">
             <span>
-              {logged} OF {rows.length} LOGGED
+              {logged} OF {shown.length} LOGGED
             </span>
             <span className="label-end">
               <output
@@ -216,13 +223,16 @@ export const LogPage = ({
                 note={goalNote(h)}
                 disabled={!day || damaged.has(`${date}/${h.slug}`)}
                 onChange={(change) => update(date, h.slug, change)}
+                hidden={hidden.has(hideKey(h))}
+                onHide={() => toggleHidden(hideKey(h))}
               />
             ))}
           </div>
           {logged > 0 && <AskNotifs place="log" />}
           <p className="footnote">
             Green means done, yellow means partly done, and purple means a rest
-            day. Tap a row to log it.
+            day. Tap a row to log it. Tap an eye to hide a habit from this
+            screen, for a screenshot.
           </p>
         </>
       )}

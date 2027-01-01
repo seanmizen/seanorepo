@@ -692,3 +692,19 @@ read and change only their own log, and followers see only a part of it.
 - **Verification:** Test — `apps/habits/e2e/pull.mjs`. The test sets `scrollY`
   itself, because Chrome has no rubber band. Try a change on an iPhone.
 - **Relations:** none
+
+## REQ-HABITS-043 — An eye hides a habit from the log page
+
+- **Status:** active
+- **Source:** sean
+- **Origin:** #1592
+- **Type:** functional
+- **Priority:** P2
+- **Statement:** When a user taps the eye of a habit on the log, the page shall
+  show only the words "hidden habit" in its row, with nothing of its entry, and
+  leave it out of the count and of the colours of the days, until the user taps the eye again.
+- **Rationale:** Sean takes screenshots of the log. This is not the lock: the
+  habit does not change, followers see the same as before, and nothing goes to
+  the server. A new start of the app shows all the habits.
+- **Verification:** Test — `apps/habits/e2e/hide.mjs`
+- **Relations:** none

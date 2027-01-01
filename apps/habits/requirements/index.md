@@ -47,6 +47,7 @@
 | [`REQ-HABITS-040`](habits.md#req-habits-040--a-habit-can-have-a-goal-of-days-each-week) | A habit can have a goal of days each week | active | functional | P2 | sean |
 | [`REQ-HABITS-041`](habits.md#req-habits-041--the-app-has-its-own-loaders) | The app has its own loaders | active | functional | P2 | sean |
 | [`REQ-HABITS-042`](habits.md#req-habits-042--a-pull-down-on-the-feed-refreshes-it) | A pull down on the feed refreshes it | active | functional | P2 | sean |
+| [`REQ-HABITS-043`](habits.md#req-habits-043--an-eye-hides-a-habit-from-the-log-page) | An eye hides a habit from the log page | active | functional | P2 | sean |
 
 ## Dependency graph
 
