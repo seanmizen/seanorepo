@@ -74,6 +74,14 @@ await run({ name: 'hide', port: 4202 }, async ({ person, check, shot }) => {
     'it fits on a small phone',
     (await names()).length === 3 && (await fits()),
   );
+  const lines = await p.$$eval('.row-head .name', (all) =>
+    all.map((e) => {
+      const r = document.createRange();
+      r.selectNodeContents(e);
+      return r.getClientRects().length;
+    }),
+  );
+  check('each name is on one line there', Math.max(...lines) === 1, lines);
   await shot(p, 'small');
 
   await open('/log/new');

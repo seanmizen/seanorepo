@@ -296,6 +296,13 @@ h1 {
   place-items: center;
 }
 
+/* On a phone of 320 px, the name needs the space of the arrow. */
+@media (max-width: 350px) {
+  .row-head > .row:not(:last-child) > .chev {
+    display: none;
+  }
+}
+
 .row.static {
   min-height: 44px;
   margin-left: 16px;
