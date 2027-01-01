@@ -39,6 +39,8 @@ await run({ name: 'hide', port: 4202 }, async ({ person, check, shot }) => {
   await sleep(1500);
   const before = await text();
   check('it is done', before.includes('1 OF 3 LOGGED'), before);
+  const today = () => p.$eval('.strip-day.sel .dot', (e) => e.className);
+  const colour = await today();
   await tap('Hide Running');
   const row = await p.$eval('.row-wrap:nth-child(2)', (e) => ({
     text: e.innerText.trim(),
@@ -52,6 +54,11 @@ await run({ name: 'hide', port: 4202 }, async ({ person, check, shot }) => {
   const one = await text();
   check('the name is nowhere on the page', !one.includes('Running'));
   check('the count does not tell', one.includes('0 OF 2 LOGGED'), one);
+  check(
+    'the colour of the day does not tell',
+    colour !== 'dot empty' && (await today()) === 'dot empty',
+    `${colour}, ${await today()}`,
+  );
   await shot(p, 'one');
 
   await tap('Previous day');
@@ -67,6 +74,7 @@ await run({ name: 'hide', port: 4202 }, async ({ person, check, shot }) => {
     await names(),
   );
   await tap('Show Gym');
+  check('and the day has its colour again', (await today()) === colour);
 
   sent.length = 0;
   await tap('Hide Gym');

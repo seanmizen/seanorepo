@@ -107,7 +107,10 @@ export const LogPage = ({
     (h) => h.removedOn === null || (date < h.removedOn && day?.[h.slug]),
   );
   const hideKey = (h: Habit) => `${username}/${h.slug}`;
-  const shown = rows.filter((h) => !hidden.has(hideKey(h)));
+  // The count and the colours must not tell if a hidden habit is done.
+  const isShown = (h: Habit) => !hidden.has(hideKey(h));
+  const shown = rows.filter(isShown);
+  const coloured = habits.filter(isShown);
   const dt = fromKey(date);
   const title =
     date === today
@@ -115,7 +118,6 @@ export const LogPage = ({
       : date === addDays(today, -1)
         ? 'Yesterday'
         : DAY_NAMES[dt.getDay()];
-  // The count must not tell if a hidden habit is done.
   const logged = shown.filter(
     (h) => habitState(h.spec, day?.[h.slug]) !== 'none',
   ).length;
@@ -162,7 +164,7 @@ export const LogPage = ({
         {strip.map((k) => {
           const st = isDamaged(damaged, k)
             ? 'unreadable'
-            : shownStatus(habits, days[k], k, paused(k));
+            : shownStatus(coloured, days[k], k, paused(k));
           const d = fromKey(k);
           return (
             <Link
