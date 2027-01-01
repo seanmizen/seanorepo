@@ -22,10 +22,10 @@ export const entryText = (
   return long ? parts.join(', ') : parts[0];
 };
 
-const Eye = () => (
+const Eye = ({ closed }: { closed: boolean }) => (
   <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
     <path
-      d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"
+      d={`M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z${closed ? 'M4 20L20 4' : ''}`}
       fill="none"
       stroke="currentColor"
       strokeWidth="1.8"
@@ -125,6 +125,7 @@ export const HabitRow = ({
   disabled = false,
   startOpen = false,
   onChange,
+  hidden = false,
   onHide,
 }: {
   name: string;
@@ -135,7 +136,9 @@ export const HabitRow = ({
   disabled?: boolean;
   startOpen?: boolean;
   onChange: (change: (e: Entry) => Entry) => void;
-  /** The eye: takes the habit off the page (REQ-HABITS-043). */
+  /** Only the words "hidden habit", and nothing of the entry (REQ-HABITS-043). */
+  hidden?: boolean;
+  /** The eye: hides the habit, or shows it again. */
   onHide?: () => void;
 }) => {
   const [open, setOpen] = useState(startOpen);
@@ -160,6 +163,26 @@ export const HabitRow = ({
       );
       return { rest, values };
     });
+
+  const eye = onHide && (
+    <button
+      type="button"
+      className="eye"
+      aria-label={`${hidden ? 'Show' : 'Hide'} ${name}`}
+      onClick={onHide}
+    >
+      <Eye closed={hidden} />
+    </button>
+  );
+  if (hidden)
+    return (
+      <div className="row-wrap">
+        <div className="row-head">
+          <span className="muted hidden-habit">hidden habit</span>
+          {eye}
+        </div>
+      </div>
+    );
 
   return (
     <div className="row-wrap">
@@ -188,16 +211,7 @@ export const HabitRow = ({
             </span>
           )}
         </button>
-        {onHide && (
-          <button
-            type="button"
-            className="eye"
-            aria-label={`Hide ${name}`}
-            onClick={onHide}
-          >
-            <Eye />
-          </button>
-        )}
+        {eye}
       </div>
       {open && !oneTick && (
         <div className="row-body">

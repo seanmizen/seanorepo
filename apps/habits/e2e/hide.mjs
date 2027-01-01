@@ -1,11 +1,11 @@
 /**
- * hide.mjs: the eye that takes a habit off the log for a screenshot, in a
+ * hide.mjs: the eye that hides a habit on the log for a screenshot, in a
  * real browser with the real backend (REQ-HABITS-043).
  *
  * Run it: yarn workspace habits test:hide. It builds the page first.
  */
 
-import { run } from './app.mjs';
+import { run, sleep } from './app.mjs';
 
 await run({ name: 'hide', port: 4202 }, async ({ person, check, shot }) => {
   const { p, api, open, text, tap } = await person('ann', 'Ann');
@@ -33,16 +33,25 @@ await run({ name: 'hide', port: 4202 }, async ({ person, check, shot }) => {
     eyes,
   );
 
+  // Running is done and open, so there is much to hide.
+  await p.click('.row-wrap:nth-child(2) .row');
+  await p.click('.row-body [role=switch]');
+  await sleep(1500);
+  const before = await text();
+  check('it is done', before.includes('1 OF 3 LOGGED'), before);
   await tap('Hide Running');
+  const row = await p.$eval('.row-wrap:nth-child(2)', (e) => ({
+    text: e.innerText.trim(),
+    icons: e.querySelectorAll('.habit-icon, .row, .row-body').length,
+  }));
   check(
-    'the habit goes',
-    (await names()).join() === 'Gym,Flossing',
-    await names(),
+    'the row says only "hidden habit"',
+    row.text === 'hidden habit' && row.icons === 0,
+    JSON.stringify(row),
   );
   const one = await text();
   check('the name is nowhere on the page', !one.includes('Running'));
-  check('the count is of the others', one.includes('0 OF 2 LOGGED'));
-  check('a line says so', one.includes('1 habit is hidden, on this screen'));
+  check('the count does not tell', one.includes('0 OF 2 LOGGED'), one);
   await shot(p, 'one');
 
   await tap('Previous day');
@@ -50,18 +59,16 @@ await run({ name: 'hide', port: 4202 }, async ({ person, check, shot }) => {
   await tap('Calendar', '.tabs');
   await tap('Log', '.tabs');
   check('and after another tab', (await names()).length === 2);
-
   await tap('Hide Gym');
-  await tap('Hide Flossing');
+  await tap('Show Running');
   check(
-    'all hidden: no empty card, and no start page',
-    (await p.$('.group')) === null &&
-      (await text()).includes('3 habits are hidden') &&
-      !(await text()).includes('Add your first habit'),
+    'the eye shows that habit again, and no other',
+    (await names()).join() === 'Running,Flossing',
+    await names(),
   );
-  await tap('Show them');
-  check('one tap brings all back', (await names()).length === 3);
+  await tap('Show Gym');
 
+  sent.length = 0;
   await tap('Hide Gym');
   check('nothing goes to the server', sent.length === 0, sent.join());
   await open('/log');

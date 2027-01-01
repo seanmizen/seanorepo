@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
 /**
- * The habits that the user took off the log page for a screenshot
+ * The habits that the log page shows as "hidden habit", for a screenshot
  * (REQ-HABITS-043), as "username/slug". Only in memory: a new start of the
  * app shows all the habits, so no habit is forgotten.
  */
@@ -12,8 +12,11 @@ const set = (next: ReadonlySet<string>) => {
   for (const f of listeners) f();
 };
 
-export const hideHabit = (key: string) => set(new Set(hidden).add(key));
-export const showHabits = () => set(new Set());
+export const toggleHidden = (key: string) => {
+  const next = new Set(hidden);
+  if (!next.delete(key)) next.add(key);
+  set(next);
+};
 
 export const useHidden = () =>
   useSyncExternalStore(

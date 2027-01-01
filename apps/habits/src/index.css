@@ -284,6 +284,13 @@ h1 {
   padding-right: 0;
 }
 
+/* In line with the names. */
+.hidden-habit {
+  flex: 1;
+  padding-left: 42px;
+  font-size: 17px;
+}
+
 .eye {
   flex: none;
   width: 48px;
@@ -294,13 +301,6 @@ h1 {
   color: var(--outline);
   display: grid;
   place-items: center;
-}
-
-/* On a phone of 320 px, the name needs the space of the arrow. */
-@media (max-width: 350px) {
-  .row-head > .row:not(:last-child) > .chev {
-    display: none;
-  }
 }
 
 .row.static {
@@ -323,6 +323,13 @@ h1 {
 .chev {
   color: var(--outline);
   display: flex;
+}
+
+/* On a phone of 320 px, the name needs the space of the arrow. */
+@media (max-width: 350px) {
+  .row-head > .row:not(:last-child) > .chev {
+    display: none;
+  }
 }
 
 .habit-icon {

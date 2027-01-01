@@ -701,11 +701,10 @@ read and change only their own log, and followers see only a part of it.
 - **Type:** functional
 - **Priority:** P2
 - **Statement:** When a user taps the eye of a habit on the log, the page shall
-  take the habit off the log and out of its count, and show a line that brings
-  back all the hidden habits.
+  show only the words "hidden habit" in its row, with nothing of its entry, and
+  leave it out of the count, until the user taps the eye again.
 - **Rationale:** Sean takes screenshots of the log. This is not the lock: the
   habit does not change, followers see the same as before, and nothing goes to
-  the server. A new start of the app shows all the habits, so the user does not
-  forget one.
+  the server. A new start of the app shows all the habits.
 - **Verification:** Test — `apps/habits/e2e/hide.mjs`
 - **Relations:** none
