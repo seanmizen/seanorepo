@@ -14,6 +14,7 @@ import {
 import { FindNote } from './FindSetting';
 import { HabitRow } from './HabitRow';
 import { Chevron } from './habits';
+import { hideHabit, showHabits, useHidden } from './hidden';
 import { LoadLine } from './loaders';
 import { LockedNote } from './PrivatePage';
 import { PausedContext } from './paused';
@@ -76,6 +77,7 @@ export const LogPage = ({
   const today = todayKey();
   const paused = useContext(PausedContext);
   const { habits, locked, damaged } = useHabits();
+  const hidden = useHidden();
   // The strip shows 7 days. It ends 3 days after the open day, or today.
   const stripEnd = addDays(date, 3) > today ? today : addDays(date, 3);
   const stripStart = addDays(stripEnd, -6);
@@ -101,9 +103,12 @@ export const LogPage = ({
 
   const day = days[date];
   // A removed habit shows only on an old day with an entry.
-  const rows = habits.filter(
+  const all = habits.filter(
     (h) => h.removedOn === null || (date < h.removedOn && day?.[h.slug]),
   );
+  const hideKey = (h: Habit) => `${username}/${h.slug}`;
+  const rows = all.filter((h) => !hidden.has(hideKey(h)));
+  const gone = all.length - rows.length;
   const dt = fromKey(date);
   const title =
     date === today
@@ -176,7 +181,7 @@ export const LogPage = ({
 
       <FindNote username={username} />
       <LockedNote />
-      {rows.length === 0 && locked === 0 ? (
+      {all.length === 0 && locked === 0 ? (
         <>
           <p className="muted hint">
             Add your first habit. Pick one here, or make your own.
@@ -204,25 +209,39 @@ export const LogPage = ({
               </Link>
             </span>
           </div>
-          <div className="group">
-            {!day && !failed && <LoadLine />}
-            {rows.map((h) => (
-              <HabitRow
-                // A new day starts with closed rows.
-                key={`${date}/${h.slug}`}
-                name={h.name}
-                spec={h.spec}
-                entry={day?.[h.slug]}
-                note={goalNote(h)}
-                disabled={!day || damaged.has(`${date}/${h.slug}`)}
-                onChange={(change) => update(date, h.slug, change)}
-              />
-            ))}
-          </div>
+          {/* With each habit hidden there is no card. */}
+          {rows.length > 0 && (
+            <div className="group">
+              {!day && !failed && <LoadLine />}
+              {rows.map((h) => (
+                <HabitRow
+                  // A new day starts with closed rows.
+                  key={`${date}/${h.slug}`}
+                  name={h.name}
+                  spec={h.spec}
+                  entry={day?.[h.slug]}
+                  note={goalNote(h)}
+                  disabled={!day || damaged.has(`${date}/${h.slug}`)}
+                  onChange={(change) => update(date, h.slug, change)}
+                  onHide={() => hideHabit(hideKey(h))}
+                />
+              ))}
+            </div>
+          )}
+          {gone > 0 && (
+            <p className="footnote">
+              {gone === 1 ? '1 habit is' : `${gone} habits are`} hidden, on this
+              screen only.{' '}
+              <button type="button" className="text-link" onClick={showHabits}>
+                {gone === 1 ? 'Show it' : 'Show them'}
+              </button>
+            </p>
+          )}
           {logged > 0 && <AskNotifs place="log" />}
           <p className="footnote">
             Green means done, yellow means partly done, and purple means a rest
-            day. Tap a row to log it.
+            day. Tap a row to log it. Tap an eye to hide a habit from this
+            screen, for a screenshot.
           </p>
         </>
       )}

@@ -22,6 +22,19 @@ export const entryText = (
   return long ? parts.join(', ') : parts[0];
 };
 
+const Eye = () => (
+  <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+    <path
+      d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
 /** A habit with one tick and no more: a tap on the row is the tick. */
 const isOneTick = (spec: Spec) =>
   spec.fields.length === 1 && spec.fields[0].kind === 'check' && !spec.rest;
@@ -112,6 +125,7 @@ export const HabitRow = ({
   disabled = false,
   startOpen = false,
   onChange,
+  onHide,
 }: {
   name: string;
   spec: Spec;
@@ -121,6 +135,8 @@ export const HabitRow = ({
   disabled?: boolean;
   startOpen?: boolean;
   onChange: (change: (e: Entry) => Entry) => void;
+  /** The eye: takes the habit off the page (REQ-HABITS-043). */
+  onHide?: () => void;
 }) => {
   const [open, setOpen] = useState(startOpen);
   const oneTick = isOneTick(spec);
@@ -147,30 +163,42 @@ export const HabitRow = ({
 
   return (
     <div className="row-wrap">
-      <button
-        type="button"
-        className="row"
-        disabled={disabled}
-        aria-expanded={oneTick ? undefined : open}
-        aria-pressed={oneTick ? state === 'done' : undefined}
-        onClick={() =>
-          oneTick
-            ? set(spec.fields[0].id, state !== 'done')
-            : setOpen((o) => !o)
-        }
-      >
-        <HabitIcon state={state} />
-        <span className="grow name">
-          {name}
-          {note && <span className="muted small goal">{note}</span>}
-        </span>
-        <span className="muted value">{entryText(spec, entry)}</span>
-        {!oneTick && (
-          <span className="chev">
-            <Chevron dir={open ? 'down' : 'right'} />
+      <div className="row-head">
+        <button
+          type="button"
+          className="row"
+          disabled={disabled}
+          aria-expanded={oneTick ? undefined : open}
+          aria-pressed={oneTick ? state === 'done' : undefined}
+          onClick={() =>
+            oneTick
+              ? set(spec.fields[0].id, state !== 'done')
+              : setOpen((o) => !o)
+          }
+        >
+          <HabitIcon state={state} />
+          <span className="grow name">
+            {name}
+            {note && <span className="muted small goal">{note}</span>}
           </span>
+          <span className="muted value">{entryText(spec, entry)}</span>
+          {!oneTick && (
+            <span className="chev">
+              <Chevron dir={open ? 'down' : 'right'} />
+            </span>
+          )}
+        </button>
+        {onHide && (
+          <button
+            type="button"
+            className="eye"
+            aria-label={`Hide ${name}`}
+            onClick={onHide}
+          >
+            <Eye />
+          </button>
         )}
-      </button>
+      </div>
       {open && !oneTick && (
         <div className="row-body">
           {spec.rest && (
